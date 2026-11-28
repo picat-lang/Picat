@@ -4,7 +4,7 @@ This branch (`experimental`) adds features on top of `main` (currently
 4.0). Each area
 has its own README where noted.
 
-[Download the Picat experimental version for Linux](https://github.com/picat-lang/Picat/raw/refs/heads/experimental/releases/picat-experimental-linux64-9e2a6e3.tgz)
+[Download the Picat experimental version for Linux](https://github.com/picat-lang/Picat/raw/refs/heads/experimental/releases/picat-experimental-linux64-7b70080.tgz)
 (a self-contained, statically linked tgz; see below for what it adds.
 The `releases/` directory keeps exactly ONE package, always cut from
 the current state of the branch by `tools/make_release_tgz.sh` —
@@ -503,7 +503,49 @@ over it in `lib2/`: the dynamic-library FFI (`so.pi`), integer-fd
 sockets with a readiness wait (`sock.pi`, `sock_select`), child
 processes (`proc.pi`), clocks (`timex.pi`), and the pure-Picat modules
 `bits.pi`, `jsonx.pi` (JSON parse/emit), `csvx.pi`, `logx.pi` and
-`testx.pi`. `test/generic_check.sh [--native DIR] [--wasm]` validates
+`testx.pi`. The two most useful are the FFI and networking:
+
+* **FFI (`so.pi`)** — any shared library can be loaded at runtime and
+  its functions called through a small marshalling type language
+  (`i/u/p/s/b/d` for long, unsigned long, pointer, char*, bytes and
+  double). One real example, printing the SHA-256 of "abc" with
+  libcrypto:
+
+  ```picat
+  import so.
+  main =>
+      so_open("libcrypto.so", H),
+      so_sym(H, "SHA256", Ptr),
+      buf_alloc(32, Out),
+      so_call(ptr, Ptr, [$b("abc"), $i(3), $p(Out), $i(32)], _),
+      buf_peek(Out, 32, Digest),
+      buf_free(Out),
+      so_close(H),
+      foreach (B in Digest) printf("%02x", B) end, nl.
+  ```
+
+* **Networking (`sock.pi`)** — sockets as integer file descriptors
+  (the same form the OS uses, so a subprocess pipe or a TUN device fd
+  is interchangeable with a socket), with a readiness wait:
+
+  ```picat
+  import sock.
+  main =>
+      sock_socket(af_inet(), sock_dgram(), Ufd),
+      sock_bind(Ufd, ipv4("0.0.0.0"), 8907),
+      repeat,
+          sock_recvfrom(Ufd, 4096, Data, Addr, Port, _),
+          sock_sendto(Ufd, Data, Addr, Port, _),
+          fail.                       % a UDP echo server
+  ```
+
+  `sock_select(ReadFds, TimeoutMs, Ready)` waits for readability with
+  a timeout — the event-loop primitive for servers that own several
+  fds. `exs/miniweb/` has a complete tiny HTTP server (`GET
+  /queens?n=N` answers the board as HTML or the solution as JSON)
+  and a UDP echo pair.
+
+`test/generic_check.sh [--native DIR] [--wasm]` validates
 the whole layer (the FFI over libcrypto, UDP echo through
 `sock_select`, spawn/wait over pipes, JSON/CSV round trips, and the
 pure-Picat modules under the wasm build). The module APIs, the

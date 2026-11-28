@@ -85,9 +85,11 @@ parse_number(S, I, End, Value) =>
     End = I + NumStr.length,
     parse_num_as(NumStr, Value).
 
-parse_num_as(NumStr, Value), has_char(NumStr, 46) => Value = to_float(NumStr).
-parse_num_as(NumStr, Value), has_char(NumStr, 101) => Value = to_float(NumStr).
-parse_num_as(NumStr, Value), has_char(NumStr, 69) => Value = to_float(NumStr).
+% an exponent form (to_float/to_number reject "1e3"): mantissa * 10**exp
+parse_num_as(NumStr, Value), split(NumStr, "eE") = [M, E|_] =>
+    Value = to_float(M) * 10 ** to_integer(E).
+parse_num_as(NumStr, Value), split(NumStr, ".").length >= 2 =>
+    Value = to_float(NumStr).
 parse_num_as(NumStr, Value) => Value = to_integer(NumStr).
 
 take_number(S, I, Acc, Chars), I =< S.length, num_char(S[I]) =>
@@ -210,7 +212,7 @@ emit_value(Value, Acc, Chars), atom(Value) =>
 emit_value(Value, Acc, Chars), integer(Value) =>
     Chars = Acc ++ to_string(Value).
 emit_value(Value, Acc, Chars), real(Value) =>
-    Chars = Acc ++ to_string(format("%f", [Value])).
+    Chars = Acc ++ to_string(Value).   % the shortest round-trip form
 
 
 is_bool_or_null(Value), Value == true => true.
@@ -258,9 +260,3 @@ emit_chars(T, I, Acc, Chars), T[I] == chr(13) =>   % carriage return
     emit_chars(T, I + 1, Acc ++ "\\r", Chars).
 emit_chars(T, I, Acc, Chars) =>
     emit_chars(T, I + 1, Acc ++ [T[I]], Chars).
-
-% containment test for chars (membchk/2 is not callable in 4.0)
-has_char(S, Code) => has_char_from(S, 1, Code).
-has_char_from(S, I, _Code), I > S.length => false.
-has_char_from(S, I, Code), ord(S[I]) == Code => true.
-has_char_from(S, I, Code) => has_char_from(S, I + 1, Code).

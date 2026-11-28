@@ -58,31 +58,4 @@ sock_select(ReadFds, TimeoutMs, Ready) => bp.c_select(ReadFds, TimeoutMs, Ready)
 
 % IPv4 address "a.b.c.d" (an atom or string) -> the 4-code list
 ipv4(Str) = Addr =>
-    S = to_string(Str),
-    Parts = [to_integer(P) : P in parse_string_from_atom(S, chr(46))],   % '.'
-    Addr = [H : H in Parts].
-
-parse_string_from_atom(Str, Sep) = Parts =>
-    S = to_string(Str),
-    parse_sep(S, Sep, [], Parts).
-
-parse_sep(S, Sep, Acc, Parts), not has_char(S, ord(Sep)) =>
-    Parts = Acc ++ [S].
-parse_sep(S, Sep, Acc, Parts) =>
-    Pos = find_pos(S, Sep),
-    Head = take(S, Pos - 1),
-    Rest = drop(S, Pos),
-    parse_sep(Rest, Sep, Acc ++ [Head], Parts).
-
-% 1-based index of the first occurrence of Sep in S
-find_pos(S, Sep) = Pos => find_first(S, Sep, 1, Pos).
-
-find_first(S, Sep, I, Pos), I > S.length => Pos = -1.
-find_first(S, Sep, I, Pos), ord(S[I]) == ord(Sep) => Pos = I.
-find_first(S, Sep, I, Pos) => find_first(S, Sep, I + 1, Pos).
-
-% containment test for chars (membchk/2 is not callable in 4.0)
-has_char(S, Code) => has_char_from(S, 1, Code).
-has_char_from(S, I, _Code), I > S.length => false.
-has_char_from(S, I, Code), ord(S[I]) == Code => true.
-has_char_from(S, I, Code) => has_char_from(S, I + 1, Code).
+    Addr = [to_integer(P) : P in split(to_string(Str), ".")].

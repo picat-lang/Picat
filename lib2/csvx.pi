@@ -14,6 +14,8 @@
 
 module csvx.
 
+import util.
+
 csv_parse_row(Text) = Fields =>
     S = to_string(Text),
     csv_row_fields(S, 1, [], Fields, _I1).
@@ -23,10 +25,10 @@ csv_parse(Text) = Rows =>
     csv_rows(S, 1, [], Rows).
 
 csv_emit_row(Fields) = Text =>
-    emit_fields(Fields, [], Chars), Text = to_string(Chars).
+    Text = join([quote_field(F) : F in Fields], ",").
 
 csv_emit(Rows) = Text =>
-    emit_rows(Rows, [], Chars), Text = to_string(Chars).
+    Text = join([csv_emit_row(R) : R in Rows], "\n").
 
 % ---- parsing all rows ------------------------------------------------
 
@@ -77,15 +79,13 @@ csv_quoted(S, I, Acc, Cell, I2) =>
 
 % ---- emission --------------------------------------------------------
 
-emit_fields([], Acc, Chars) => Chars = Acc.
-emit_fields([F], Acc, Chars) =>
-    Chars = Acc ++ to_string(quote_field(F)).
-emit_fields([F | Rest], Acc, Chars) =>
-    emit_fields(Rest, Acc ++ to_string(quote_field(F)) ++ ",", Chars).
-
+% quote when the field contains a comma, a quote or a newline (the
+% separator-set split test); the quotes inside are doubled -- this
+% needs an explicit pass, since util.split drops empty tokens and a
+% field like `say "hi"` would lose its trailing quote
 quote_field(F) = Q =>
     S = to_string(F),
-    if (has_char(S, 44) ; has_char(S, 34) ; has_char(S, 10)) then
+    if (split(S, ",\"\n").length >= 2) then
         escape_quotes(S, 1, [], E),
         Q = "\"" ++ to_string(E) ++ "\""
     else
@@ -98,15 +98,3 @@ escape_quotes(S, I, Acc, E), S[I] == '"' =>
     escape_quotes(S, I + 1, Acc ++ ['"', '"'], E).
 escape_quotes(S, I, Acc, E) =>
     escape_quotes(S, I + 1, Acc ++ [S[I]], E).
-
-emit_rows([], Acc, Chars) => Chars = Acc.
-emit_rows([R], Acc, Chars) => Chars = Acc ++ to_string(csv_emit_row(R)).
-emit_rows([R | Rest], Acc, Chars) =>
-    emit_rows(Rest, Acc ++ to_string(csv_emit_row(R)) ++ "\n", C1),
-    Chars = C1.
-
-% containment test for chars (membchk/2 is not callable in 4.0)
-has_char(S, Code) => has_char_from(S, 1, Code).
-has_char_from(S, I, _Code), I > S.length => false.
-has_char_from(S, I, Code), ord(S[I]) == Code => true.
-has_char_from(S, I, Code) => has_char_from(S, I + 1, Code).

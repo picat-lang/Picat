@@ -26,10 +26,10 @@ bits_new(N) = Buf =>
 
 bits_len(Buf) = NBits => NBits = Buf.length * 8.
 
-% Align: Align=8 means the next byte boundary.
+% Align: Align=8 means the next byte boundary.  Pure arithmetic:
+% Pos + ((Align - Pos) mod Align) rounds up to the next multiple.
 align_pos(Pos, Align, Pos1) =>
-    R = Pos mod Align,
-    (R == 0 -> Pos1 = Pos ; Pos1 = Pos + (Align - R)).
+    Pos1 = Pos + (Align - Pos) mod Align.
 
 % write the NBits low bits of V at bit position Pos (MSB-first)
 put_bits(Buf, Pos, V, NBits, Pos1) =>

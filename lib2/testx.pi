@@ -31,7 +31,7 @@ test_ok(Cond, Label) =>
     else
         F = get(M, 'test_fail') + 1,
         put(M, 'test_fail', F),
-        printf("  FAIL: %w\n", [Label])
+        printf("  FAIL: %w\n", Label)
     end.
 
 test_eq(Got, Want, Label) =>

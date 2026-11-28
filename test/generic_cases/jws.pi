@@ -1,6 +1,9 @@
 % jws.pi -- JSON whitespace regression: space after a comma (both in
 % objects and arrays) must parse.  This failed in jsonx.pi before the
 % skip_ws fix in parse_members_cont/parse_elems_cont.
+% Also: number forms -- exponents (to_float/to_number reject "1e3",
+% so jsonx handles mantissa * 10**exp itself) and floats (emitted in
+% the shortest round-trip form).
 % Round-trip stability: JSON objects are unordered and the map
 % iteration order differs between the native and wasm builds, so the
 % emit(parse(emit(V))) == emit(V) form is checked instead of an exact
@@ -14,4 +17,16 @@ main =>
         println("json-ws: ok")
     else
         println("json-ws: FAIL")
+    end,
+    Nums = json_parse("[1e3, 1.5e-3, 1E+2, 42, -2.5]"),
+    if (Nums == [1000.0, 0.0015, 100.0, 42, -2.5]) then
+        println("json-num: ok")
+    else
+        println("json-num: FAIL")
+    end,
+    Tf = json_emit(0.123456789),
+    if (Tf == "0.123456789", json_parse(Tf) == 0.123456789) then
+        println("json-float: ok")
+    else
+        println("json-float: FAIL")
     end.
