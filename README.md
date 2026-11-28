@@ -4,7 +4,7 @@ This branch (`experimental`) adds features on top of `main` (currently
 4.0). Each area
 has its own README where noted.
 
-[Download the Picat experimental version for Linux](https://github.com/picat-lang/Picat/raw/refs/heads/experimental/releases/picat-experimental-linux64-735588a.tgz)
+[Download the Picat experimental version for Linux](https://github.com/picat-lang/Picat/raw/refs/heads/experimental/releases/picat-experimental-linux64-9e2a6e3.tgz)
 (a self-contained, statically linked tgz; see below for what it adds.
 The `releases/` directory keeps exactly ONE package, always cut from
 the current state of the branch by `tools/make_release_tgz.sh` —
@@ -494,6 +494,21 @@ clause groups, singletons, suspicious unbound variables) — without ever
 running the program. The exit code is nonzero when the compile fails or
 the lint finds errors, which makes the flag usable in editors, scripts
 and CI as a syntax/style check.
+
+## 10. Generic building blocks — `emu/generic.c` + the `lib2` modules
+
+The native binary now carries a small generic primitive layer
+(`emu/generic.c`, compiled with `-DGENERIC`) with nine Picat modules
+over it in `lib2/`: the dynamic-library FFI (`so.pi`), integer-fd
+sockets with a readiness wait (`sock.pi`, `sock_select`), child
+processes (`proc.pi`), clocks (`timex.pi`), and the pure-Picat modules
+`bits.pi`, `jsonx.pi` (JSON parse/emit), `csvx.pi`, `logx.pi` and
+`testx.pi`. `test/generic_check.sh [--native DIR] [--wasm]` validates
+the whole layer (the FFI over libcrypto, UDP echo through
+`sock_select`, spawn/wait over pipes, JSON/CSV round trips, and the
+pure-Picat modules under the wasm build). The module APIs, the
+native-only vs pure-Picat split and the wasm caveats are in
+`lib2/README.md`.
 
 
 __Current version 4.0__ (the experimental branch carries the upstream 4.0
