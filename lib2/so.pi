@@ -1,0 +1,48 @@
+/*
+ * Copyright (C) 2026, the Picat experimental contributors.
+ *
+ * so.pi -- the dynamic-library interface (the .so FFI).
+ *
+ * Load and call shared libraries from Picat.  Nothing is embedded: any
+ * library can be loaded at runtime and its functions called through a
+ * small marshalling type language.  Built over the C primitives of
+ * emu/generic.c (native only -- this module is not shipped to the
+ * webasm build).
+ *
+ * Main predicates:
+ *
+ *   so_open(Path, Handle)        -- dlopen (RTLD_NOW|RTLD_LOCAL)
+ *   so_sym(Handle, Name, Ptr)    -- dlsym
+ *   so_call(Ret, Ptr, Args, Res) -- call the function at Ptr
+ *   so_close(Handle)             -- dlclose
+ *
+ * Byte buffers (explicit, C-like memory management):
+ *
+ *   buf_alloc(N, Ptr)   -- N zeroed bytes (NUL-safe)
+ *   buf_free(Ptr)       -- free
+ *   buf_peek(Ptr, Len, Bytes)  -- read Len bytes as a list of codes
+ *   buf_poke(Ptr, Bytes)       -- write Bytes (codes or text)
+ *
+ * Marshalling (the Args of so_call are typed terms):
+ *   i(N)  -- a C long (64-bit signed)
+ *   u(N)  -- an unsigned long
+ *   p(P)  -- a pointer, as an integer (e.g. from buf_alloc)
+ *   s(Text) -- a NUL-terminated char* (an atom or string)
+ *   b(Bytes) -- a byte buffer pointer (codes or text; NUL not added)
+ *   d(D)  -- a C double (all-double calls only in this version)
+ * so_call's Ret is void, int, ptr or double; Res unifies with the
+ * return value (void gives true).  At most 8 arguments; mixed
+ * int/double argument lists are not supported in this version.
+ */
+
+module so.
+
+so_open(Path, Handle) => bp.c_so_open(Path, Handle).
+so_sym(Handle, Name, Ptr) => bp.c_so_sym(Handle, Name, Ptr).
+so_call(Ret, Ptr, Args, Res) => bp.c_so_call(Ret, Ptr, Args, Res).
+so_close(Handle) => bp.c_so_close(Handle).
+
+buf_alloc(N, Ptr) => bp.c_buf_alloc(N, Ptr).
+buf_free(Ptr) => bp.c_buf_free(Ptr).
+buf_peek(Ptr, Len, Bytes) => bp.c_buf_peek(Ptr, Len, Bytes).
+buf_poke(Ptr, Bytes) => bp.c_buf_poke(Ptr, Bytes).

@@ -1458,3 +1458,8 @@ extern void satext_clear_last_status(void);
 extern int satext_ext_model_value(int varnum);  /* +1 true, -1 false, 0 none */
 extern void Cboot_satext(void);
 
+/* generic.c: the generic primitive layer (native only, #ifdef GENERIC):
+   the .so interface, byte buffers, time, integer-fd sockets + select,
+   process control */
+extern void Cboot_generic(void);
+

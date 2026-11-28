@@ -187,6 +187,17 @@ the file-reading examples are listed in `DATA_SRC` in the Makefile and
 preloaded at the root of the virtual FS, because the programs open
 them with relative names and the wasm CWD is `/`.
 
+**Importing lib2 modules from wasm code.** The wasm loader finds
+module sources in the CWD and next to the importing module, not in
+the `/lib2` preload directory, so a lib2 module must be packed at the
+FS root to be importable (the same pattern as `fp.pi`). The
+pure-Picat modules `jsonx.pi` and `bits.pi` are preloaded at the root
+via `JSONX_PRELOADS` in the Makefile and import cleanly
+(`import jsonx.` / `import bits.`). The native-only modules (`so`,
+`sock`, `proc`, `timex`, `logx`) are NOT packed: they call the
+`emu/generic.c` primitives, which the wasm build does not compile, so
+importing them from wasm code fails at runtime.
+
 Verified headlessly under node (same calls the page makes): all 101
 preloaded examples run to a clean end (status 1) and match the native
 output; the runtime survives a program with a syntax error and keeps

@@ -1,0 +1,23 @@
+% wasm_pure.pi -- wasm smoke test of the pure-Picat lib2 modules
+% (jsonx, bits; no C deps).  Run under the wasm build headlessly:
+%   cd webasm/dist && node ../headless/run_pi.js ../../test/generic_cases/wasm_pure.pi
+% The jsonx round trip checks STABILITY (see jws.pi for why).
+import jsonx.
+import bits.
+main =>
+    V = json_parse("{\"a\": [1, 2, {\"b\": true}], \"c\": \"x y\"}"),
+    T = json_emit(V),
+    T2 = json_emit(json_parse(T)),
+    if (T2 == T) then
+        println("jsonx: ok")
+    else
+        println("jsonx: FAIL")
+    end,
+    Buf = bits_new(2),
+    put_bits(Buf, 0, 6, 3, _P1),
+    get_bits(Buf, 0, 3, Got, _P2),
+    if (Got == 6) then
+        println("bits: ok")
+    else
+        println("bits: FAIL")
+    end.

@@ -51,7 +51,8 @@ GIT_STAMP = gitstamp.h
 GIT_DATE  ?= $(shell date +%Y/%m/%d)
 CFLAGS += -DPICAT_BUILD_COMMIT='"$(shell cat $(GIT_STAMP) 2>/dev/null || echo unknown)"' \
           -DPICAT_BUILD_DATE='"$(GIT_DATE)"' \
-          -DPICAT_NATIVE_BANNER_SUPPRESS
+          -DPICAT_NATIVE_BANNER_SUPPRESS \
+          -DGENERIC
 
 main.o init.o: $(GIT_STAMP)
 

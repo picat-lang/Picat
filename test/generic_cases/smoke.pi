@@ -1,0 +1,83 @@
+module smoke.
+import so, sock, proc, timex, bits, jsonx, csvx, util.
+
+main =>
+    % G1: the FFI via libcrypto
+    so_open("libcrypto.so", H),
+    so_sym(H, "SHA256", P),
+    buf_alloc(32, B),
+    so_call(ptr, P, [$b("abc"), $i(3), $p(B), $i(32)], _),
+    buf_peek(B, 32, D),
+    buf_free(B),
+    so_close(H),
+    if (D == [186,120,22,191,143,1,207,234,65,65,64,222,93,174,34,35,176,3,97,163,150,23,122,156,180,16,255,97,242,0,21,173]) then
+        println("ffi: ok")
+    else
+        println("ffi: FAIL")
+    end,
+    % G5: time
+    now_ms(T1), mono_ms(M1), mono_ms(M2),
+    if (T1 > 1700000000000, M2 >= M1) then
+        println("time: ok")
+    else
+        println("time: FAIL")
+    end,
+    % G3: bits
+    Buf = bits_new(4),
+    put_bits(Buf, 0, 5, 3, _P1),           % 101
+    put_bits(Buf, 3, 200, 8, _P2),         % a byte
+    get_bits(Buf, 0, 3, Va, _),
+    get_bits(Buf, 3, 8, Vb, _),
+    if (Va == 5, Vb == 200) then
+        println("bits: ok")
+    else
+        println("bits: FAIL")
+    end,
+    % G6: json round trip (maps do not compare structurally with == in
+    % 4.0 -- compare via the emitted text)
+    V = json_parse("{\"a\":1,\"b\":[1,2,\"x\"],\"c\":true}"),
+    Text = json_emit(V),
+    V2 = json_parse(Text),
+    if (json_emit(V2) == Text) then
+        println("json: ok")
+    else
+        println("json: FAIL")
+    end,
+    % G6: csv round trip (field chars from indexing are typed -- compare
+    % via the emitted text)
+    Rows = csv_parse("a,b,\"c,d\"\n1,2,3\n"),
+    R2 = csv_emit(Rows),
+    Rows3 = csv_parse(R2),
+    if (csv_emit(Rows3) == R2) then
+        println("csv: ok")
+    else
+        println("csv: FAIL")
+    end,
+    % G2: a UDP echo through select (fixed loopback port)
+    sock_socket(2, 2, Ufd),
+    sock_bind(Ufd, [127,0,0,1], 45321),
+    sock_socket(2, 2, Cfd),
+    sock_sendto(Cfd, "hello", [127,0,0,1], 45321, _),
+    sock_select([Ufd], 500, Ready),
+    if (Ready == [Ufd]) then
+        sock_recvfrom(Ufd, 64, Data, From, _FP, _),
+        if (Data == to_codes("hello"), From == [127,0,0,1]) then
+            println("udp+select: ok")
+        else
+            println("udp+select: FAIL")
+        end
+    else
+        println("udp+select: FAIL")
+    end,
+    sock_close(Ufd), sock_close(Cfd),
+    % G4: spawn + wait
+    proc_spawn("/bin/echo", ["echo", "proc-ok"], Pid, InFd, OutFd),
+    sock_close(InFd),
+    sock_recv(OutFd, 64, OutData, _N),
+    sock_close(OutFd),
+    proc_wait(Pid, Rc),
+    if (OutData == to_codes("proc-ok\n"), Rc == 0) then
+        println("proc: ok")
+    else
+        println("proc: FAIL")
+    end.

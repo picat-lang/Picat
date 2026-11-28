@@ -1,0 +1,18 @@
+/*
+ * Copyright (C) 2026, the Picat experimental contributors.
+ *
+ * time.pi -- clocks.  Built over emu/generic.c (native only).
+ *
+ *   now_ms(Ms)  -- the wall clock, milliseconds since the epoch
+ *   mono_ms(Ms) -- the monotonic clock (never goes back; the right
+ *                  clock for timers and durations)
+ *
+ * With sock.select's timeout parameter these are everything a timer
+ * subsystem needs: one-shot and periodic timers are a sorted structure
+ * in the event loop, cheap and cancellable by removal.
+ */
+
+module timex.
+
+now_ms(Ms) => bp.c_now_ms(Ms).
+mono_ms(Ms) => bp.c_mono_ms(Ms).

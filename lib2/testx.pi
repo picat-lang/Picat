@@ -1,0 +1,51 @@
+/*
+ * Copyright (C) 2026, the Picat experimental contributors.
+ *
+ * testx.pi -- a minimal assert-based test convention (pure Picat).
+ *
+ *   test_start(Name)                 -- print the suite header
+ *   test_ok(Cond, Label)             -- count an assertion
+ *   test_eq(Got, Want, Label)        -- equality assertion
+ *   test_summary                     -- print and halt 1 on any failure
+ *
+ * Counters live in the global module's map storage so they survive
+ * across calls: get_global_map() returns that map.
+ */
+
+module testx.
+
+test_start(Name) =>
+    M = get_global_map(),
+    put(M, 'test_pass', 0),
+    put(M, 'test_fail', 0),
+    put(M, 'test_total', 0),
+    printf("== %w\n", Name).
+
+test_ok(Cond, Label) =>
+    M = get_global_map(),
+    N = get(M, 'test_total') + 1,
+    put(M, 'test_total', N),
+    if (Cond) then
+        P = get(M, 'test_pass') + 1,
+        put(M, 'test_pass', P)
+    else
+        F = get(M, 'test_fail') + 1,
+        put(M, 'test_fail', F),
+        printf("  FAIL: %w\n", [Label])
+    end.
+
+test_eq(Got, Want, Label) =>
+    test_ok(Got == Want, Label ++ got_want(Got, Want)).
+
+got_want(Got, Want) = S => S = to_fstring(" (got %w, want %w)", Got, Want).
+
+% report and fail the run (nonzero exit) if any check failed
+test_summary =>
+    M = get_global_map(),
+    P = get(M, 'test_pass'),
+    T = get(M, 'test_total'),
+    F = get(M, 'test_fail'),
+    printf("== %w/%w passed\n", P, T),
+    if (F > 0) then
+        throw($test_failed)
+    end.

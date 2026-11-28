@@ -1,0 +1,88 @@
+/*
+ * Copyright (C) 2026, the Picat experimental contributors.
+ *
+ * sock.pi -- integer-fd sockets and the readiness primitive.
+ *
+ * Sockets as integer file descriptors: UDP, TCP and (stream) SCTP all
+ * share this model; a TUN device fd or a subprocess pipe is the same
+ * thing.  Built over the C primitives of emu/generic.c (native only).
+ *
+ * The server shape (written in Picat, one event loop):
+ *
+ *   repeat,
+ *     sock_select(ReadFds, TimeoutMs, Ready),
+ *     if (Ready == []) then fire_expired_timers else handle(Ready) end,
+ *     fail.
+ *
+ * Blocking never escapes select: every call here is non-blocking
+ * except sock_accept/sock_connect/sock_recv on a blocking socket.
+ *
+ * Documented constants (the C values):
+ *   af_inet = 2, af_inet6 = 10
+ *   sock_stream = 1, sock_dgram = 2
+ *   sol_socket = 1, sol_tcp = 6 (IPPROTO_TCP)
+ *   so_reuseaddr = 2, tcp_nodelay = 1
+ * Addresses are lists of 4 codes (IPv4) or 16 codes (IPv6).
+ */
+
+module sock.
+
+import util.
+
+af_inet = 2.
+af_inet6 = 10.
+sock_stream = 1.
+sock_dgram = 2.
+sol_socket = 1.
+sol_tcp = 6.
+so_reuseaddr = 2.
+tcp_nodelay = 1.
+
+sock_socket(Domain, Type, Fd) => bp.c_sock_socket(Domain, Type, Fd).
+sock_bind(Fd, Addr, Port) => bp.c_sock_bind(Fd, Addr, Port).
+sock_listen(Fd, Backlog) => bp.c_sock_listen(Fd, Backlog).
+sock_accept(Fd, ClientFd) => bp.c_sock_accept(Fd, ClientFd).
+sock_connect(Fd, Addr, Port) => bp.c_sock_connect(Fd, Addr, Port).
+sock_send(Fd, Bytes, Sent) => bp.c_sock_send(Fd, Bytes, Sent).
+sock_recv(Fd, Max, Bytes, Recvd) => bp.c_sock_recv(Fd, Max, Bytes, Recvd).
+sock_sendto(Fd, Bytes, Addr, Port, Sent) =>
+    bp.c_sock_sendto(Fd, Bytes, Addr, Port, Sent).
+sock_recvfrom(Fd, Max, Bytes, Addr, Port, Recvd) =>
+    bp.c_sock_recvfrom(Fd, Max, Bytes, Addr, Port, Recvd).
+sock_setopt_int(Fd, Level, Opt, Val) =>
+    bp.c_sock_setopt_int(Fd, Level, Opt, Val).
+sock_nonblock(Fd) => bp.c_sock_nonblock(Fd).
+sock_close(Fd) => bp.c_sock_close(Fd).
+% renamed from select/3: 4.0 has a built-in select/3 that shadows ours
+sock_select(ReadFds, TimeoutMs, Ready) => bp.c_select(ReadFds, TimeoutMs, Ready).
+
+% IPv4 address "a.b.c.d" (an atom or string) -> the 4-code list
+ipv4(Str) = Addr =>
+    S = to_string(Str),
+    Parts = [to_integer(P) : P in parse_string_from_atom(S, chr(46))],   % '.'
+    Addr = [H : H in Parts].
+
+parse_string_from_atom(Str, Sep) = Parts =>
+    S = to_string(Str),
+    parse_sep(S, Sep, [], Parts).
+
+parse_sep(S, Sep, Acc, Parts), not has_char(S, ord(Sep)) =>
+    Parts = Acc ++ [S].
+parse_sep(S, Sep, Acc, Parts) =>
+    Pos = find_pos(S, Sep),
+    Head = take(S, Pos - 1),
+    Rest = drop(S, Pos),
+    parse_sep(Rest, Sep, Acc ++ [Head], Parts).
+
+% 1-based index of the first occurrence of Sep in S
+find_pos(S, Sep) = Pos => find_first(S, Sep, 1, Pos).
+
+find_first(S, Sep, I, Pos), I > S.length => Pos = -1.
+find_first(S, Sep, I, Pos), ord(S[I]) == ord(Sep) => Pos = I.
+find_first(S, Sep, I, Pos) => find_first(S, Sep, I + 1, Pos).
+
+% containment test for chars (membchk/2 is not callable in 4.0)
+has_char(S, Code) => has_char_from(S, 1, Code).
+has_char_from(S, I, _Code), I > S.length => false.
+has_char_from(S, I, Code), ord(S[I]) == Code => true.
+has_char_from(S, I, Code) => has_char_from(S, I + 1, Code).

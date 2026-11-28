@@ -1192,6 +1192,10 @@ void Cboot() {
     insert_cpred("reset_solver_store", 0, c_reset_solver_store);
     insert_cpred("c_RESET_PLANNER_SUBGOALS", 0, resetPlannerSubgoals);
 
+#ifdef GENERIC
+    Cboot_generic();
+#endif
+
 #ifdef SCIPSUITE
     Cboot_scip();
 #endif

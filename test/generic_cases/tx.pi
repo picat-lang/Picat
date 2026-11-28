@@ -1,0 +1,10 @@
+module tx.
+import testx, util.
+
+main =>
+    test_start("the generic layer"),
+    test_ok(true, "a passing check"),
+    test_eq(1 + 1, 2, "arith"),
+    test_eq("abc".length, 3, "strlen"),
+    test_ok(false, "a failing check"),
+    test_summary.

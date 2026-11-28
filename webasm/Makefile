@@ -191,6 +191,17 @@ LIB_PRELOAD_FILES := ../lib2/udf.pi ../lib2/udf_ops.pi ../lib2/fp.pi \
                      ../lib/cp_sat_mip_smt.pi ../lib/global_reif.pi \
                      ../lib/global_reif_graph.pi ../lib2/sat2.pi
 
+# the pure-Picat lib2 modules that wasm code may import (jsonx, bits):
+# they land at the filesystem root like the udf/fp files, because the
+# wasm loader finds module sources in the CWD and next to the importing
+# module, not in /lib2.  The native-only modules (so, sock, proc,
+# timex, logx) are NOT preloaded: importing them from wasm code fails
+# at runtime (no generic.c in the wasm build).
+JSONX_PRELOADS := \
+  --preload-file ../lib2/jsonx.pi@/jsonx.pi \
+  --preload-file ../lib2/bits.pi@/bits.pi
+JSONX_PI_FILES := ../lib2/jsonx.pi ../lib2/bits.pi
+
 # cp2 (lib2/cp2.pi, with built-in udf expansion; it delegates to
 # lib2/udf.pi) and its source dependencies, for the  x_cp2_udf_native.pi
 # example.  As with the udf files these land at the filesystem root: the
@@ -229,6 +240,7 @@ EMFLAGS := -sMODULARIZE=1 -sEXPORT_NAME=PicatWasm \
             --preload-file examples@/examples \
             $(UDF_PRELOADS) \
             $(FP_PRELOADS) \
+            $(JSONX_PRELOADS) \
             $(CP2_PRELOADS) \
             $(SAT2_PRELOADS) \
             $(ASPIC_PRELOADS) \
@@ -290,7 +302,7 @@ $(STAGE)/kissat/kis_%.o: $(STAGE)/kissat/src/%.c
 # ---- link -------------------------------------------------------------
 $(DIST)/picat.js: $(STAGE)/stamp $(OBJS) browser/index.html \
                   $(wildcard examples/*) $(DATA_SRC) $(ASPICTOOLS) \
-                  $(LIB_PRELOAD_FILES) $(GIT_STAMP)
+                  $(LIB_PRELOAD_FILES) $(JSONX_PI_FILES) $(GIT_STAMP)
 	mkdir -p $(DIST)
 	$(EMCC) $(CFLAGS) $(OBJS) $(EMFLAGS) -o $@
 	sed 's/__PICAT_BUILD_ID__/$(BUILD_ID)/g' browser/index.html > $(DIST)/index.html

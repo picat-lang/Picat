@@ -1,0 +1,58 @@
+/*
+ * Copyright (C) 2026, the Picat experimental contributors.
+ *
+ * bits.pi -- bit-level reads and writes over byte arrays (pure Picat).
+ *
+ * A bit buffer is a Picat array of byte codes (0-255), positions are
+ * bit indices from 0, and the bit order is MSB-first within each byte
+ * (the network/ASN.1 order).  Reads and writes of arbitrary widths are
+ * O(width); alignment control is explicit.
+ *
+ *   bits_new(N) = Buf            -- N bytes, all zero
+ *   put_bits(Buf, Pos, V, NBits, Pos1)
+ *                                -- write the NBits low bits of V
+ *   get_bits(Buf, Pos, NBits, V, Pos1)
+ *                                -- read NBits bits
+ *   align_pos(Pos, Align, Pos1)  -- the next position aligned to
+ *                                   Align bits (8 = byte-align)
+ *   bits_len(Buf) = NBits        -- the buffer's capacity in bits
+ */
+
+module bits.
+
+bits_new(N) = Buf =>
+    Buf = new_array(N),
+    foreach (I in 1..N) Buf[I] := 0 end.
+
+bits_len(Buf) = NBits => NBits = Buf.length * 8.
+
+% Align: Align=8 means the next byte boundary.
+align_pos(Pos, Align, Pos1) =>
+    R = Pos mod Align,
+    (R == 0 -> Pos1 = Pos ; Pos1 = Pos + (Align - R)).
+
+% write the NBits low bits of V at bit position Pos (MSB-first)
+put_bits(Buf, Pos, V, NBits, Pos1) =>
+    foreach (I in 1..NBits)  % I counts from the MSB of the field
+        BitPos = Pos + I - 1,
+        ByteI = BitPos div 8 + 1,
+        BitI = 7 - BitPos mod 8,
+        Bit = (V >> (NBits - I)) /\ 1,
+        (Bit == 1 -> Buf[ByteI] := Buf[ByteI] \/ (1 << BitI) ; true)
+    end,
+    Pos1 = Pos + NBits.
+
+% read NBits bits at bit position Pos (MSB-first)
+get_bits(Buf, Pos, NBits, V, Pos1) =>
+    Acc = 0,
+    foreach (I in 1..NBits)
+        BitPos = Pos + I - 1,
+        ByteI = BitPos div 8 + 1,
+        BitI = 7 - BitPos mod 8,
+        Acc := (Acc << 1) \/ ((Buf[ByteI] >> BitI) /\ 1)
+    end,
+    V = Acc, Pos1 = Pos + NBits.
+
+% byte-level helpers over the same buffers
+put_byte(Buf, Pos, V) => Buf[Pos + 1] := V /\ 255.
+get_byte(Buf, Pos, V) => V = Buf[Pos + 1].

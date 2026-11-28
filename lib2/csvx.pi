@@ -1,0 +1,112 @@
+/*
+ * Copyright (C) 2026, the Picat experimental contributors.
+ *
+ * csvx.pi -- CSV parsing and emission (pure Picat).
+ *
+ * RFC 4180-flavoured: comma-separated, double-quote escaping ("" inside
+ * a quoted field), quoted fields may contain commas and newlines.
+ *
+ *   csv_parse_row(Text) = Fields     -- one row
+ *   csv_parse(Text) = Rows           -- all rows (split on newlines)
+ *   csv_emit_row(Fields) = Text
+ *   csv_emit(Rows) = Text
+ */
+
+module csvx.
+
+csv_parse_row(Text) = Fields =>
+    S = to_string(Text),
+    csv_row_fields(S, 1, [], Fields, _I1).
+
+csv_parse(Text) = Rows =>
+    S = to_string(Text),
+    csv_rows(S, 1, [], Rows).
+
+csv_emit_row(Fields) = Text =>
+    emit_fields(Fields, [], Chars), Text = to_string(Chars).
+
+csv_emit(Rows) = Text =>
+    emit_rows(Rows, [], Chars), Text = to_string(Chars).
+
+% ---- parsing all rows ------------------------------------------------
+
+% csv_rows(S, I, Acc, Rows): parse all rows from index I.
+csv_rows(S, I, Acc, Rows), I > S.length =>
+    Rows = Acc.
+csv_rows(S, I, Acc, Rows) =>
+    csv_row_fields(S, I, [], Fields, I1),
+    (I1 > I -> csv_rows(S, I1, Acc ++ [Fields], Rows)
+     ; Rows = Acc).
+
+% csv_row_fields(S, I, Acc, Fields, I1): one row's fields; I1 is past
+% the row's newline (or S.length+1).
+csv_row_fields(S, I, Acc, Fields, I1), I > S.length =>
+    Fields = Acc, I1 = I + 1.
+csv_row_fields(S, I, Acc, Fields, I1), S[I] == '\n' =>
+    Fields = Acc, I1 = I + 1.
+csv_row_fields(S, I, Acc, Fields, I1) =>
+    csv_cell(S, I, [], Cell, I2),
+    (I2 > S.length ->
+        Fields = Acc ++ [Cell], I1 = I2 + 1
+     ; S[I2] == ',' ->
+        csv_row_fields(S, I2 + 1, Acc ++ [Cell], Fields, I1)
+     ; % a newline
+       Fields = Acc ++ [Cell], I1 = I2 + 1).
+
+% csv_cell(S, I, Acc, Cell, I2): one field; I2 is at the field's
+% terminator (a comma, a newline, or past the end).
+csv_cell(S, I, Acc, Cell, I2), I > S.length =>
+    Cell = Acc, I2 = I + 1.
+csv_cell(S, I, Acc, Cell, I2), S[I] == ',' ; S[I] == '\n' =>
+    Cell = Acc, I2 = I.
+csv_cell(S, I, Acc, Cell, I2), S[I] == '"' =>
+    csv_quoted(S, I + 1, Acc, Cell, I2).
+csv_cell(S, I, Acc, Cell, I2) =>
+    csv_cell(S, I + 1, Acc ++ [S[I]], Cell, I2).
+
+% csv_quoted(S, I, Acc, Cell, I2): the body of a quoted field (I is
+% just past the opening quote); "" is an escaped quote.
+csv_quoted(S, I, Acc, Cell, I2), I > S.length =>
+    Cell = Acc, I2 = I + 1.
+csv_quoted(S, I, Acc, Cell, I2), S[I] == '"' =>
+    (I + 1 =< S.length, S[I + 1] == '"') ->
+        csv_quoted(S, I + 2, Acc ++ ['"'], Cell, I2)
+    ; Cell = Acc, I2 = I + 1.
+csv_quoted(S, I, Acc, Cell, I2) =>
+    csv_quoted(S, I + 1, Acc ++ [S[I]], Cell, I2).
+
+% ---- emission --------------------------------------------------------
+
+emit_fields([], Acc, Chars) => Chars = Acc.
+emit_fields([F], Acc, Chars) =>
+    Chars = Acc ++ to_string(quote_field(F)).
+emit_fields([F | Rest], Acc, Chars) =>
+    emit_fields(Rest, Acc ++ to_string(quote_field(F)) ++ ",", Chars).
+
+quote_field(F) = Q =>
+    S = to_string(F),
+    if (has_char(S, 44) ; has_char(S, 34) ; has_char(S, 10)) then
+        escape_quotes(S, 1, [], E),
+        Q = "\"" ++ to_string(E) ++ "\""
+    else
+        Q = S
+    end.
+
+% double every '"' inside the field
+escape_quotes(S, I, Acc, E), I > S.length => E = Acc.
+escape_quotes(S, I, Acc, E), S[I] == '"' =>
+    escape_quotes(S, I + 1, Acc ++ ['"', '"'], E).
+escape_quotes(S, I, Acc, E) =>
+    escape_quotes(S, I + 1, Acc ++ [S[I]], E).
+
+emit_rows([], Acc, Chars) => Chars = Acc.
+emit_rows([R], Acc, Chars) => Chars = Acc ++ to_string(csv_emit_row(R)).
+emit_rows([R | Rest], Acc, Chars) =>
+    emit_rows(Rest, Acc ++ to_string(csv_emit_row(R)) ++ "\n", C1),
+    Chars = C1.
+
+% containment test for chars (membchk/2 is not callable in 4.0)
+has_char(S, Code) => has_char_from(S, 1, Code).
+has_char_from(S, I, _Code), I > S.length => false.
+has_char_from(S, I, Code), ord(S[I]) == Code => true.
+has_char_from(S, I, Code) => has_char_from(S, I + 1, Code).

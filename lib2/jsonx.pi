@@ -1,0 +1,266 @@
+/*
+ * Copyright (C) 2026, the Picat experimental contributors.
+ *
+ * jsonx.pi -- JSON parsing and emission (pure Picat).
+ *
+ * JSON values map to Picat terms:
+ *   object  -> a Picat map (new_map([key=Value, ...]))
+ *   array   -> a list
+ *   string  -> a string
+ *   number  -> an integer or a float
+ *   true/false/null -> the atoms true, false, null
+ *
+ * Note: rule-level conditions are used throughout instead of chained
+ * if-then-else, and chars are compared via ord()/chr() rather than quoted
+ * literals -- both avoid parser/compiler pitfalls found in 4.0
+ * (see sources.md).
+ *
+ *   json_parse(Text) = Value       -- parse; throws json_parse_error(Why)
+ *   json_emit(Value) = Text        -- emit
+ */
+
+module jsonx.
+
+import util.
+
+json_parse(Text) = Value =>
+    S = to_string(Text),
+    parse_value(S, skip_ws(S, 1), _End, Value).
+
+json_emit(Value) = Text => emit_value(Value, [], Chars), Text = to_string(Chars).
+
+% char codes used below
+%   '{'=123  '}'=125  '['=91  ']'=93  '"'=34  '\\'=92  ':'=58  ','=44
+%   '-'=45  '+'=43  '.'=46  'e'=101  'E'=69  ' '=32  tab=9  nl=10  cr=13
+
+% ---- parsing ---------------------------------------------------------
+
+skip_ws(S, I) = J, I > S.length => J = I.
+skip_ws(S, I) = J, is_ws(S[I]) => J = skip_ws(S, I + 1).
+skip_ws(S, I) = J => J = I.
+
+is_ws(C), ord(C) == 32 => true.   % space
+is_ws(C), ord(C) == 9 => true.    % tab
+is_ws(C), ord(C) == 10 => true.   % newline
+is_ws(C), ord(C) == 13 => true.   % carriage return
+
+parse_value(S, I, End, Value), I > S.length =>
+    throw($json_parse_error(unexpected_end)).
+parse_value(S, I, End, Value), S[I] == chr(123) =>       % '{'
+    parse_object(S, I + 1, End, Value).
+parse_value(S, I, End, Value), S[I] == chr(91) =>        % '['
+    parse_array(S, I + 1, End, Value).
+parse_value(S, I, End, Value), S[I] == chr(34) =>        % '"'
+    parse_string(S, I + 1, End, Value).
+parse_value(S, I, End, Value), S[I] == chr(116) =>       % 't'
+    parse_lit(S, I, "true", End, Value).
+parse_value(S, I, End, Value), S[I] == chr(102) =>       % 'f'
+    parse_lit(S, I, "false", End, Value).
+parse_value(S, I, End, Value), S[I] == chr(110) =>       % 'n'
+    parse_lit(S, I, "null", End, Value).
+parse_value(S, I, End, Value), ord(S[I]) >= 48, ord(S[I]) =< 57 =>
+    parse_number(S, I, End, Value).
+parse_value(S, I, End, Value), is_num_sign(S[I]) =>
+    parse_number(S, I, End, Value).
+parse_value(S, I, End, Value) =>
+    throw($json_parse_error(unexpected_char(S[I]))).
+
+is_num_sign(C), ord(C) == 45 => true.   % '-'
+is_num_sign(C), ord(C) == 43 => true.   % '+'
+
+parse_lit(S, I, Lit, End, Value), I + Lit.length - 1 > S.length =>
+    throw($json_parse_error(unexpected_end)).
+parse_lit(S, I, Lit, End, Value), slice_eq(S, I, Lit) =>
+    End = I + Lit.length, Value = to_atom(Lit).
+parse_lit(S, I, Lit, End, Value) =>
+    throw($json_parse_error(expected_lit(Lit))).
+
+slice_eq(S, I, Lit) =>
+    Sub = slice(S, I, I + Lit.length - 1),
+    Sub == Lit.
+
+parse_number(S, I, End, Value) =>
+    take_number(S, I, [], Chars),
+    NumStr = to_string(Chars),
+    End = I + NumStr.length,
+    parse_num_as(NumStr, Value).
+
+parse_num_as(NumStr, Value), has_char(NumStr, 46) => Value = to_float(NumStr).
+parse_num_as(NumStr, Value), has_char(NumStr, 101) => Value = to_float(NumStr).
+parse_num_as(NumStr, Value), has_char(NumStr, 69) => Value = to_float(NumStr).
+parse_num_as(NumStr, Value) => Value = to_integer(NumStr).
+
+take_number(S, I, Acc, Chars), I =< S.length, num_char(S[I]) =>
+    take_number(S, I + 1, Acc ++ [S[I]], Chars).
+take_number(_, _, Acc, Chars) => Chars = Acc.
+
+num_char(C), ord(C) >= 48, ord(C) =< 57 => true.
+num_char(C), ord(C) == 45 => true.   % '-'
+num_char(C), ord(C) == 43 => true.   % '+'
+num_char(C), ord(C) == 46 => true.   % '.'
+num_char(C), ord(C) == 101 => true.  % 'e'
+num_char(C), ord(C) == 69 => true.   % 'E'
+
+parse_string(S, I, End, Value) =>
+    take_string(S, I, [], Chars, End),
+    Value = to_string(Chars).
+
+take_string(S, I, Acc, Chars, End), I > S.length =>
+    throw($json_parse_error(unterminated_string)).
+take_string(S, I, Acc, Chars, End), S[I] == chr(34) =>   % '"'
+    Chars = Acc, End = I + 1.
+take_string(S, I, Acc, Chars, End), S[I] == chr(92) =>   % backslash
+    E = escape_char(S, I),
+    take_string(S, I + 2, Acc ++ [E], Chars, End).
+take_string(S, I, Acc, Chars, End) =>
+    take_string(S, I + 1, Acc ++ [S[I]], Chars, End).
+
+escape_char(S, I) = C, I + 1 > S.length =>
+    throw($json_parse_error(unterminated_string)).
+escape_char(S, I) = C, S[I + 1] == chr(110) => C = chr(10).   % \n
+escape_char(S, I) = C, S[I + 1] == chr(116) => C = chr(9).    % \t
+escape_char(S, I) = C, S[I + 1] == chr(114) => C = chr(13).   % \r
+escape_char(S, I) = C, S[I + 1] == chr(34) => C = chr(34).    % \"
+escape_char(S, I) = C, S[I + 1] == chr(92) => C = chr(92).    % \\
+escape_char(S, I) = C, S[I + 1] == chr(47) => C = chr(47).    % \/
+escape_char(S, I) = C, S[I + 1] == chr(98) => C = chr(8).     % \b
+escape_char(S, I) = C, S[I + 1] == chr(102) => C = chr(12).   % \f
+escape_char(S, I) = C => throw($json_parse_error(bad_escape(S[I + 1]))).
+
+parse_object(S, I, End, Value) =>
+    I1 = skip_ws(S, I),
+    parse_object_body(S, I1, End, Value).
+
+parse_object_body(S, I, End, Value), I > S.length =>
+    throw($json_parse_error(unexpected_end)).
+parse_object_body(S, I, End, Value), S[I] == chr(125) =>   % '}'
+    Value = new_map(), End = I + 1.
+parse_object_body(S, I, End, Value) =>
+    parse_members(S, I, [], Members, End),
+    Value = new_map(Members).
+
+parse_members(S, I, Acc, Members, End), I > S.length =>
+    throw($json_parse_error(expected_key)).
+parse_members(S, I, Acc, Members, End), S[I] != chr(34) =>   % '"'
+    throw($json_parse_error(expected_key)).
+parse_members(S, I, Acc, Members, End) =>
+    parse_member_pair(S, I, Key, V, AfterVal),
+    I3 = skip_ws(S, AfterVal),
+    parse_members_cont(S, I3, Acc ++ [Key = V], Members, End).
+
+parse_member_pair(S, I, Key, V, AfterVal) =>
+    parse_string(S, I + 1, AfterKey, Key),
+    I2 = skip_ws(S, AfterKey),
+    colon_expected(S, I2),
+    parse_value(S, skip_ws(S, I2 + 1), AfterVal, V).
+
+colon_expected(S, I), I > S.length =>
+    throw($json_parse_error(expected_colon)).
+colon_expected(S, I), S[I] != chr(58) =>   % ':'
+    throw($json_parse_error(expected_colon)).
+colon_expected(_, _) => true.
+
+parse_members_cont(S, I, Acc, Members, End), I > S.length =>
+    throw($json_parse_error(unexpected_end)).
+
+parse_members_cont(S, I, Acc, Members, End), S[I] == chr(44) =>   % ','
+    parse_members(S, skip_ws(S, I + 1), Acc, Members, End).
+parse_members_cont(S, I, Acc, Members, End), S[I] == chr(125) =>  % '}'
+    Members = Acc, End = I + 1.
+parse_members_cont(S, I, Acc, Members, End) =>
+    throw($json_parse_error(expected_comma_or_brace)).
+
+parse_array(S, I, End, Value) =>
+    I1 = skip_ws(S, I),
+    parse_array_body(S, I1, End, Value).
+
+parse_array_body(S, I, End, Value), I > S.length =>
+    throw($json_parse_error(unexpected_end)).
+parse_array_body(S, I, End, Value), S[I] == chr(93) =>   % ']'
+    Value = [], End = I + 1.
+parse_array_body(S, I, End, Value) =>
+    parse_elems(S, I, [], Value, End).
+
+parse_elems(S, I, Acc, Elems, End) =>
+    parse_value(S, I, AfterVal, V),
+    I2 = skip_ws(S, AfterVal),
+    parse_elems_cont(S, I2, Acc ++ [V], Elems, End).
+
+parse_elems_cont(S, I, Acc, Elems, End), I > S.length =>
+    throw($json_parse_error(unexpected_end)).
+parse_elems_cont(S, I, Acc, Elems, End), S[I] == chr(44) =>   % ','
+    parse_elems(S, skip_ws(S, I + 1), Acc, Elems, End).
+parse_elems_cont(S, I, Acc, Elems, End), S[I] == chr(93) =>   % ']'
+    Elems = Acc, End = I + 1.
+parse_elems_cont(S, I, Acc, Elems, End) =>
+    throw($json_parse_error(expected_comma_or_bracket)).
+
+% ---- emission --------------------------------------------------------
+
+emit_value(Value, Acc, Chars), map(Value) =>
+    emit_object(map_to_list(Value), Acc, Chars).
+emit_value(Value, Acc, Chars), string(Value) =>
+    emit_string(Value, Acc, Chars).
+emit_value(Value, Acc, Chars), list(Value) =>
+    emit_array(Value, Acc, Chars).
+emit_value(Value, Acc, Chars), is_bool_or_null(Value) =>
+    Chars = Acc ++ to_string(Value).
+emit_value(Value, Acc, Chars), atom(Value) =>
+    emit_string(Value, Acc, Chars).
+emit_value(Value, Acc, Chars), integer(Value) =>
+    Chars = Acc ++ to_string(Value).
+emit_value(Value, Acc, Chars), real(Value) =>
+    Chars = Acc ++ to_string(format("%f", [Value])).
+
+
+is_bool_or_null(Value), Value == true => true.
+is_bool_or_null(Value), Value == false => true.
+is_bool_or_null(Value), Value == null => true.
+
+emit_object([], Acc, Chars) => Chars = Acc ++ "{}".
+emit_object(Mappings, Acc, Chars) =>
+    emit_pairs(Mappings, Acc ++ "{", C1),
+    Chars = C1 ++ "}".
+emit_pairs([], Acc, Chars) => Chars = Acc.
+emit_pairs([K = V], Acc, Chars) =>
+    emit_string(K, Acc, C1),
+    emit_value(V, C1 ++ ":", C2),
+    Chars = C2.
+emit_pairs([K = V | Rest], Acc, Chars) =>
+    emit_string(K, Acc, C1),
+    emit_value(V, C1 ++ ":", C2),
+    emit_pairs(Rest, C2 ++ ",", Chars).
+
+emit_array([], Acc, Chars) => Chars = Acc ++ "[]".
+emit_array(Elems, Acc, Chars) =>
+    emit_elem_list(Elems, Acc ++ "[", C1),
+    Chars = C1 ++ "]".
+emit_elem_list([], Acc, Chars) => Chars = Acc.
+emit_elem_list([V], Acc, Chars) => emit_value(V, Acc, Chars).
+emit_elem_list([V | Rest], Acc, Chars) =>
+    emit_value(V, Acc, C1),
+    emit_elem_list(Rest, C1 ++ ",", Chars).
+
+emit_string(S, Acc, Chars) =>
+    T = to_string(S),
+    emit_chars(T, 1, Acc ++ "\"", Chars).
+
+emit_chars(T, I, Acc, Chars), I > T.length => Chars = Acc ++ "\"".
+emit_chars(T, I, Acc, Chars), T[I] == chr(34) =>   % '"'
+    emit_chars(T, I + 1, Acc ++ "\\\"", Chars).
+emit_chars(T, I, Acc, Chars), T[I] == chr(92) =>   % backslash
+    emit_chars(T, I + 1, Acc ++ "\\\\", Chars).
+emit_chars(T, I, Acc, Chars), T[I] == chr(10) =>   % newline
+    emit_chars(T, I + 1, Acc ++ "\\n", Chars).
+emit_chars(T, I, Acc, Chars), T[I] == chr(9) =>    % tab
+    emit_chars(T, I + 1, Acc ++ "\\t", Chars).
+emit_chars(T, I, Acc, Chars), T[I] == chr(13) =>   % carriage return
+    emit_chars(T, I + 1, Acc ++ "\\r", Chars).
+emit_chars(T, I, Acc, Chars) =>
+    emit_chars(T, I + 1, Acc ++ [T[I]], Chars).
+
+% containment test for chars (membchk/2 is not callable in 4.0)
+has_char(S, Code) => has_char_from(S, 1, Code).
+has_char_from(S, I, _Code), I > S.length => false.
+has_char_from(S, I, Code), ord(S[I]) == Code => true.
+has_char_from(S, I, Code) => has_char_from(S, I + 1, Code).

@@ -1,0 +1,10 @@
+module lx.
+import logx, timex, util.
+
+main =>
+    now_ms(T),
+    log_info("the FFI probe started"),
+    log_warn("a slow solver"),
+    log_error("connection refused"),
+    log_ts(T, "DEBUG", "explicit timestamp"),
+    printf("logx: ok\n").

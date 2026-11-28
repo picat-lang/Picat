@@ -1,0 +1,25 @@
+/*
+ * Copyright (C) 2026, the Picat experimental contributors.
+ *
+ * proc.pi -- process control: spawn a subprocess with pipes, wait, kill.
+ *
+ * Built over the C primitives of emu/generic.c (native only; the
+ * fork/exec pattern is the satext layer's, generalized).  The child's
+ * stdin/stdout are integer fds (proc_spawn gives the parent's ends),
+ * composing with sock.select: the pipes are just fds.
+ *
+ *   proc_spawn(Cmd, Argv, Pid, InFd, OutFd)
+ *     -- fork+execvp; InFd is the parent's end of the child's stdin
+ *        (write), OutFd the parent's end of the child's stdout (read).
+ *        stderr goes to /dev/null; the child dies with the parent.
+ *   proc_wait(Pid, Rc)  -- blocking waitpid; Rc is the exit code
+ *                          (128+signal if terminated by a signal)
+ *   proc_kill(Pid, Sig) -- kill (e.g. Sig = 9 for SIGKILL, 15 SIGTERM)
+ */
+
+module proc.
+
+proc_spawn(Cmd, Argv, Pid, InFd, OutFd) =>
+    bp.c_proc_spawn(Cmd, Argv, Pid, InFd, OutFd).
+proc_wait(Pid, Rc) => bp.c_proc_wait(Pid, Rc).
+proc_kill(Pid, Sig) => bp.c_proc_kill(Pid, Sig).

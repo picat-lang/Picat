@@ -1,0 +1,26 @@
+/*
+ * Copyright (C) 2026, the Picat experimental contributors.
+ *
+ * logx.pi -- timestamped logging (pure Picat, over the timex module).
+ *
+ *   log_line(Level, Msg)     -- one line "epoch-ms LEVEL Msg\n" on stdout
+ *   log_info(Msg), log_warn(Msg), log_error(Msg)
+ *   log_ts(Ts, Level, Msg)   -- an explicit timestamp
+ *
+ * Format is one line:
+ *   1732818000123 INFO attached ue=imsi-001
+ */
+
+module logx.
+import timex.
+
+log_info(Msg) => log_line("INFO", Msg).
+log_warn(Msg) => log_line("WARN", Msg).
+log_error(Msg) => log_line("ERROR", Msg).
+
+log_line(Level, Msg) =>
+    now_ms(Ts),
+    log_ts(Ts, Level, Msg).
+
+log_ts(Ts, Level, Msg) =>
+    printf("%w %w %w\n", Ts, Level, Msg).

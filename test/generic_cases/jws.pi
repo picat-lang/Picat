@@ -1,0 +1,17 @@
+% jws.pi -- JSON whitespace regression: space after a comma (both in
+% objects and arrays) must parse.  This failed in jsonx.pi before the
+% skip_ws fix in parse_members_cont/parse_elems_cont.
+% Round-trip stability: JSON objects are unordered and the map
+% iteration order differs between the native and wasm builds, so the
+% emit(parse(emit(V))) == emit(V) form is checked instead of an exact
+% key order.
+import jsonx.
+main =>
+    V = json_parse("{\"a\": [1, 2, {\"b\": true}], \"c\": \"x y\"}"),
+    T = json_emit(V),
+    T2 = json_emit(json_parse(T)),
+    if (T2 == T) then
+        println("json-ws: ok")
+    else
+        println("json-ws: FAIL")
+    end.
