@@ -52,8 +52,13 @@ key_escape = 65307.  key_q = 113.
 ball_colors = [[70,120,180], [230,126,34], [0,136,0], [204,0,0],
                [128,0,128], [0,170,170]].
 
-main => serve(12, 640, 480, 40, "scratch/animation_dump.ppm").
+% the main clauses are ordered MOST SPECIFIC FIRST: the first clause
+% whose pattern matches is used, so main([F|_]) must come after the
+% three-argument clause (otherwise it swallows every argument list
+% and W/H are silently ignored)
+main([W,H,F|_]) => serve(12, to_integer(W), to_integer(H), 40, F).
 main([F|_]) => serve(12, 640, 480, 40, F).
+main => serve(12, 640, 480, 40, "scratch/animation_dump.ppm").
 
 serve(N, W, H, Cap, OutFile) =>
     so_open("libX11.so.6", X11),

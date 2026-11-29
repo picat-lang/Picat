@@ -52,8 +52,10 @@ gl_rgb = 0x1907.          gl_unsigned_byte = 0x1401.
 gl_version = 0x1F02.
 
 main => serve(256, 256).
-main([W|_]) => serve(to_integer(W), 256).
+% most specific first: main([W|_]) would otherwise swallow every
+% argument list and H would be ignored
 main([W,H|_]) => serve(to_integer(W), to_integer(H)).
+main([W|_]) => serve(to_integer(W), 256).
 
 serve(W, H) =>
     so_open("libX11.so.6", X11),

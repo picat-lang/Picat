@@ -52,10 +52,14 @@ key_escape = 65307.  key_q = 113.
 ball_colors = [[70,120,180], [230,126,34], [0,136,0], [204,0,0],
                [128,0,128], [0,170,170]].
 
-main => serve(12, 640, 480).
-main([N|_]) => serve(to_integer(N), 640, 480).
-main([N,W|_]) => serve(to_integer(N), to_integer(W), 480).
+% the main clauses are ordered MOST SPECIFIC FIRST: the first clause
+% whose pattern matches is used, so main([N|_]) must come after the
+% two- and three-argument clauses (otherwise it swallows every
+% argument list and W/H are silently ignored)
 main([N,W,H|_]) => serve(to_integer(N), to_integer(W), to_integer(H)).
+main([N,W|_]) => serve(to_integer(N), to_integer(W), 480).
+main([N|_]) => serve(to_integer(N), 640, 480).
+main => serve(12, 640, 480).
 
 serve(N, W, H) =>
     so_open("libX11.so.6", X11),
