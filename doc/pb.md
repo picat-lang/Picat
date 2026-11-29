@@ -22,7 +22,7 @@ page is the summary.
   weighted sum per line). What the `pb` module emits.
 - **roundingsat** — the external pseudo-Boolean solver the module
   talks to (env `PBSOL`); a cutting-planes solver from the MIAO
-  research group (`gitlab.com/MIAOresearch/software/roundingsat`).
+  research group (<a href="https://gitlab.com/MIAOresearch/software/roundingsat" target="_blank" rel="noopener noreferrer">gitlab.com/MIAOresearch/software/roundingsat</a>).
 
 ## Summary
 

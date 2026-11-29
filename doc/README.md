@@ -12,8 +12,8 @@ builtins), with module, one-line meaning, and links to the guide and
 the source. Start there when you know the call but not the module.
 
 The upstream Picat User Guide lives at
-<https://picat-lang.org/picat-html/picat_guide.html>
-(`doc/picat_guide.pdf` in this tree). These guides cover only the
+<a href="https://picat-lang.org/picat-html/picat_guide.html" target="_blank" rel="noopener noreferrer">picat-lang.org/picat-html/picat_guide.html</a>
+(<a href="picat_guide.pdf" target="_blank" rel="noopener noreferrer">doc/picat_guide.pdf</a> in this tree). These guides cover only the
 *additions*; they assume you know Picat.
 
 ## The guides

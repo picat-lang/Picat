@@ -3,7 +3,7 @@
 
 This program uses a neural network to detect if an email is a spam or a ham. The original labeled emails are available at:
 
-https://archive.ics.uci.edu/ml/datasets.php
+<a href="https://archive.ics.uci.edu/ml/datasets.php" target="_blank" rel="noopener noreferrer">https://archive.ics.uci.edu/ml/datasets.php</a>
 
 The file "Train.csv" is a database of attributes extracted from the original labeled data set. See "spambase.names" for the
 meaning of each of the attributes.

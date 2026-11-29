@@ -1,7 +1,7 @@
 # language-classify
 # by Moshe Lach
 
-Based on the FANN tutorial (http://fann.sourceforge.net/fann_en.pdf). 
+Based on the FANN tutorial (<a href="http://fann.sourceforge.net/fann_en.pdf" target="_blank" rel="noopener noreferrer">http://fann.sourceforge.net/fann_en.pdf</a>). 
 
 The goal is to create a NN that given a text file of English, French, or Spanish will be able to determine which of those 3 languages it is. It does so based on the frequencies of the 26 letters of the alphabet. 
 

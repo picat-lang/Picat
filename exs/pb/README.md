@@ -12,7 +12,7 @@ exponential for CDCL solvers, falls in milliseconds.
 an open-source pseudo-Boolean solver built on **cutting planes**
 (Gomory/MIR cuts and cardinality resolution), developed by the MIAO
 research group; the official repository is
-`gitlab.com/MIAOresearch/software/roundingsat` (build with CMake, a
+<a href="https://gitlab.com/MIAOresearch/software/roundingsat" target="_blank" rel="noopener noreferrer">gitlab.com/MIAOresearch/software/roundingsat</a> (build with CMake, a
 C++17 compiler).  It reads the OPB format natively -- which is exactly
 the form the pb module emits -- and its cutting-plane engine is what
 makes the counting-argument UNSAT class (the pigeon-hole principle)

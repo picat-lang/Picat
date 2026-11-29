@@ -2,7 +2,7 @@
 
 Program to use an artificial neural network to recognize the handwritten digits 0-9.
 
-Requires the MNIST training set, available at http://yann.lecun.com/exdb/mnist/. Specifically, it needs the following 2 files: "train-images-idx3-ubyte.gz" and "train-labels-idx1-ubyte.gz".
+Requires the MNIST training set, available at <a href="http://yann.lecun.com/exdb/mnist/" target="_blank" rel="noopener noreferrer">http://yann.lecun.com/exdb/mnist/</a>. Specifically, it needs the following 2 files: "train-images-idx3-ubyte.gz" and "train-labels-idx1-ubyte.gz".
 
 After downloading the files from the web page, run (on Linux or Cygwin) "gunzip <name-of-file>.gz" to unzip each .gz file.
 

@@ -1,7 +1,7 @@
 # author-classify
 # by Moshe Lach
 
-Based on this paper: http://people.oregonstate.edu/~kelberta/dima/PAPERS/published/llc/khmelev-tweedie-2001.pdf.
+Based on this paper: <a href="http://people.oregonstate.edu/~kelberta/dima/PAPERS/published/llc/khmelev-tweedie-2001.pdf" target="_blank" rel="noopener noreferrer">http://people.oregonstate.edu/~kelberta/dima/PAPERS/published/llc/khmelev-tweedie-2001.pdf</a>.
 
 First run "preprocess.pi", which will preprocess the files according to the instructions in the above paper and generate new, processed files. (For example, from chesterton1.txt it will produce processed_chesterton1.txt.)
 
@@ -11,4 +11,4 @@ Next, run "author_classify_train.pi" to create and train a NN.
 
 Finally, run "author_classify_test.pi" to make a prediction.
 
-(The text files are from books by G.K. Chesterton and Herman Melville, respectively, from Project Gutenberg: http://gutenberg.net/.)
+(The text files are from books by G.K. Chesterton and Herman Melville, respectively, from Project Gutenberg: <a href="http://gutenberg.net/" target="_blank" rel="noopener noreferrer">http://gutenberg.net/</a>.)
