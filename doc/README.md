@@ -6,6 +6,11 @@ is self-contained: terms are defined before use, every example is
 verified against the current build, and deeper material (example
 folders, benchmarks, per-module API references) is linked.
 
+<a href="api_index.md">Index of new calls</a> — one alphabetical index
+of every call the branch adds (predicates, functions, the `bp.*`
+builtins), with module, one-line meaning, and links to the guide and
+the source. Start there when you know the call but not the module.
+
 The upstream Picat User Guide lives at
 <https://picat-lang.org/picat-html/picat_guide.html>
 (`doc/picat_guide.pdf` in this tree). These guides cover only the
@@ -15,6 +20,7 @@ The upstream Picat User Guide lives at
 
 | guide | feature |
 |---|---|
+| [api_index.md](api_index.md) | the alphabetical index of every new call (start here to look one up) |
 | <a href="satext.md" target="_blank" rel="noopener noreferrer">satext.md</a> | External SAT solvers and the first-wins racing portfolio (`solve` served by kissat, CaDiCaL, CryptoMiniSat, ...; solvers raced on one CNF) |
 | <a href="webasm.md" target="_blank" rel="noopener noreferrer">webasm.md</a> | Picat in a browser — the wasm32/emscripten build and the editor/terminal web page |
 | <a href="parblock.md" target="_blank" rel="noopener noreferrer">parblock.md</a> | Structured concurrency: `parblock`/`parblock_pvm`/`parblock_pvm_dyn` over the fork()-based PVM substrate |

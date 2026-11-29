@@ -61,12 +61,7 @@ back to the serial core):
   the **mode-1 portfolio**: candidates are forked at choice points
   under the pool size `NT`; the first to COMPLETE wins, the rest are
   killed.
-- the **block forms** — statement-level versions:
-  `race_begin(NT)`, then a plain disjunction of `race_cl(I, F)`
-  clauses with a trailing `true` (the exhaustion/found landing), then
-  `race_end(R)` with `R = [won, I, V]` (every clause dropped after the
-  collect throws `$parblock_raceb_empty`); `par_begin(NT)` /
-  `par_cl(I, F)` / `par_end(Rs)` is the statement-level `par_run`.
+- the **block forms** — see the dedicated section below.
 
 ```picat
 % the smallest perfect number > 496: race_res, the mode-1 portfolio
@@ -95,6 +90,41 @@ main =>
     R = [won, I, V],
     println(V).
 ```
+
+## The block forms (`race_begin`/`race_cl`/`race_end`, `par_begin`/`par_cl`/`par_end`)
+
+The statement-level versions of the portfolio race and of `par_run`:
+the candidates/tasks are the *clauses* of a user-written disjunction
+between a `*_begin(NT)` and a `*_end` call, instead of `{F}`/`{F, A}`
+pairs. Both forms live in `parblock_pvm` (the full contract comments
+are in <a href="../lib2/parblock_pvm.pi" target="_blank" rel="noopener noreferrer">lib2/parblock_pvm.pi</a>, the worked examples and test
+batteries in <a href="../exs/parallel/parblock/README.md" target="_blank" rel="noopener noreferrer">exs/parallel/parblock/README.md</a>).
+
+| call | meaning |
+|---|---|
+| `race_begin(NT)` | opens a portfolio-race session. `NT = 0`: a pool-1 session — no child is ever forked, the root walks the clauses in written order, the first to complete reports first (the serial written-order race contract). `NT >= 1`: the portfolio — children take the remaining clauses at the body's choice points. |
+| `race_cl(I, F)` / `race_cl(I, F, A)` | one clause of the block body; `F()` / `F(A)` must complete with a GROUND value. A candidate that throws or fails drops out (total-or-throw, the clause discipline of this family). `I` is the clause's written position and becomes the winner identity. |
+| `race_end(R)` | `R = [won, I, V]`: the winning clause (first completer) and its value, carried BY VALUE in the pool report, so the clauses need no shared value variable. Every candidate dropped out → `throw($parblock_raceb_empty)`, thrown only after the session unwound through `collect`. |
+| `par_begin(NT)` | opens a task-parallel block session (the `par_run` substrate). |
+| `par_cl(I, F)` / `par_cl(I, F, A)` | registers the task `F()` / `F(A)` under the written index `I`. |
+| `par_end(Rs)` | ends the block: a serial registration walk, then the mode-2 split; `Rs` holds the results in task order. |
+
+The body must be exactly this shape — the trailing `; true` disjunct
+is REQUIRED (for the root it is the exhaustion/found landing; for a
+pool child it is the fall-through into the `*_end` call):
+
+```picat
+race_begin(4),
+( race_cl(1, sol_a)
+; race_cl(2, sol_b)
+; true ),
+race_end(R).
+```
+
+Constraints: no nesting (one live block per process); the body sits
+exactly between `begin` and `end`; task names follow the family rule
+(UNQUALIFIED module-visible references); `race_cl`/`race_end` outside
+a block raise the engine's `illegal_arguments`.
 
 ## Dynamic work sharing (`import parblock_pvm_dyn.`)
 
