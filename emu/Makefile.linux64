@@ -27,11 +27,15 @@ picat$(EXT): satshim
 # --- portable (statically linked) build -------------------------------------
 #   make -f Makefile.linux64 portable       -> emu/picat-portable
 # The same objects and -O3 flags as the default dynamic build, linked with
-# -static: the binary runs on any x86-64 Linux, new or old, regardless of the
-# installed glibc/libstdc++, and it is identical code, so it is no slower on
-# newer machines.  The output is a separate file (picat-portable) so the two
-# builds can coexist; the release packager (tools/make_release_tgz.sh) stages
-# it as the shipped binary.
+# -static.  WARNING: a statically linked binary breaks every FFI/dlopen
+# path that loads complex shared libraries -- the GLX/OpenGL demo
+# (exs/opengl/gltri.pi) crashes inside the GL vendor library's init,
+# because the static binary's own glibc symbols interpose the dynamic
+# loader's resolution for the loaded libraries.  libc-only dlopens (the
+# miniweb examples) keep working.  The release packager
+# (tools/make_release_tgz.sh) therefore ships the DYNAMIC binary.
+# The output is a separate file (picat-portable) so the two builds can
+# coexist.
 PORTABLE_EXE = picat-portable
 
 .PHONY: portable

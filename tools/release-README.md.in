@@ -2,16 +2,35 @@
 
 This is the Linux x86-64 build of the `experimental` branch of
 [Picat](https://picat-lang.org) (commit @COMMIT), based on Picat 4.0.
-The binary is **statically linked**: it runs on any x86-64 Linux,
-new or old, without installing any libraries, and it is built with the
-same `-O3` flags as the normal build, so it is no slower on newer
-machines.
+The binary is **dynamically linked** and built with the **same `-O3`
+flags as the normal build**, so it is no slower than any other build
+of this source.  A statically linked binary is deliberately NOT used:
+`-static` breaks every FFI/dlopen path that loads complex shared
+libraries — the GLX/OpenGL demo crashes inside the GL vendor library's
+init, because the static binary's own glibc symbols interpose the
+dynamic loader's resolution for the loaded libraries (libc-only
+dlopens keep working, GLX does not).
+
+## Requirements
+
+- Linux x86-64 with **glibc >= 2.38** (Ubuntu 23.10+, Debian 13+,
+  Fedora 39+; older systems report `GLIBC_2.38 ... not found`).
+  The 2.38 floor comes from the C++ build: glibc redirects
+  `strtol`/`sscanf` to their `__isoc23_*` C23 variants for C++
+  compilations, and those symbols exist only since glibc 2.38.
+- **libstdc++.so.6** (present on essentially every desktop/server
+  distribution).
+- The FFI examples (`exs/opengl/gltri.pi`, `exs/miniweb/`) dlopen the
+  system shared libraries at runtime (`libGL.so`, `libX11.so.6`,
+  `libc.so.6`); the OpenGL demo additionally needs an X display
+  (works headless under `xvfb-run`, and under XWayland on a Wayland
+  desktop, but not on pure Wayland — GLX is X11 by design).
 
 ## What is inside
 
 ```
 picat        launcher script (sets PICATPATH, execs bin/picat)
-bin/picat    the interpreter (statically linked)
+bin/picat    the interpreter (dynamically linked, -O3)
 bin/satshim  helper for handing large CNFs to external SAT solvers
 bin/fdn_hook.pi
 lib2/        the runtime modules of the experimental branch

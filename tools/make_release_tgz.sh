@@ -3,10 +3,16 @@
 # experimental Picat branch.
 #
 # What it does:
-#   1. builds the picat binary STATICALLY (runs on any x86-64 Linux,
-#      new or old, regardless of the installed glibc/libstdc++; the code
-#      and -O3 flags are identical to the normal dynamic build, so it is
-#      no slower on newer machines)
+#   1. builds the picat binary with the SAME dynamic build and -O3 flags
+#      as the main build (identical code, so it is no slower on any
+#      machine).  A statically linked binary is NOT used: -static breaks
+#      every FFI/dlopen path that loads complex shared libraries (the
+#      GLX/OpenGL demo crashes inside the GL vendor library's init,
+#      because the static binary's own glibc symbols interpose the
+#      dynamic loader's resolution for the loaded libraries); libc-only
+#      dlopens keep working, but GLX does not, so the release ships the
+#      dynamic binary and requires glibc >= 2.38 + libstdc++ (see
+#      tools/release-README.md.in)
 #   2. stages the binary, the fdn_hook.pi file that must sit next to it,
 #      the runtime modules of lib2/, a `picat` wrapper that sets
 #      PICATPATH relative to itself, and a release README
@@ -30,16 +36,16 @@ PKGDIR="picat-experimental-linux64-$COMMIT"
 TGZ="$REPO/$PKGDIR.tgz"
 CHECK="$REPO/scratch/relcheck"
 
-echo "== building the static binary (commit $COMMIT)"
-make -C "$EMU" -f Makefile.linux64 portable > "$REPO/scratch/build-release-static.log" 2>&1
-if ! ldd "$EMU/picat-portable" 2>&1 | grep -q "not a dynamic executable"; then
-    echo "FAIL: the binary is not static" >&2; exit 1
+echo "== building the dynamic binary (commit $COMMIT)"
+make -C "$EMU" -f Makefile.linux64 picat > "$REPO/scratch/build-release-dynamic.log" 2>&1
+if [ ! -x "$EMU/picat" ]; then
+    echo "FAIL: the dynamic binary was not built" >&2; exit 1
 fi
 
 echo "== staging"
 rm -rf "$STAGE"
 mkdir -p "$STAGE/$PKGDIR/bin" "$STAGE/$PKGDIR/lib2"
-cp "$EMU/picat-portable" "$STAGE/$PKGDIR/bin/picat"
+cp "$EMU/picat" "$STAGE/$PKGDIR/bin/picat"
 cp "$EMU/fdn_hook.pi" "$STAGE/$PKGDIR/bin/fdn_hook.pi"
 cp "$EMU/satshim" "$STAGE/$PKGDIR/bin/satshim"
 cp "$REPO"/lib2/*.pi "$STAGE/$PKGDIR/lib2/"
@@ -47,7 +53,7 @@ strip "$STAGE/$PKGDIR/bin/picat" "$STAGE/$PKGDIR/bin/satshim"
 
 cat > "$STAGE/$PKGDIR/picat" <<EOF
 #!/bin/bash
-# Picat experimental (linux64, statically linked) launcher.
+# Picat experimental (linux64, dynamically linked) launcher.
 # Sets PICATPATH to this distribution's lib2 so all shipped modules load.
 DIR=\$(cd "\$(dirname "\$(readlink -f "\$0")")" && pwd)
 export PICATPATH="\$DIR/lib2\${PICATPATH:+:\$PICATPATH}"
@@ -83,8 +89,31 @@ timeout 60 bash -c "'$P' '$CHECK/modtest.pi' >/dev/null 2>&1" && echo "  lib2 mo
 printf 'import no_such_module_zz.\nmain => true.\n' > "$CHECK/broken.pi"
 timeout 10 "$P" -c "$CHECK/broken.pi" >/dev/null 2>&1 && { echo "  FAIL: -c broken file"; fail=1; } || echo "  -c broken file (failed import): rc 1"
 
-echo "== restoring the dynamic build"
-rm -f "$EMU/picat-portable"
+# the FFI: dlopen + dlsym + so_call against the unpacked binary (the
+# libc-only path that must keep working in every build)
+printf 'import so.\nmain => so_open("libc.so.6", C), so_sym(C, "getpid", F), so_call(int, F, [], P), (P > 0 -> println("ok"); println("bad")).\n' > "$CHECK/ffitest.pi"
+timeout 30 bash -c "'$P' '$CHECK/ffitest.pi' | grep -q ok" && echo "  FFI (libc dlopen): ok" || { echo "  FAIL: FFI (libc dlopen)"; fail=1; }
+
+# the GLX/OpenGL demo: the regression for the static-binary dlopen bug
+# (the demo crashed inside the GL vendor library's init under -static).
+# Needs xvfb-run + a Mesa GL; skipped with a note if xvfb-run is absent.
+if command -v xvfb-run > /dev/null && [ -f "$REPO/exs/opengl/gltri.pi" ]; then
+    cp "$REPO/exs/opengl/gltri.pi" "$CHECK/gltri.pi"
+    GLP="$CHECK/gltri.ppm"
+    rm -f "$GLP"
+    ( cd "$CHECK" && timeout 90 xvfb-run -a -s "-screen 0 1024x768x24" \
+      env __GLX_VENDOR_LIBRARY_NAME=mesa LIBGL_ALWAYS_SOFTWARE=1 \
+      "$P" ./gltri.pi > gltri.log 2>&1 )
+    if [ -s "$GLP" ] && head -2 "$GLP" | grep -q "^P6"; then
+        echo "  GLX demo (xvfb + llvmpipe): ok"
+    else
+        echo "  FAIL: GLX demo (see $CHECK/gltri.log)"; fail=1
+    fi
+else
+    echo "  note: xvfb-run absent -- the GLX demo check skipped"
+fi
+
+echo "== done"
 
 rm -rf "$CHECK" "$STAGE"
 if [ "$fail" -ne 0 ]; then echo "FAILED" >&2; exit 1; fi
