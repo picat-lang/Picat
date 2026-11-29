@@ -16,15 +16,18 @@
 #   2. stages the binary, the fdn_hook.pi file that must sit next to it,
 #      the runtime modules of lib2/, a `picat` wrapper that sets
 #      PICATPATH relative to itself, and a release README
-#   3. packs everything as picat-experimental-linux64-<commit>.tgz in the
-#      repo root
+#   3. packs everything as releases/picat-experimental-linux64-<commit>.tgz
+#      (the commit is the HEAD the binary was built at; when the tgz is
+#      cut as part of a commit, the name lags one commit behind the
+#      tree -- pack from a clean tree to keep name, banner and content
+#      identical)
 #   4. verifies the tgz by unpacking it into a scratch dir and running
 #      checks against the unpacked copy
 #   5. rebuilds the normal DYNAMIC binary so the working tree build
 #      artifact is unchanged afterwards
 #
 # Usage: bash tools/make_release_tgz.sh
-# Output: picat-experimental-linux64-<commit>.tgz next to this repo's root.
+# Output: releases/picat-experimental-linux64-<commit>.tgz
 
 set -e
 

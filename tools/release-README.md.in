@@ -1,7 +1,7 @@
-# Picat experimental — linux64 release (@COMMIT)
+# Picat experimental — linux64 release (@COMMIT@)
 
 This is the Linux x86-64 build of the `experimental` branch of
-[Picat](https://picat-lang.org) (commit @COMMIT), based on Picat 4.0.
+[Picat](https://picat-lang.org) (commit @COMMIT@), based on Picat 4.0.
 The binary is **dynamically linked** and built with the **same `-O3`
 flags as the normal build**, so it is no slower than any other build
 of this source.  A statically linked binary is deliberately NOT used:
@@ -45,8 +45,8 @@ Unpack anywhere and run through the `picat` launcher (do not run
 loadable):
 
 ```
-tar xzf picat-experimental-linux64-@COMMIT.tgz
-cd picat-experimental-linux64-@COMMIT
+tar xzf picat-experimental-linux64-@COMMIT@.tgz
+cd picat-experimental-linux64-@COMMIT@
 ./picat examples/hello.pi        # or any .pi file
 ```
 
@@ -79,5 +79,5 @@ existing `PICATPATH` is preserved after it.
   repository).
 
 `lib2` ships the modules; the repository (`picat-lang/Picat`, branch
-`experimental`, commit @COMMIT) contains the full source, the examples
+`experimental`, commit @COMMIT@) contains the full source, the examples
 (`exs/`), the tests (`test/`) and the documentation.
