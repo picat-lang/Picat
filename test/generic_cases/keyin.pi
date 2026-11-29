@@ -1,0 +1,17 @@
+/*
+ * keyin.pi -- the key module check over a pipe (stdin piped in by
+ * test/generic_check.sh: `printf 'ab' | picat keyin.pi`).  key_wait
+ * reads the two bytes; key_ready after them reports EOF (Ready = 0).
+ *
+ *     printf 'ab' | picat keyin.pi
+ */
+
+import key.
+
+main =>
+    key_wait(K1),
+    key_wait(K2),
+    (K1 == 97, K2 == 98 -> true ; throw(key_codes([K1, K2]))),
+    (key_ready(1000, K3, R3) -> true ; throw(ready_failed)),
+    (R3 == 0 -> true ; throw(ready_not_eof(R3))),
+    println("keys: ok").

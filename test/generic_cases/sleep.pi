@@ -1,0 +1,20 @@
+/*
+ * sleep.pi -- the timex sleep check: sleep_ms and usleep take at
+ * least the requested time (measured with mono_ms).
+ *
+ *     printf 'ab' not needed; runs with no stdin.
+ */
+
+import timex.
+
+main =>
+    mono_ms(T0),
+    sleep_ms(150),
+    mono_ms(T1),
+    D = T1 - T0,
+    (D >= 150, D < 1000 -> true ; throw(sleep_ms_duration(D))),
+    usleep(150000),
+    mono_ms(T2),
+    D2 = T2 - T0,
+    (D2 >= 300, D2 < 1500 -> true ; throw(usleep_duration(D2))),
+    println("sleep: ok").

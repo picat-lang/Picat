@@ -8,12 +8,16 @@
  *       so_close/1 (dlopen/dlsym/call/dlclose with a small marshalling
  *       type language), plus explicit byte buffers: buf_alloc/2,
  *       buf_free/1, buf_peek/3, buf_poke/2.
- *   G5  time: now_ms/1 (wall, epoch ms), mono_ms/1 (monotonic).
+ *   G5  time: now_ms/1 (wall, epoch ms), mono_ms/1 (monotonic),
+ *       sleep_us/1 (nanosleep; the Picat wrappers give sleep_ms/usleep).
  *   G2  integer-fd sockets + one readiness primitive: sock_socket/3,
  *       sock_bind/3, sock_listen/2, sock_accept/2, sock_connect/3,
  *       sock_send/3, sock_recv/4, sock_sendto/5, sock_recvfrom/5,
  *       sock_setopt_int/4, sock_nonblock/1, sock_close/1, select/3.
  *   G4  process control: proc_spawn/5, proc_wait/2, proc_kill/2.
+ *   G6  terminal key input: tty_raw/1 (cbreak mode on stdin),
+ *       key_wait/1 (blocking one-byte read), key_ready/3 (read with
+ *       a timeout).
  *
  * Everything fails loud: BP_FALSE on any OS-level error (the Picat
  * wrappers over these throw structured exceptions naming the
@@ -37,6 +41,7 @@
 #include <fcntl.h>
 #include <signal.h>
 #include <sys/select.h>
+#include <termios.h>
 #include <sys/socket.h>
 #include <sys/types.h>
 #include <sys/wait.h>
@@ -406,6 +411,105 @@ int c_mono_ms(void)
     return unify(Ms, bp_build_integer(ts.tv_sec * 1000L + ts.tv_nsec / 1000000L));
 }
 
+int c_sleep_us(void)
+{
+    BPLONG Us = ARG(1, 1);
+    struct timespec ts;
+    long us = INTVAL(Us);
+
+    if (us < 0) return BP_FALSE;
+    ts.tv_sec = us / 1000000L;
+    ts.tv_nsec = (us % 1000000L) * 1000L;
+    while (nanosleep(&ts, &ts) == -1 && errno == EINTR)
+        ;
+    return BP_TRUE;
+}
+
+/* ---------------------------------------------------------------- */
+/* G6: terminal key input                                            */
+/* ---------------------------------------------------------------- */
+
+static struct termios tty_saved;
+static int tty_saved_valid = 0;
+
+/* raw mode on stdin: no line buffering, no echo, no CR/LF input
+ * translation (so enter delivers 13, the documented code); On = 0
+ * restores the saved state */
+int c_tty_raw(void)
+{
+    BPLONG On = ARG(1, 1);
+    struct termios t;
+
+    if (isatty(0) != 1) return BP_FALSE;
+    if (INTVAL(On)) {
+        if (tcgetattr(0, &t) == -1) return BP_FALSE;
+        if (!tty_saved_valid) {
+            tty_saved = t;
+            tty_saved_valid = 1;
+        }
+        t.c_iflag &= ~(ICRNL | INLCR);
+        t.c_lflag &= ~(ICANON | ECHO);
+        t.c_cc[VMIN] = 1;
+        t.c_cc[VTIME] = 0;
+        if (tcsetattr(0, TCSANOW, &t) == -1) return BP_FALSE;
+    } else if (tty_saved_valid) {
+        tcsetattr(0, TCSANOW, &tty_saved);
+        tty_saved_valid = 0;
+    }
+    return BP_TRUE;
+}
+
+/* block until one byte is readable on stdin; Key = the key code 0..255
+ * (13 = enter, 27 = esc) */
+int c_key_wait(void)
+{
+    BPLONG Key = ARG(1, 1);
+    unsigned char c;
+
+    for (;;) {
+        ssize_t n = read(0, &c, 1);
+        if (n == 1) return unify(Key, bp_build_integer((BPLONG)c));
+        if (n == 0) return BP_FALSE;                /* EOF */
+        if (errno != EINTR) return BP_FALSE;
+    }
+}
+
+/* wait up to TimeoutMs ms for one byte on stdin; Ready = 1 and Key =
+ * the code if one arrived, Ready = 0 on timeout or EOF */
+int c_key_ready(void)
+{
+    BPLONG TimeoutMs = ARG(1, 3);
+    BPLONG Key = ARG(2, 3);
+    BPLONG Ready = ARG(3, 3);
+    fd_set fds;
+    struct timeval tv;
+    unsigned char c;
+    long ms = INTVAL(TimeoutMs);
+    int r;
+
+    FD_ZERO(&fds);
+    FD_SET(0, &fds);
+    tv.tv_sec = ms / 1000;
+    tv.tv_usec = (ms % 1000) * 1000;
+    for (;;) {
+        r = select(1, &fds, NULL, NULL, &tv);
+        if (r >= 0) break;
+        if (errno != EINTR) return BP_FALSE;
+        FD_ZERO(&fds);
+        FD_SET(0, &fds);
+    }
+    if (r == 0) return unify(Ready, bp_build_integer(0));
+    for (;;) {
+        ssize_t n = read(0, &c, 1);
+        if (n == 1) {
+            if (!unify(Key, bp_build_integer((BPLONG)c))) return BP_FALSE;
+            return unify(Ready, bp_build_integer(1));
+        }
+        if (n == 0) return unify(Ready, bp_build_integer(0));   /* EOF */
+        if (errno != EINTR) return BP_FALSE;
+    }
+}
+
 /* ---------------------------------------------------------------- */
 /* G2: integer-fd sockets + select                                   */
 
@@ -746,6 +850,10 @@ void Cboot_generic(void)
     insert_cpred("c_buf_poke", 2, c_buf_poke);
     insert_cpred("c_now_ms", 1, c_now_ms);
     insert_cpred("c_mono_ms", 1, c_mono_ms);
+    insert_cpred("c_sleep_us", 1, c_sleep_us);
+    insert_cpred("c_tty_raw", 1, c_tty_raw);
+    insert_cpred("c_key_wait", 1, c_key_wait);
+    insert_cpred("c_key_ready", 3, c_key_ready);
     insert_cpred("c_sock_socket", 3, c_sock_socket);
     insert_cpred("c_sock_bind", 3, c_sock_bind);
     insert_cpred("c_sock_listen", 2, c_sock_listen);

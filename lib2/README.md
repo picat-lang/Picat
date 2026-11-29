@@ -33,7 +33,9 @@ them from code that runs there.
   stdin/stdout as fds, `proc_wait(Pid, Rc)` waits and returns the
   exit code, `proc_kill(Pid, Sig)` signals it.
 - <a href="timex.pi" target="_blank" rel="noopener noreferrer">timex.pi</a> -- clocks: `now_ms(Ms)` (wall clock, milliseconds since
-  the epoch) and `mono_ms(Ms)` (a monotonic clock for timeouts).
+  the epoch), `mono_ms(Ms)` (a monotonic clock for timeouts),
+  `sleep_ms(Ms)` and `usleep(Us)` (wall-clock sleeps; the easy
+  sleep).
 
 The second group is plain Picat with no C dependency; it also runs in
 the webassembly build:
@@ -61,6 +63,47 @@ the webassembly build:
   `log_error(Msg)` each print one `level time message` line to
   standard output.  It builds on <a href="timex.pi" target="_blank" rel="noopener noreferrer">timex.pi</a>, so it is native-only in
   practice despite being pure Picat itself.
+- <a href="key.pi" target="_blank" rel="noopener noreferrer">key.pi</a> -- terminal key input: `key_raw(1)` switches stdin to
+  cbreak mode (no line buffering, no echo, enter delivers 13; FAILS
+  on a non-tty stdin), `key_raw(0)` restores; `key_wait(Key)` blocks
+  until one key is readable, Key = the key code (13 = enter, 27 =
+  esc, letters = their ASCII codes; escape sequences are several
+  bytes, drain with a loop); `key_ready(TimeoutMs, Key, Ready)` waits
+  up to a timeout.  The easy "wait until enter/esc is pressed"
+  pattern is in the module header.  Native only (no tty in wasm).
+- <a href="surface.pi" target="_blank" rel="noopener noreferrer">surface.pi</a> -- the renderer-agnostic drawing surface: a 2D
+  matrix of packed colors with clipping.  `surface_new(W, H[, Bg]) = S`
+  creates one; the primitives `surface_line`, `surface_rect`,
+  `surface_fill_rect`, `surface_hline`, `surface_vline`,
+  `surface_circle`, `surface_fill_circle`, `surface_polygon`,
+  `surface_fill_poly` draw into it (0-based integer coordinates, y
+  downward, everything clipped); `surface_px`/`surface_px_get` set
+  and read one pixel; `surface_sub(S, X, Y, W, H) = S2` makes a
+  clipped sub-view that shares the pixels and translates the
+  coordinates (the facets mechanism).  Colors are packed integers
+  `rgb(R, G, B)`, unpacked with `r_of`/`g_of`/`b_of`; 16 named colors
+  (`col_steel()`, ...), the ramps `ramp2`/`ramp3` and `palette(N)` are
+  predefined.  Text uses a 5x7 bitmap font: `surface_text(S, X, Y,
+  Str, C[, Scale, Anchor])` (anchors `tl`..`br`), `surface_text_rot90`,
+  `surface_text_width`.  The render backends: `surface_bytes(S) =
+  Bytes` and `surface_write_ppm(S, File)` (a P6 PPM, pure Picat), the
+  GLX window in <a href="surface_gl.pi" target="_blank" rel="noopener noreferrer">surface_gl.pi</a>, or a browser canvas.
+- <a href="surface_gl.pi" target="_blank" rel="noopener noreferrer">surface_gl.pi</a> -- the GLX show backend: `surface_show(S[,
+  Ms])` draws the same surface matrix into an X window via
+  glDrawPixels (an X display is needed, a real one or Xvfb, like the
+  opengl demo).  It builds on <a href="so.pi" target="_blank" rel="noopener noreferrer">so.pi</a> (dlopen of libX11/libGL/libc), so
+  it is native-only despite being pure Picat itself.
+- <a href="gog.pi" target="_blank" rel="noopener noreferrer">gog.pi</a> -- the mini grammar of graphics: `gog_render(Spec,
+  File)` writes a chart as a PPM, `gog_show(Spec[, Ms])` opens it in
+  a GLX window.  The spec is a map (geom `bar`/`barh`/`line`/`point`/
+  `area`/`tile`, the data rows, the x/y field indices, title/axis
+  labels, a fill color / categorical field / `value` ramp, the image
+  size, and `facet_row`/`facet_col` for small-multiples grids).
+  Continuous data gets nice ticks, categorical data one slot per
+  category, and the x tick labels are **laid out by the CP solver**:
+  horizontal or rotated by 90 degrees per label, no overlaps,
+  minimum rotation.  It builds on <a href="surface.pi" target="_blank" rel="noopener noreferrer">surface.pi</a> and
+  <a href="surface_gl.pi" target="_blank" rel="noopener noreferrer">surface_gl.pi</a>.
 
 Each module starts with a header comment that shows its calls and a
 worked example, so `head -20 FILE` shows the calling conventions

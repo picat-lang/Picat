@@ -4,7 +4,7 @@ This branch (`experimental`) adds features on top of `main` (currently
 4.0). Each area
 has its own README where noted.
 
-<a href="https://github.com/picat-lang/Picat/raw/refs/heads/experimental/releases/picat-experimental-linux64-859cc53.tgz" target="_blank" rel="noopener noreferrer">Download the Picat experimental version for Linux</a>
+<a href="https://github.com/picat-lang/Picat/raw/refs/heads/experimental/releases/picat-experimental-linux64-2ac3239.tgz" target="_blank" rel="noopener noreferrer">Download the Picat experimental version for Linux</a>
 (a self-contained, dynamically linked tgz, glibc >= 2.38 + libstdc++
 needed; see below for what it adds.
 The <a href="releases" target="_blank" rel="noopener noreferrer">releases/</a> directory keeps exactly ONE package, always cut from
@@ -499,10 +499,13 @@ and CI as a syntax/style check.
 ## 10. Generic building blocks — <a href="emu/generic.c" target="_blank" rel="noopener noreferrer">emu/generic.c</a> + the `lib2` modules
 
 The native binary now carries a small generic primitive layer
-(<a href="emu/generic.c" target="_blank" rel="noopener noreferrer">emu/generic.c</a>, compiled with `-DGENERIC`) with nine Picat modules
+(<a href="emu/generic.c" target="_blank" rel="noopener noreferrer">emu/generic.c</a>, compiled with `-DGENERIC`) with ten Picat modules
 over it in <a href="lib2" target="_blank" rel="noopener noreferrer">lib2/</a>: the dynamic-library FFI (`so.pi`), integer-fd
 sockets with a readiness wait (`sock.pi`, `sock_select`), child
-processes (`proc.pi`), clocks (`timex.pi`), and the pure-Picat modules
+processes (`proc.pi`), clocks and the easy sleep (`timex.pi`:
+`sleep_ms`/`usleep`), terminal key input (`key.pi`:
+`key_raw`/`key_wait`/`key_ready` — the easy "wait until enter/esc is
+pressed"), and the pure-Picat modules
 `bits.pi`, `jsonx.pi` (JSON parse/emit), `csvx.pi`, `logx.pi` and
 `testx.pi`. The two most useful are the FFI and networking:
 
@@ -552,6 +555,48 @@ the whole layer (the FFI over libcrypto, UDP echo through
 pure-Picat modules under the wasm build). The module APIs, the
 native-only vs pure-Picat split and the wasm caveats are in
 <a href="lib2/README.md" target="_blank" rel="noopener noreferrer">lib2/README.md</a>.
+
+
+## 11. Charts — the `surface` contract and the `gog` mini grammar of graphics
+
+A renderer-agnostic drawing surface (<a href="lib2/surface.pi" target="_blank" rel="noopener noreferrer">lib2/surface.pi</a>): a 2D
+matrix of packed colors with clipping, the drawing primitives
+(line/rect/circle/polygon), a 5x7 bitmap font with anchors, 16 named
+colors and ramps. The SAME matrix renders to a PPM file
+(`surface_write_ppm`, pure Picat — works everywhere including wasm),
+to a GLX window (`surface_gl.pi`: the same matrix via glDrawPixels,
+needs an X display like the opengl demo), or to a browser canvas (the
+webasm build can convert it into ImageData).
+
+On top of it, the mini grammar of graphics (<a href="lib2/gog.pi" target="_blank" rel="noopener noreferrer">lib2/gog.pi</a>):
+charts from a spec map — `bar`/`barh`/`line`/`point`/`area`/`tile`
+geoms, continuous or categorical scales with nice ticks, axis titles,
+categorical palettes or value ramps, and small-multiples facet grids.
+The novel part: the x tick labels are **laid out by the CP solver** —
+each label is horizontal or rotated by 90 degrees, no two labels
+overlap, and the number of rotated labels is minimised (a real
+constraint program over the image geometry, solved before any pixel
+is drawn).
+
+```picat
+import gog.
+main =>
+    gog_render(new_map([geom = bar,
+                        data = [(january, 12), (february, 19), (march, 3)],
+                        title = "Monthly values",
+                        xlab = "Month", ylab = "Value",
+                        fill = col_steel()]),
+               "bars.ppm").
+```
+
+`gog_show(Spec[, Ms])` opens the same chart in a GLX window. Four
+examples with committed sample images are in <a href="exs/gog" target="_blank" rel="noopener noreferrer">exs/gog/</a>
+(bars, the CP label showcase with long names, line/point/area, a
+facet sweep); the spec keys and the run commands are in
+<a href="exs/gog/README.md" target="_blank" rel="noopener noreferrer">exs/gog/README.md</a>, the summary in <a href="doc/gog.md" target="_blank" rel="noopener noreferrer">doc/gog.md</a>.
+`test/surface_check.sh` probes the surface primitives pixel by pixel;
+`test/gog_check.sh` compiles the three modules, runs the four
+examples and validates the rendered PPMs.
 
 
 __Current version 4.0__ (the experimental branch carries the upstream 4.0

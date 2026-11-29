@@ -1,0 +1,38 @@
+/*
+ * Copyright (C) 2026, the Picat experimental contributors.
+ *
+ * key.pi -- terminal key input.  Built over emu/generic.c (native
+ * only; the webasm build has no tty).
+ *
+ *   key_raw(On)   -- 1: cbreak mode on stdin (no line buffering, no
+ *                    echo, so key_wait sees one keypress at a time);
+ *                    0: restore the saved mode.  key_raw(1) FAILS on
+ *                    a non-tty stdin (a pipe or a file): reads still
+ *                    work there, but a tty buffers by line without it.
+ *   key_wait(Key) -- block until one byte is readable on stdin;
+ *                    Key = the key code 0..255 (13 = enter, 27 = esc,
+ *                    letter keys = their ASCII codes).  On a tty in
+ *                    raw mode this is one keypress; escape sequences
+ *                    (arrow keys deliver 27 then [ and a letter) are
+ *                    several bytes -- call key_wait in a loop to drain.
+ *   key_ready(TimeoutMs, Key, Ready)
+ *                 -- wait up to TimeoutMs milliseconds for one byte;
+ *                    Ready = 1 and Key = the code if one arrived,
+ *                    Ready = 0 on timeout (or EOF).
+ *
+ * The easy "wait until enter/esc is pressed" pattern:
+ *
+ *     import key.
+ *     main =>
+ *         key_raw(1),
+ *         println("press enter or esc"),
+ *         key_wait(K),
+ *         key_raw(0),
+ *         (K == 13 -> println("enter") ; println("esc or other")).
+ */
+
+module key.
+
+key_raw(On) => bp.c_tty_raw(On).
+key_wait(Key) => bp.c_key_wait(Key).
+key_ready(TimeoutMs, Key, Ready) => bp.c_key_ready(TimeoutMs, Key, Ready).

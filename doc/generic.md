@@ -136,14 +136,32 @@ HTML or the solution as JSON) and the UDP echo pair are in
 <a href="../exs/miniweb/README.md" target="_blank" rel="noopener noreferrer">exs/miniweb/</a>, with the check script
 <a href="../test/miniweb_check.sh" target="_blank" rel="noopener noreferrer">test/miniweb_check.sh</a>.
 
-## Child processes (`proc.pi`), clocks (`timex.pi`)
+## Child processes (`proc.pi`), clocks (`timex.pi`), keys (`key.pi`)
 
 - `proc.pi` — spawn a child with its stdin/stdout wired to pipes;
   read/write the fds; wait for the exit status. The pipe fds compose
   with `sock_select`.
 - `timex.pi` — `mono_ms(Ms)` (the monotonic clock, milliseconds, never
   goes back — the one for timers and durations) and `now_ms(Ms)` (the
-  wall clock, milliseconds since the epoch).
+  wall clock, milliseconds since the epoch), plus the easy sleep:
+  `sleep_ms(Ms)` and `usleep(Us)` (wall clock).
+- `key.pi` — terminal key input: `key_raw(1)` puts stdin in cbreak
+  mode (no line buffering, no echo, enter delivers 13, esc 27; FAILS
+  on a non-tty stdin), `key_raw(0)` restores. `key_wait(Key)` blocks
+  until one key is readable (Key = the key code; arrow keys deliver
+  an escape sequence of several bytes — drain with a loop).
+  `key_ready(TimeoutMs, Key, Ready)` waits up to a timeout. The easy
+  pattern:
+
+  ```picat
+  import key.
+  main =>
+      key_raw(1),
+      println("press enter or esc"),
+      key_wait(K),
+      key_raw(0),
+      (K == 13 -> println("enter") ; println("esc or other")).
+  ```
 
 ## The pure-Picat modules
 

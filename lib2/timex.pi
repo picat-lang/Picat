@@ -6,6 +6,8 @@
  *   now_ms(Ms)  -- the wall clock, milliseconds since the epoch
  *   mono_ms(Ms) -- the monotonic clock (never goes back; the right
  *                  clock for timers and durations)
+ *   sleep_ms(Ms) -- sleep Ms milliseconds (wall clock)
+ *   usleep(Us)   -- sleep Us microseconds
  *
  * With sock.select's timeout parameter these are everything a timer
  * subsystem needs: one-shot and periodic timers are a sorted structure
@@ -16,3 +18,6 @@ module timex.
 
 now_ms(Ms) => bp.c_now_ms(Ms).
 mono_ms(Ms) => bp.c_mono_ms(Ms).
+
+sleep_ms(Ms) => Us = Ms * 1000, bp.c_sleep_us(Us).
+usleep(Us) => bp.c_sleep_us(Us).

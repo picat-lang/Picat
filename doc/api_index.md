@@ -9,8 +9,9 @@ header comment shows the calling conventions).
 
 Modules and their sources: `parblock`, `parblock_pvm`,
 `parblock_pvm_dyn`, `par`, `thread`, `pp`, `pb`, `satext`, `udf`,
-`fp`, `so`, `sock`, `proc`, `timex`, `bits`, `jsonx`, `csvx`, `logx`,
-`testx` in <a href="../lib2/" target="_blank" rel="noopener noreferrer">lib2/</a>; `global_reif`, `global_reif_graph` in `lib2/` and `lib/`;
+`fp`, `so`, `sock`, `proc`, `timex`, `key`, `bits`, `jsonx`, `csvx`,
+`logx`, `testx`, `surface`, `surface_gl`, `gog` in
+<a href="../lib2/" target="_blank" rel="noopener noreferrer">lib2/</a>; `global_reif`, `global_reif_graph` in `lib2/` and `lib/`;
 the `bp.*` entries are C-level builtins of the interpreter (no source
 module — documented in the guides and the example-folder READMEs).
 
@@ -58,6 +59,7 @@ module — documented in the guides and the example-folder READMEs).
 | `join(T)` | thread | wait for a thread | <a href="parblock.md#data-parallel-thread-layer-pp" target="_blank" rel="noopener noreferrer">guide</a> · <a href="../lib2/thread.pi#L34" target="_blank" rel="noopener noreferrer">source</a> |
 | `json_emit(Value) = Text` | jsonx | emit JSON | <a href="generic.md#the-pure-picat-modules" target="_blank" rel="noopener noreferrer">guide</a> · <a href="../lib2/jsonx.pi#L30" target="_blank" rel="noopener noreferrer">source</a> |
 | `json_parse(Text) = Value` | jsonx | parse JSON (objects to maps, arrays to lists) | <a href="generic.md#the-pure-picat-modules" target="_blank" rel="noopener noreferrer">guide</a> · <a href="../lib2/jsonx.pi#L26" target="_blank" rel="noopener noreferrer">source</a> |
+| `key_raw(On)` / `key_wait(Key)` / `key_ready(TimeoutMs, Key, Ready)` | key | terminal key input: cbreak mode (enter = 13, esc = 27), a blocking one-key wait, a wait with a timeout | <a href="generic.md#terminal-key-input-keypi" target="_blank" rel="noopener noreferrer">guide</a> · <a href="../lib2/key.pi#L38" target="_blank" rel="noopener noreferrer">source</a> |
 | `log_error(Msg)` / `log_info(Msg)` / `log_warn(Msg)` | logx | one `level time message` line each | <a href="generic.md#the-pure-picat-modules" target="_blank" rel="noopener noreferrer">guide</a> · <a href="../lib2/logx.pi#L19" target="_blank" rel="noopener noreferrer">source</a> |
 | `map_par(F, Xs) = Ys` | parblock | ordered parallel map | <a href="parblock.md#the-sequential-core-import-parblock" target="_blank" rel="noopener noreferrer">guide</a> · <a href="../lib2/parblock.pi#L94" target="_blank" rel="noopener noreferrer">source</a> |
 | `map_par(NT, F, Xs) = Ys` | parblock_pvm | the same over fork()-ed workers | <a href="parblock.md#the-pvm-backends-import-parblock_pvm" target="_blank" rel="noopener noreferrer">guide</a> · <a href="../lib2/parblock_pvm.pi#L250" target="_blank" rel="noopener noreferrer">source</a> |
@@ -105,6 +107,7 @@ module — documented in the guides and the example-folder READMEs).
 | `release_mutex(M)` | thread | unlock a mutex | <a href="parblock.md#data-parallel-thread-layer-pp" target="_blank" rel="noopener noreferrer">guide</a> · <a href="../lib2/thread.pi#L40" target="_blank" rel="noopener noreferrer">source</a> |
 | `result(T) = R` | thread | read a thread's result after join | <a href="parblock.md#data-parallel-thread-layer-pp" target="_blank" rel="noopener noreferrer">guide</a> · <a href="../lib2/thread.pi#L36" target="_blank" rel="noopener noreferrer">source</a> |
 | `selfapply(F, X[,Y[,Z]]) = ...` | fp | anonymous recursion: the lambda takes itself as its first parameter | <a href="fp.md#summary" target="_blank" rel="noopener noreferrer">guide</a> · <a href="../exs/fp/README.md" target="_blank" rel="noopener noreferrer">fp README</a> · <a href="../lib2/fp.pi#L102" target="_blank" rel="noopener noreferrer">source</a> |
+| `sleep_ms(Ms)` / `usleep(Us)` | timex | the easy sleep (wall clock, ms / us) | <a href="generic.md#child-processes-procpi-clocks-timexpi" target="_blank" rel="noopener noreferrer">guide</a> · <a href="../lib2/timex.pi#L28" target="_blank" rel="noopener noreferrer">source</a> |
 | `so_call(Ret, Ptr, Args, R)` | so | call a C function through the marshalling type language | <a href="generic.md#the-ffi-sopi" target="_blank" rel="noopener noreferrer">guide</a> · <a href="../lib2/so.pi#L42" target="_blank" rel="noopener noreferrer">source</a> |
 | `so_close(H)` | so | unload a shared library | <a href="generic.md#the-ffi-sopi" target="_blank" rel="noopener noreferrer">guide</a> · <a href="../lib2/so.pi#L43" target="_blank" rel="noopener noreferrer">source</a> |
 | `so_open(Soname, H)` | so | load a shared library (dlopen) | <a href="generic.md#the-ffi-sopi" target="_blank" rel="noopener noreferrer">guide</a> · <a href="../lib2/so.pi#L40" target="_blank" rel="noopener noreferrer">source</a> |

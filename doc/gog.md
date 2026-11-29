@@ -67,6 +67,7 @@ the walkthrough of the four examples.
 | <a href="../lib2/gog.pi" target="_blank" rel="noopener noreferrer">lib2/gog.pi</a> | the mini grammar, the scales, the CP label layout, the facets |
 | <a href="../exs/gog/README.md" target="_blank" rel="noopener noreferrer">exs/gog/README.md</a> | the four examples, walked through |
 | <a href="../exs/gog/bars.pi" target="_blank" rel="noopener noreferrer">exs/gog/bars.pi</a>, <a href="../exs/gog/labels.pi" target="_blank" rel="noopener noreferrer">exs/gog/labels.pi</a>, <a href="../exs/gog/lines.pi" target="_blank" rel="noopener noreferrer">exs/gog/lines.pi</a>, <a href="../exs/gog/sweep.pi" target="_blank" rel="noopener noreferrer">exs/gog/sweep.pi</a> | bars; the CP label showcase; line/point/area; a facet sweep |
+| <a href="../exs/gog/bars.ppm" target="_blank" rel="noopener noreferrer">exs/gog/bars.ppm</a>, <a href="../exs/gog/labels.ppm" target="_blank" rel="noopener noreferrer">exs/gog/labels.ppm</a>, <a href="../exs/gog/line.ppm" target="_blank" rel="noopener noreferrer">exs/gog/line.ppm</a>, <a href="../exs/gog/point.ppm" target="_blank" rel="noopener noreferrer">exs/gog/point.ppm</a>, <a href="../exs/gog/area.ppm" target="_blank" rel="noopener noreferrer">exs/gog/area.ppm</a>, <a href="../exs/gog/sweep.ppm" target="_blank" rel="noopener noreferrer">exs/gog/sweep.ppm</a> | the committed sample images |
 
 ## Test
 

@@ -30,7 +30,7 @@ main =>
     chk(surface_text_width(S, "Hello World 42!") == 89, "text width"),
     chk(surface_px_get(S, 0, 0) == col_white(), "corner"),
     chk(surface_px_get(S, 95, 2) == col_blue(), "tr text"),
-    chk(surface_px_get(S, 98, 12) == col_dgray(), "rot90"),
+    chk(surface_px_get(S, 98, 14) == col_dgray(), "rot90"),
     chk(surface_px_get(S, 50, 60) == col_white(), "clip out"),
     % the sub-view shares the pixels and translates the coordinates
     Sub = surface_sub(S, 10, 45, 20, 10),

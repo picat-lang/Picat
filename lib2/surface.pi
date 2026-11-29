@@ -213,7 +213,7 @@ surface_text_rot90(S, X, Y, Str, C) =>
             ROW = Glyph[R + 1],
             foreach (Col in 0..4)
                 (ROW >> (4 - Col)) /\ 1 == 1 ->
-                    surface_px(S, X + R, Y + 6 * (I - 1) + (4 - Col), C)
+                    surface_px(S, X + (6 - R), Y + 6 * (I - 1) + Col, C)
                 ; true
             end
         end

@@ -19,7 +19,9 @@
 #   8. subprocess spawn/wait over pipes
 #   9. logx formatting
 #  10. testx summary helpers
-#  11. (--wasm) the pure-Picat modules (jsonx, bits) under the wasm build
+#  11. sleep_ms/usleep timing
+#  12. keys over a pipe (key_wait + key_ready EOF)
+#  13. (--wasm) the pure-Picat modules (jsonx, bits) under the wasm build
 set -u
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -64,7 +66,7 @@ run_case() {
 echo "== generic layer checks (picat: $PICAT) =="
 echo "-- 1. compile all lib2 modules --"
 COMPILE_FAIL=0
-for m in so sock proc timex bits jsonx csvx logx testx; do
+for m in so sock proc timex key bits jsonx csvx logx testx; do
     if PICATPATH="$SRC/lib2:$SRC/lib" timeout 120 "$PICAT" -c "$SRC/lib2/$m.pi" > /dev/null 2>&1; then
         echo "PASS: -c $m"
         PASS=$((PASS+1))
@@ -81,6 +83,19 @@ run_case "ipv4 parser" "$CASES/ip2.pi"
 run_case "logx formatting" "$CASES/lx.pi"
 run_case "testx summary" "$CASES/tx.pi"
 run_case "json whitespace (space after comma)" "$CASES/jws.pi"
+run_case "sleep_ms/usleep timing" "$CASES/sleep.pi"
+
+printf 'ab' | PICATPATH="$SRC/lib2:$SRC/lib" timeout 120 "$PICAT" "$CASES/keyin.pi" \
+    > "$LOG/case.log" 2>&1
+if [ $? -eq 0 ]; then
+    PASS=$((PASS+1))
+    echo "PASS: keys (pipe: key_wait + key_ready EOF)"
+else
+    FAIL=$((FAIL+1))
+    FAILED="$FAILED keys"
+    echo "FAIL: keys (pipe: key_wait + key_ready EOF)"
+    tail -5 "$LOG/case.log"
+fi
 
 if [ -n "$WASM" ]; then
     echo "-- 11. wasm round (pure-Picat modules) --"
