@@ -104,6 +104,31 @@ the webassembly build:
   horizontal or rotated by 90 degrees per label, no overlaps,
   minimum rotation.  It builds on <a href="surface.pi" target="_blank" rel="noopener noreferrer">surface.pi</a> and
   <a href="surface_gl.pi" target="_blank" rel="noopener noreferrer">surface_gl.pi</a>.
+- <a href="gl3d.pi" target="_blank" rel="noopener noreferrer">gl3d.pi</a> -- fixed-function 3D graphics as a self-contained
+  library: an application imports `gl3d`, opens a GLX window, fills
+  the scene with meshes and instances and lets the library do all the
+  OpenGL/GLX/FFI work.  `gl3d_open(W, H) = Win` creates the window
+  (depth-tested, one directional light from the camera, smooth
+  shading, `glColor3ub` driving the material) and `gl3d_close(Win)`
+  tears it down; `gl3d_add_mesh(Win, Cr, Cg, Cb, Kind, Size) = Id`
+  compiles a display list (`Kind` = `sphere` or `wire_cube` at half
+  size `Size`); `gl3d_add_item(Win, Id, X, Y, Z) = It` places one
+  instance -- a mutable map (`id`/`x`/`y`/`z`/`s`) the application
+  keeps and mutates between frames.  `gl3d_set_camera(Win, Yaw,
+  Pitch, Dist)` orbits the camera; `gl3d_poll(Win)` drains the X
+  events each frame (esc/q/close set the quit flag, mouse drag orbits
+  the camera at 0.5 deg/px, resize updates the viewport and aspect,
+  clicks become application events); `gl3d_quit(Win)` reads the quit
+  flag; `gl3d_take_events(Win) = Es` returns the clicks as
+  `[kind = click, x, y]` maps.  `gl3d_draw(Win)` builds the frustum
+  and camera matrices (the pull-back translation is the LEFTMOST
+  matrix, applied last) and draws every instance;
+  `gl3d_dump(Win, File)` writes the frame as a P6 PPM (row-flipped,
+  between `gl3d_draw` and `gl3d_show`); `gl3d_show(Win)` swaps the
+  buffers and paces the loop at ~60 fps.  A worked frame loop is in
+  the module header.  It builds on <a href="so.pi" target="_blank" rel="noopener noreferrer">so.pi</a> (dlopen of
+  libX11/libGL/libc), so it is native-only.  The 3D animation demo
+  <a href="../exs/animation/cubeballs.pi" target="_blank" rel="noopener noreferrer">exs/animation/cubeballs.pi</a> is built on it.
 
 Each module starts with a header comment that shows its calls and a
 worked example, so `head -20 FILE` shows the calling conventions

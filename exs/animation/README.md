@@ -1,15 +1,18 @@
 # exs/animation — live GLX animation examples
 
-Two examples, both drawn entirely through the lib2 FFI (`so.pi`:
-`so_open`, `so_sym`, `so_call`) — no C code of their own. They need an
-X display: either a real one (`DISPLAY` set) or a virtual server via
-`xvfb-run` (the desktop-GL path does not work in the webasm build).
+Two examples, both built on the lib2 libraries — no C code of their
+own. They need an X display: either a real one (`DISPLAY` set) or a
+virtual server via `xvfb-run` (the desktop-GL path does not work in
+the webasm build).
 
 * **`balls.pi`** — **N bouncing balls** in a desktop OpenGL window,
-  animated at ~60 fps (2D, orthographic pixels).
+  animated at ~60 fps (2D, orthographic pixels; built on the lib2 FFI
+  `so.pi` directly).
 * **`cubeballs.pi`** — balls bouncing **inside a 3D cube**: perspective
   projection, fixed-function lit shaded spheres, depth-tested
-  occlusion, and a dim wireframe cube outline (3D).
+  occlusion, and a dim wireframe cube outline (3D; built on the lib2
+  `gl3d.pi` library, which owns all the OpenGL/GLX/FFI work — the
+  physics and the scene stay in the example).
 
 ## Run
 
@@ -119,6 +122,10 @@ On exit the process prints the frame count and the fps.
 
 ## The 3D lessons (`cubeballs.pi`, all discovered on the way)
 
+All of these now live inside <a href="../../lib2/gl3d.pi">lib2/gl3d.pi</a>
+(the library took the scaffolding; the lessons are the record of how it
+got there).
+
 * **The perspective projection cannot use `glFrustum` (6 GLdoubles),
   `gluPerspective` (4) or `gluLookAt` (9)**: the FFI marshals
   all-double calls only up to 3 arguments, and mixed int/double calls
@@ -220,5 +227,32 @@ PICATPATH=lib2 emu/picat test/animation_cubeballsdump.pi [N [W H [YAW PITCH]]]
 ```
 
 YAW/PITCH (degrees) preset the camera orbit; the rotation checks use
-them (a rotated cube silhouette is wider than a face-on one — 295 px
-vs 245 px at yaw 45, pitch 25 on the 640x480 dump).
+them (a rotated cube silhouette is wider than a face-on one — 296 px
+vs 246 px at yaw 45, pitch 25 on the 640x480 dump, both centered).
+
+## The gl3d library (cubeballs.pi)
+
+Since the 3D example was first written, its OpenGL/GLX/FFI scaffolding
+was abstracted into <a href="../../lib2/gl3d.pi">lib2/gl3d.pi</a> so
+other examples and users can do 3D graphics without touching the FFI:
+`gl3d_open(W, H) = Win` (the GLX window with the fixed-function
+lighting state), `gl3d_add_mesh(Win, Cr, Cg, Cb, 'sphere'|'wire_cube',
+Size) = Id` (display lists), `gl3d_add_item(Win, Id, X, Y, Z) = It`
+(mutable instance maps), `gl3d_set_camera(Win, Yaw, Pitch, Dist)`,
+`gl3d_poll(Win)` + `gl3d_quit(Win)` + `gl3d_take_events(Win)` (events:
+quit keys, mouse-drag orbit, resize, clicks), `gl3d_draw(Win)` /
+`gl3d_dump(Win, File)` / `gl3d_show(Win)` (frame render, PPM dump,
+buffer swap), and `gl3d_close(Win)`.  cubeballs.pi keeps only the
+scene, the physics (bounce off the cube walls, the kick on click) and
+the RNG seeding; the frame loop calls the library's poll/draw/show.
+
+* **A function clause must NOT end with a bare variable**: this
+  compiler compiles the tail `..., Win.` to `call(Win)` — for a map it
+  tries to call the map's functor and dies with
+  `existence_error(procedure,$hshtb/2)`, for an integer with
+  `callable_expected`.  A bare variable that IS a valid goal is the
+  intended case, but the easy trap is ending with a value variable —
+  end with an assignment instead (`gl3d_open` ends `Win = Win.`).
+* **Map keys are not namespace-safe**: a key like `near` written as
+  `Win.get(near())` parses as a call to `near/0` (undefined) — write
+  `Win.get(near)`.

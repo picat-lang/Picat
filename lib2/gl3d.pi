@@ -1,0 +1,671 @@
+/*
+ * Copyright (C) 2026, the Picat experimental contributors.
+ *
+ * gl3d.pi -- a small 3D-graphics library over the lib2 FFI: desktop
+ * OpenGL in an X11 window (GLX), with the low-level X11/OpenGL/C
+ * scaffolding abstracted away from the application.
+ *
+ * Native only (the .so FFI is not in the webasm build).
+ *
+ * An application opens a window, compiles meshes into it, places
+ * mutable mesh instances, sets the camera, and then runs a frame loop;
+ * the library owns the GLX window, the compatibility context, the
+ * fixed-function state, the X-event drain, the frame pacing and the
+ * PPM dump.  NO C pointers, X11 calls or raw OpenGL appear in the
+ * application code.
+ *
+ * Window and context:
+ *
+ *   gl3d_open(W, H) = Win     -- the GLX window + compatibility context
+ *                                with a 24-bit depth buffer, and the
+ *                                fixed-function state: depth-tested
+ *                                occlusion, one directional light from
+ *                                the camera direction (the GL_LIGHT0
+ *                                defaults, global ambient 0.2), smooth
+ *                                shading, glColor3ub driving the
+ *                                material (GL_COLOR_MATERIAL).  The
+ *                                default frustum: vertical fov 60 deg,
+ *                                near 0.5, far 100.  The default
+ *                                camera: yaw 0, pitch 0, distance 10.
+ *   gl3d_close(Win)           -- delete the display lists, free the
+ *                                buffers, close the libraries
+ *
+ * Scene:
+ *
+ *   gl3d_add_mesh(Win, Cr, Cg, Cb, Kind, Size) = Id
+ *       -- compile one display list; Kind in {sphere, wire_cube}:
+ *          sphere = a unit-radius smooth UV sphere (16 longitudes x 12
+ *          bands) scaled to the radius Size, color baked in, lit;
+ *          wire_cube = the 12 edges of a cube of half-size Size, color
+ *          baked in, lighting disabled (flat lines).
+ *   gl3d_add_item(Win, Id, X, Y, Z) = It
+ *       -- place one instance of mesh Id at (x, y, z); It is a MUTABLE
+ *          map (id, x, y, z, s): the application mutates x/y/z (put/3
+ *          or :=) every frame and the render sees the new values.  s
+ *          is the instance scale (default 1.0, set with put(It, s, S)).
+ *
+ * Camera (the orbit; angles in degrees):
+ *
+ *   gl3d_set_camera(Win, Yaw, Pitch, Dist)
+ *   gl3d_camera(Win) = [Yaw, Pitch, Dist]
+ *       -- dragging orbits the camera (yaw/pitch); Dist is the
+ *          pull-back on -z.  The pull-back translation is applied to
+ *          the vertex LAST so the scene stays centered in view while
+ *          orbiting.
+ *
+ * Frame loop (the application owns the loop, e.g. a Picat `while` --
+ * no choice points, so := and put/3 state mutations survive):
+ *
+ *   gl3d_poll(Win)            -- drain the pending X events: esc or q
+ *                                in the window and the WM close button
+ *                                set the quit flag, a drag orbits the
+ *                                camera (0.5 deg/pixel, pitch clamped
+ *                                to +-89), a resize follows the
+ *                                viewport; a mouse CLICK (press +
+ *                                release without a real drag) becomes
+ *                                an application-level event
+ *   gl3d_take_events(Win) = Es  -- consume the application-level
+ *                                events seen since the last take:
+ *                                [kind = click, x, y]
+ *   gl3d_quit(Win)            -- true when esc/q/close was seen
+ *   gl3d_draw(Win)            -- build the projection (frustum from
+ *                                the current aspect) and the model-view
+ *                                (the orbit) matrices IN PICAT (loaded
+ *                                with one glLoadMatrixd call each --
+ *                                glFrustum/gluLookAt exceed the FFI's
+ *                                3-double cap), clear, draw every item
+ *                                (push, translate, optional scale, play
+ *                                the mesh list, pop)
+ *   gl3d_dump(Win, File)      -- write the BACK buffer as a P6 PPM
+ *                                (call between draw and show; used by
+ *                                the pixel checks)
+ *   gl3d_show(Win)            -- swap the buffers and pace at ~60 fps
+ *
+ * Example (the bouncing-balls demo, exs/animation/cubeballs.pi):
+ *
+ *     Win = gl3d_open(640, 480),
+ *     Id = gl3d_add_mesh(Win, 230, 126, 34, 'sphere', 0.9),
+ *     It = gl3d_add_item(Win, Id, 0.0, 0.0, 0.0),
+ *     Cube = gl3d_add_mesh(Win, 110, 110, 110, 'wire_cube', 5.0),
+ *     gl3d_add_item(Win, Cube, 0.0, 0.0, 0.0),
+ *     while (not gl3d_quit(Win))
+ *         gl3d_poll(Win),
+ *         put(It, x, It.get(x) + 0.05),
+ *         gl3d_draw(Win),
+ *         gl3d_show(Win)
+ *     end,
+ *     gl3d_close(Win)
+ *
+ * The hidden OpenGL/X11 lessons (all discovered on the way, see
+ * exs/animation/README.md): the FFI marshals at most 12 arguments and
+ * all-double calls only up to 3, so the projection and the orbit are
+ * built in Picat as column-major IEEE754 double matrices; a window
+ * that selects no events receives NO X events at all (the event_mask
+ * lives at offset 72 of XSetWindowAttributes AND the valuemask must
+ * request CWEventMask); ConfigureNotify's width/height are at 56/60
+ * (72/76 are the `above` field -- a WM sends ConfigureNotify right
+ * after mapping and a garbage viewport renders all black); glVertex
+ * outside glBegin/glEnd silently draws nothing; the GLX visual must
+ * request a depth buffer or nothing occludes.
+ */
+
+module gl3d.
+
+import so.
+import util.
+import timex.
+
+% the GLX and GL constants used below (the C values)
+glx_rgba = 4.             glx_doublebuffer = 5.
+glx_red_size = 8.         glx_green_size = 9.
+glx_blue_size = 10.       glx_depth_size = 12.
+gl_color_buffer_bit = 0x4000.  gl_depth_buffer_bit = 0x100.
+gl_compile = 0x1300.      gl_modelview = 0x1700.
+gl_projection = 0x1701.   gl_lines = 1.
+gl_depth_test = 0x0B71.   gl_lequal = 0x0203.
+gl_lighting = 0x0B50.     gl_light0 = 0x4000.
+gl_normalize = 0x0BA6.    gl_smooth = 0x1D01.
+gl_color_material = 0x0B57.  gl_front_and_back = 0x0408.
+gl_ambient_and_diffuse = 0x1602.  gl_triangles = 4.
+gl_rgb = 0x1907.          gl_unsigned_byte = 0x1401.
+
+% X event types and the keysyms
+ev_keypress = 2.   ev_buttonpress = 4.   ev_buttonrelease = 5.
+ev_motion = 6.     ev_configure = 22.    ev_clientmsg = 33.
+key_escape = 65307.  key_q = 113.
+
+% the default frustum and camera
+dflt_fov_f = 1.7320508075688774.   % 1/tan(30 deg): vertical fov 60
+dflt_near = 0.5.  dflt_far = 100.0.
+dflt_dist = 10.0.
+
+% ---------- window and context ----------
+
+% open the window + context + fixed-function state; fails loudly (no
+% X server, no matching visual, no context)
+gl3d_open(W, H) = Win =>
+    Win = new_map([w = W, h = H, aspect = W / H,
+                   yaw = 0.0, pitch = 0.0, dist = dflt_dist(),
+                   fov_f = dflt_fov_f(), near = dflt_near(), far = dflt_far(),
+                   meshes = 0, items = [], events = [], quit = 0,
+                   last_ms = 0]),
+    so_open("libX11.so.6", X11),
+    so_open("libGL.so", GL),
+    so_open("libc.so.6", Libc),
+    put(Win, x11, X11), put(Win, gl, GL), put(Win, libc, Libc),
+
+    % the X display and root window
+    so_sym(X11, "XOpenDisplay", FOpen),
+    so_call(ptr, FOpen, [$p(0)], Dpy),
+    if Dpy = 0 then
+        println("gl3d: XOpenDisplay failed -- no X server (DISPLAY unset, or Wayland without XWayland?)"),
+        fail
+    else true
+    end,
+    put(Win, dpy, Dpy),
+    so_sym(X11, "XDefaultRootWindow", FRoot),
+    so_call(ptr, FRoot, [$p(Dpy)], RootWin),
+
+    % the GLX visual: rgba + double buffer + a 24-bit depth buffer
+    % (unrequested, GLX may hand out a depth-less visual and the
+    % depth test would do nothing)
+    VisAttrs = int_attrs([glx_rgba(), 1, glx_doublebuffer(), 1,
+                          glx_red_size(), 8, glx_green_size(), 8,
+                          glx_blue_size(), 8, glx_depth_size(), 24, 0]),
+    so_sym(GL, "glXChooseVisual", FChooseVisual),
+    so_call(ptr, FChooseVisual, [$p(Dpy), $i(0), $p(VisAttrs)], Vis),
+    if Vis = 0 then
+        println("gl3d: glXChooseVisual returned NULL -- no matching visual"),
+        fail
+    else true
+    end,
+    put(Win, vis_attrs, VisAttrs),
+
+    % the compatibility context
+    so_sym(GL, "glXCreateContext", FCreateContext),
+    so_call(ptr, FCreateContext, [$p(Dpy), $p(Vis), $p(0), $i(1)], Ctx),
+    if Ctx = 0 then
+        println("gl3d: glXCreateContext returned NULL"),
+        fail
+    else true
+    end,
+    put(Win, ctx, Ctx),
+
+    % the window, created with the CHOSEN visual; the event_mask is at
+    % offset 72 in XSetWindowAttributes on x86-64 (offset 80 is
+    % do_not_propagate_mask) -- AND the XCreateWindow valuemask must
+    % request CWEventMask (bit 11): a window that selects nothing
+    % receives NO X events at all (not even MapNotify)
+    Visual = peek_le(Vis, 8),
+    Depth = peek_le(Vis + 20, 4),
+    so_sym(X11, "XCreateColormap", FColormap),
+    so_call(ptr, FColormap, [$p(Dpy), $p(RootWin), $p(Visual), $i(0)], Cmap),
+    buf_alloc(120, AttrsBuf),
+    poke_le(AttrsBuf + 24, 0, 8),
+    poke_le(AttrsBuf + 72, 0x2010D, 8),     % KeyPress|ButtonPress|ButtonRelease
+                                            % |Button1Motion|StructureNotify
+    poke_le(AttrsBuf + 96, Cmap, 8),
+    so_sym(X11, "XCreateWindow", FCreateWindow),
+    so_call(ptr, FCreateWindow,
+            [$p(Dpy), $p(RootWin), $i(0), $i(0), $i(W), $i(H),
+             $i(0), $i(Depth), $i(1), $p(Visual), $i(0x280A), $p(AttrsBuf)],
+            WinH),
+    if WinH = 0 then
+        println("gl3d: XCreateWindow failed"),
+        fail
+    else true
+    end,
+    put(Win, win, WinH), put(Win, attrs_buf, AttrsBuf),
+    so_sym(X11, "XInternAtom", FInternAtom),
+    so_call(ptr, FInternAtom, [$p(Dpy), $s("WM_DELETE_WINDOW"), $i(0)], Atom),
+    buf_alloc(8, ProtoBuf),
+    poke_le(ProtoBuf, Atom, 8),
+    put(Win, proto_buf, ProtoBuf),
+    so_sym(X11, "XSetWMProtocols", FSetWMProtocols),
+    so_call(int, FSetWMProtocols, [$p(Dpy), $p(WinH), $p(ProtoBuf), $i(1)], _),
+    so_sym(X11, "XMapWindow", FMapWindow),
+    so_call(void, FMapWindow, [$p(Dpy), $p(WinH)], _),
+    so_sym(X11, "XSync", FSync),
+    so_call(void, FSync, [$p(Dpy), $i(0)], _),
+    so_sym(GL, "glXMakeCurrent", FMakeCurrent),
+    so_call(int, FMakeCurrent, [$p(Dpy), $p(WinH), $p(Ctx)], Mc),
+    if Mc != 1 then
+        println(to_fstring("gl3d: glXMakeCurrent failed (rc %w)", Mc)),
+        fail
+    else true
+    end,
+
+    % the GL and X-event entry points (stored in Win: a helper that
+    % uses a handle variable MUST receive it as an argument, or the
+    % variable is unbound in the helper's scope and the call fails
+    % silently at the first frame)
+    map_get_sym(Win, "glClear", "glColor3ub", "glViewport", "glEnable", "glDisable"),
+    put_sym(Win, "glDepthFunc"), put_sym(Win, "glShadeModel"),
+    put_sym(Win, "glColorMaterial"),
+    put_sym(Win, "glGenLists"), put_sym(Win, "glNewList"),
+    put_sym(Win, "glEndList"), put_sym(Win, "glDeleteLists"),
+    put_sym(Win, "glMatrixMode"), put_sym(Win, "glLoadMatrixd"),
+    put_sym(Win, "glPushMatrix"), put_sym(Win, "glPopMatrix"),
+    put_sym(Win, "glTranslated"), put_sym(Win, "glScaled"),
+    put_sym(Win, "glCallList"),
+    put_sym(Win, "glVertex3d"), put_sym(Win, "glNormal3d"),
+    put_sym(Win, "glBegin"), put_sym(Win, "glEnd"),
+    put_sym(Win, "glReadPixels"),
+    so_sym(X11, "XPending", FXPending),
+    so_sym(X11, "XNextEvent", FXNextEvent),
+    so_sym(X11, "XLookupKeysym", FXLookupKeysym),
+    put(Win, f_xpending, FXPending), put(Win, f_xnext, FXNextEvent),
+    put(Win, f_keysym, FXLookupKeysym),
+    buf_alloc(256, EventBuf),
+    put(Win, event_buf, EventBuf),
+    buf_alloc(128, MatrixBuf),   % 16 IEEE754 doubles for glLoadMatrixd
+    put(Win, matrix, MatrixBuf),
+
+    % fixed-function state: depth-tested occlusion, one directional
+    % light from the camera direction (the GL_LIGHT0 defaults), smooth
+    % shading, and glColor3ub driving the material through
+    % GL_COLOR_MATERIAL (no float arrays anywhere)
+    so_call(void, Win.get(f_enable), [$i(gl_depth_test())], _),
+    so_call(void, Win.get(f_depthfunc), [$i(gl_lequal())], _),
+    so_call(void, Win.get(f_enable), [$i(gl_lighting())], _),
+    so_call(void, Win.get(f_enable), [$i(gl_light0())], _),
+    so_call(void, Win.get(f_shademodel), [$i(gl_smooth())], _),
+    so_call(void, Win.get(f_enable), [$i(gl_normalize())], _),
+    so_call(void, Win.get(f_enable), [$i(gl_color_material())], _),
+    so_call(void, Win.get(f_colormaterial), [$i(gl_front_and_back()),
+                                             $i(gl_ambient_and_diffuse())], _),
+
+    % the viewport and the frame-pacing timestamp
+    so_call(void, Win.get(f_viewport), [$i(0), $i(0), $i(W), $i(H)], _),
+    mono_ms(Now),
+    put(Win, last_ms, Now),
+    Win = Win.
+    % NOTE: never end a function clause with a bare variable -- this
+    % compiler compiles the tail to call(Var), which for a map tries to
+    % call the map's functor ($hshtb/2) and dies with
+    % existence_error. `Var = Var` is an assignment: it evaluates to
+    % the map itself.
+
+% resolve several GL entry points at once (the names are f_<nolower>)
+map_get_sym(Win, N1, N2, N3, N4, N5) =>
+    so_sym(Win.get(gl), N1, P1), put(Win, sym_name(N1), P1),
+    so_sym(Win.get(gl), N2, P2), put(Win, sym_name(N2), P2),
+    so_sym(Win.get(gl), N3, P3), put(Win, sym_name(N3), P3),
+    so_sym(Win.get(gl), N4, P4), put(Win, sym_name(N4), P4),
+    so_sym(Win.get(gl), N5, P5), put(Win, sym_name(N5), P5).
+
+% resolve one GL entry point and store it under f_<lowercase>
+put_sym(Win, Name) =>
+    so_sym(Win.get(gl), Name, P),
+    put(Win, sym_name(Name), P).
+
+% "glReadPixels" -> f_readpixels: the key under which Win stores it
+% (strip the leading "gl", lowercase the rest)
+sym_name(Name) = Key =>
+    L = Name.to_lowercase(),
+    S = L.tail().tail(),
+    Key = to_atom("f_" ++ S).
+
+% delete the lists, free the buffers, close the libraries
+gl3d_close(Win) =>
+    N = Win.get(meshes),
+    if N > 0 then
+        so_call(void, Win.get(f_deletelists), [$i(1), $i(N)], _)
+    else true
+    end,
+    buf_free(Win.get(vis_attrs)), buf_free(Win.get(attrs_buf)),
+    buf_free(Win.get(proto_buf)), buf_free(Win.get(event_buf)),
+    buf_free(Win.get(matrix)),
+    so_close(Win.get(gl)), so_close(Win.get(x11)).
+
+% ---------- scene ----------
+
+% compile one display list (the mesh's transform is baked in; the
+% instance only translates and optionally scales)
+gl3d_add_mesh(Win, Cr, Cg, Cb, Kind, Size) = Id =>
+    Id = Win.get(meshes) + 1,
+    put(Win, meshes, Id),
+    if Kind = 'sphere' then
+        so_call(void, Win.get(f_newlist), [$i(Id), $i(gl_compile())], _),
+        so_call(void, Win.get(f_color3ub), [$i(Cr), $i(Cg), $i(Cb)], _),
+        so_call(void, Win.get(f_scaled), [$d(Size), $d(Size), $d(Size)], _),
+        sphere_mesh(Win),
+        so_call(void, Win.get(f_endlist), [], _)
+    elseif Kind = 'wire_cube' then
+        so_call(void, Win.get(f_newlist), [$i(Id), $i(gl_compile())], _),
+        so_call(void, Win.get(f_disable), [$i(gl_lighting())], _),
+        so_call(void, Win.get(f_color3ub), [$i(Cr), $i(Cg), $i(Cb)], _),
+        so_call(void, Win.get(f_begin), [$i(gl_lines())], _),
+        cube_edges(Win, Size),
+        so_call(void, Win.get(f_end), [], _),
+        so_call(void, Win.get(f_enable), [$i(gl_lighting())], _),
+        so_call(void, Win.get(f_endlist), [], _)
+    else
+        println(to_fstring("gl3d: unknown mesh kind %w", Kind)),
+        fail
+    end.
+
+% place one instance: a mutable map the application keeps and mutates
+% (the tail is an assignment: a bare-variable tail compiles to call(It))
+gl3d_add_item(Win, Id, X, Y, Z) = It =>
+    New = new_map([id = Id, x = X, y = Y, z = Z, s = 1.0]),
+    put(Win, items, [New | Win.get(items)]),
+    It = New.
+
+% ---------- camera ----------
+
+gl3d_set_camera(Win, Yaw, Pitch, Dist) =>
+    put(Win, yaw, Yaw), put(Win, pitch, Pitch), put(Win, dist, Dist).
+
+gl3d_camera(Win) = [Win.get(yaw), Win.get(pitch), Win.get(dist)].
+
+% ---------- events ----------
+
+% drain the pending X events (a tail-recursive helper, NOT a while
+% loop: the FFI call binds its result into a FRESH variable on every
+% call, and a pre-bound loop variable would make the unify fail)
+gl3d_poll(Win) =>
+    poll_more(Win).
+
+poll_more(Win) =>
+    so_call(int, Win.get(f_xpending), [$p(Win.get(dpy))], P),
+    if P > 0 then
+        so_call(void, Win.get(f_xnext), [$p(Win.get(dpy)), $p(Win.get(event_buf))], _),
+        Type = peek_le(Win.get(event_buf), 4),
+        if Type = ev_keypress() then
+            so_call(ptr, Win.get(f_keysym), [$p(Win.get(event_buf)), $i(0)], Sym),
+            % the condition is a disjunction: `A ; B -> C` would parse
+            % as `A ; (B -> C)` (the -> does not span the ;) and an
+            % unparenthesised arrow form would make ESC succeed the
+            % first disjunct and skip the quit action
+            if ( Sym = key_escape() ; Sym = key_q() ) then
+                put(Win, quit, 1)
+            else true
+            end
+        elseif Type = ev_buttonpress() then
+            % XButtonEvent: x@64, y@68 (as KeyPress) -- start the drag
+            put(Win, drag_on, 1),
+            put(Win, drag_x, peek_le(Win.get(event_buf) + 64, 4)),
+            put(Win, drag_y, peek_le(Win.get(event_buf) + 68, 4)),
+            put(Win, drag_moved, 0)
+        elseif Type = ev_buttonrelease() then
+            % a press+release without a real drag was a click: an
+            % application-level event
+            if Win.get(drag_on) == 1, Win.get(drag_moved) == 0 then
+                put(Win, events, [new_map([kind = 'click',
+                                           x = Win.get(drag_x),
+                                           y = Win.get(drag_y)])
+                                  | Win.get(events)])
+            else true
+            end,
+            put(Win, drag_on, 0)
+        elseif Type = ev_motion() then
+            % XMotionEvent: x@64, y@68; Button1MotionMask delivers
+            % motion while button 1 is held -- accumulate the drag
+            % deltas into the camera yaw/pitch (0.5 deg/pixel, pitch
+            % clamped to +-89 so the scene never flips over)
+            if Win.get(drag_on) == 1 then
+                Dx = peek_le(Win.get(event_buf) + 64, 4) - Win.get(drag_x),
+                Dy = peek_le(Win.get(event_buf) + 68, 4) - Win.get(drag_y),
+                if abs(Dx) + abs(Dy) > 2 then
+                    put(Win, drag_moved, 1)
+                else true
+                end,
+                put(Win, yaw, Win.get(yaw) + Dx * 0.5),
+                Pitch = Win.get(pitch) + Dy * 0.5,
+                if Pitch > 89 then
+                    put(Win, pitch, 89.0)
+                elseif Pitch < 0.0 - 89 then
+                    put(Win, pitch, 0.0 - 89.0)
+                else
+                    put(Win, pitch, Pitch)
+                end,
+                put(Win, drag_x, Win.get(drag_x) + Dx),
+                put(Win, drag_y, Win.get(drag_y) + Dy)
+            else true
+            end
+        elseif Type = ev_configure() then
+            % XConfigureEvent: width@56, height@60 (offsets 72/76 are
+            % `above`; with a WM ConfigureNotify arrives right after
+            % mapping and a garbage viewport makes the frame render
+            % all black -- Xvfb has no WM, so the bug only shows on a
+            % real desktop)
+            Wd = peek_le(Win.get(event_buf) + 56, 4),
+            Ht = peek_le(Win.get(event_buf) + 60, 4),
+            put(Win, w, Wd), put(Win, h, Ht), put(Win, aspect, Wd / Ht),
+            so_call(void, Win.get(f_viewport), [$i(0), $i(0), $i(Wd), $i(Ht)], _)
+        elseif Type = ev_clientmsg() then
+            put(Win, quit, 1)
+        else true
+        end,
+        poll_more(Win)
+    else true
+    end.
+
+% consume the application-level events (clicks); the tail is an
+% assignment (a bare-variable tail compiles to call(Es))
+gl3d_take_events(Win) = Es =>
+    Old = Win.get(events),
+    put(Win, events, []),
+    Es = Old.
+
+gl3d_quit(Win) => Win.get(quit) == 1.
+
+% ---------- render ----------
+
+% build the projection and the model-view, clear, draw every item
+gl3d_draw(Win) =>
+    Bytes = frustum_bytes(Win.get(fov_f), Win.get(near), Win.get(far),
+                          Win.get(aspect)),
+    buf_poke(Win.get(matrix), Bytes),
+    so_call(void, Win.get(f_matrixmode), [$i(gl_projection())], _),
+    so_call(void, Win.get(f_loadmatrixd), [$p(Win.get(matrix))], _),
+    OrbitBytes = orbit_bytes(Win.get(yaw), Win.get(pitch), Win.get(dist)),
+    % glLoadMatrixd copies synchronously, so the projection buffer is
+    % reused for the model-view matrix
+    buf_poke(Win.get(matrix), OrbitBytes),
+    so_call(void, Win.get(f_matrixmode), [$i(gl_modelview())], _),
+    so_call(void, Win.get(f_loadmatrixd), [$p(Win.get(matrix))], _),
+    % the mask must be a temp: the $-quote does not evaluate
+    % arithmetic ($i(a + b) would pass the unevaluated term)
+    Mask = gl_color_buffer_bit() + gl_depth_buffer_bit(),
+    so_call(void, Win.get(f_clear), [$i(Mask)], _),
+    foreach (It in Win.get(items))
+        so_call(void, Win.get(f_pushmatrix), [], _),
+        so_call(void, Win.get(f_translated), [$d(It.get(x)), $d(It.get(y)),
+                                              $d(It.get(z))], _),
+        S = It.get(s),
+        if S != 1.0 then
+            so_call(void, Win.get(f_scaled), [$d(S), $d(S), $d(S)], _)
+        else true
+        end,
+        so_call(void, Win.get(f_calllist), [$i(It.get(id))], _),
+        so_call(void, Win.get(f_popmatrix), [], _)
+    end.
+
+% swap the buffers and pace at ~60 fps
+gl3d_show(Win) =>
+    so_sym(Win.get(gl), "glXSwapBuffers", FSwap),
+    so_call(void, FSwap, [$p(Win.get(dpy)), $p(Win.get(win))], _),
+    mono_ms(Now),
+    Dt = Now - Win.get(last_ms),
+    if Dt < 16 then
+        sleep_ms(16 - Dt)
+    else true
+    end,
+    mono_ms(T2),
+    put(Win, last_ms, T2).
+
+% write the BACK buffer as a P6 PPM (between draw and show); GL rows
+% are bottom-up, PPM rows are top-down: flip.  Each row is peeked
+% straight out of the C buffer (a whole-buffer peek would make the
+% flip O(n^2) over a Picat list)
+gl3d_dump(Win, File) =>
+    W = Win.get(w), H = Win.get(h),
+    buf_alloc(W * H * 3, PixBuf),
+    so_call(void, Win.get(f_readpixels),
+            [$i(0), $i(0), $i(W), $i(H), $i(gl_rgb()), $i(gl_unsigned_byte()),
+             $p(PixBuf)], _),
+    Fd = open(File, write),
+    Hdr = to_fstring("P6\n%w %w\n255\n", W, H),
+    write_byte(Fd, [ord(C) : C in Hdr]),
+    foreach (Row in 0..H-1)
+        Src = (H - 1 - Row) * W * 3,
+        buf_peek(PixBuf + Src, W * 3, RowBytes),
+        write_byte(Fd, RowBytes)
+    end,
+    close(Fd),
+    buf_free(PixBuf).
+
+% ---------- internal: matrices (built in Picat: the FFI marshals
+% all-double calls only up to 3 arguments and mixed int/double calls
+% not at all, so glFrustum (6), gluPerspective (4), gluLookAt (9) and
+% glRotated (4) are all unusable) ----------
+
+% the OpenGL column-major perspective frustum matrix, as little-endian
+% IEEE754 doubles for glLoadMatrixd
+frustum_bytes(F, Near, Far, Aspect) = Bytes =>
+    TN = (Far + Near) / (Near - Far),
+    FN = 2.0 * Far * Near / (Near - Far),
+    Cols = [[F / Aspect, 0.0, 0.0, 0.0],
+            [0.0, F, 0.0, 0.0],
+            [0.0, 0.0, TN, 0.0 - 1.0],
+            [0.0, 0.0, FN, 0.0]],
+    Bytes = flatten([dbl_le(D) : D in flatten(Cols)]).
+
+% the OpenGL column-major model-view matrix for the orbiting camera:
+% T(0, 0, -D) * RotX(pitch) * RotY(yaw) -- the vertex is yawed, then
+% pitched (the scene turns about its own center), and pulled back on
+% -z LAST, so the scene stays centered in view while orbiting; the
+% other order (rotations after the translation) would swing the scene
+% around the camera.  Drag right/down gives +yaw/+pitch, which moves
+% the scene's front face right/down -- the grab-the-front-face
+% direction.  The light is fixed in eye space, so it keeps coming from
+% the camera while the scene turns.  Angles in degrees.
+orbit_bytes(YawDeg, PitchDeg, D) = Bytes =>
+    Yaw = YawDeg * math.pi / 180,
+    Pitch = PitchDeg * math.pi / 180,
+    Cy = cos(Yaw),    Sy = sin(Yaw),
+    Cx = cos(Pitch),  Sx = sin(Pitch),
+    RotY = [[Cy, 0.0, 0.0 - Sy, 0.0],
+            [0.0, 1.0, 0.0, 0.0],
+            [Sy, 0.0, Cy, 0.0],
+            [0.0, 0.0, 0.0, 1.0]],
+    RotX = [[1.0, 0.0, 0.0, 0.0],
+            [0.0, Cx, Sx, 0.0],
+            [0.0, 0.0 - Sx, Cx, 0.0],
+            [0.0, 0.0, 0.0, 1.0]],
+    T = [[1.0, 0.0, 0.0, 0.0],
+         [0.0, 1.0, 0.0, 0.0],
+         [0.0, 0.0, 1.0, 0.0],
+         [0.0, 0.0, 0.0 - D, 1.0]],
+    M = mat_mul(T, mat_mul(RotX, RotY)),
+    Bytes = flatten([dbl_le(E) : E in flatten(M)]).
+
+% the 4x4 matrix product A*B; both are column-major lists of 4 columns
+% of 4 doubles: C_col_j[row_i] = sum_k A_col_k[row_i]*B_col_j[k].
+% Returns a LIST (the caller flattens it for dbl_le: flatten() does
+% not flatten an array).  Subscripts go through nth(), which is
+% 0-BASED here -- hence I-1/K-1; a CHAINED subscript like A[K][I]
+% inside a list-comprehension element is a Picat syntax error --
+% "wrong list format".
+mat_mul(A, B) = [col(A, B, J) : J in 1..4].
+
+col(A, B, J) = [sum([nth(A[K], I - 1) * nth(B[J], K - 1) : K in 1..4]) : I in 1..4].
+
+% the 8 little-endian bytes of an IEEE754 double (0 and normalized
+% values only; the scene never uses denormals)
+dbl_le(0.0) = [0,0,0,0,0,0,0,0] => true.
+dbl_le(D) = Bytes =>
+    if D >= 0.0 then
+        S = 0, A = D
+    else
+        S = 1, A = 0.0 - D
+    end,
+    E1 = floor(log2(A)),
+    M1 = A / 2**E1,
+    F1 = round((M1 - 1.0) * 2**52),
+    Bits = S * 2**63 + (E1 + 1023) * 2**52 + F1,
+    Bytes = [(Bits >> (8*I)) /\ 255 : I in 0..7].
+
+% ---------- internal: meshes ----------
+
+% a unit-radius UV sphere at the origin (16 longitudes x 12 latitude
+% bands, smooth vertex normals = the vertex direction -- a sphere
+% centered at the origin); the radius is scaled by the glScaled baked
+% in by gl3d_add_mesh
+sphere_mesh(Win) =>
+    Slices = 16, Stacks = 12,
+    so_call(void, Win.get(f_begin), [$i(gl_triangles())], _),
+    foreach (I in 0..Stacks-1)
+        Phi1 = math.pi * I / Stacks - math.pi / 2,
+        Phi2 = math.pi * (I + 1) / Stacks - math.pi / 2,
+        foreach (J in 0..Slices-1)
+            Th1 = 2 * math.pi * J / Slices,
+            Th2 = 2 * math.pi * (J + 1) / Slices,
+            P1 = [cos(Phi1) * cos(Th1), cos(Phi1) * sin(Th1), sin(Phi1)],
+            P2 = [cos(Phi1) * cos(Th2), cos(Phi1) * sin(Th2), sin(Phi1)],
+            P3 = [cos(Phi2) * cos(Th2), cos(Phi2) * sin(Th2), sin(Phi2)],
+            P4 = [cos(Phi2) * cos(Th1), cos(Phi2) * sin(Th1), sin(Phi2)],
+            tri(Win, P1, P2, P3),
+            tri(Win, P1, P3, P4)
+        end
+    end,
+    so_call(void, Win.get(f_end), [], _).
+
+tri(Win, [X1,Y1,Z1], [X2,Y2,Z2], [X3,Y3,Z3]) =>
+    so_call(void, Win.get(f_normal3d), [$d(X1), $d(Y1), $d(Z1)], _),
+    so_call(void, Win.get(f_vertex3d), [$d(X1), $d(Y1), $d(Z1)], _),
+    so_call(void, Win.get(f_normal3d), [$d(X2), $d(Y2), $d(Z2)], _),
+    so_call(void, Win.get(f_vertex3d), [$d(X2), $d(Y2), $d(Z2)], _),
+    so_call(void, Win.get(f_normal3d), [$d(X3), $d(Y3), $d(Z3)], _),
+    so_call(void, Win.get(f_vertex3d), [$d(X3), $d(Y3), $d(Z3)], _).
+
+% the 12 cube edges of half-size S
+cube_edges(Win, S) =>
+    NegS = 0.0 - S,      % the $-quote does not evaluate arithmetic
+    foreach (Z in [0.0 - S, S])
+        square(Win, S, Z)
+    end,
+    foreach (X in [0.0 - S, S])
+        foreach (Y in [0.0 - S, S])
+            so_call(void, Win.get(f_vertex3d), [$d(X), $d(Y), $d(NegS)], _),
+            so_call(void, Win.get(f_vertex3d), [$d(X), $d(Y), $d(S)], _)
+        end
+    end.
+
+% the 4 edges of one z-square, walked around the perimeter
+square(Win, S, Z) =>
+    Pts = [[0.0 - S, 0.0 - S], [S, 0.0 - S], [S, S], [0.0 - S, S]],
+    foreach (I in 0..3)
+        [X1, Y1] = nth(Pts, I),
+        [X2, Y2] = nth(Pts, (I + 1) mod 4),
+        so_call(void, Win.get(f_vertex3d), [$d(X1), $d(Y1), $d(Z)], _),
+        so_call(void, Win.get(f_vertex3d), [$d(X2), $d(Y2), $d(Z)], _)
+    end.
+
+% ---------- internal: FFI buffer helpers (the proven gltri ones) ----------
+
+% a little-endian int attribute list (Xlib ints are 4 bytes)
+int_attrs(KVs) = Ptr =>
+    Bytes = flatten([[X /\ 255, (X >> 8) /\ 255,
+                      (X >> 16) /\ 255, (X >> 24) /\ 255] : X in KVs]),
+    buf_alloc(length(Bytes), Ptr),
+    buf_poke(Ptr, Bytes).
+
+% an N-byte little-endian integer into a byte buffer
+poke_le(Ptr, V, N) =>
+    buf_poke(Ptr, [(V >> (8*I)) /\ 255 : I in 0..N-1]).
+
+% an N-byte little-endian integer out of a byte buffer
+% (the list accumulator is a SEPARATE function: a function call in an
+% expression context commits to the first matching clause)
+peek_le(Ptr, N) = V =>
+    buf_peek(Ptr, N, Bytes),
+    le_val(Bytes, 0) = V.
+
+le_val([], _) = 0 => true.
+le_val([B|Rest], I) = B * 256**I + le_val(Rest, I + 1) => true.
+
+nth([V|_], 0) = V => true.
+nth([_|Rest], I) = V => V = nth(Rest, I - 1).
