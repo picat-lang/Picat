@@ -45,6 +45,21 @@ if [ ! -x "$EMU/picat" ]; then
     echo "FAIL: the dynamic binary was not built" >&2; exit 1
 fi
 
+# keep the root README's download link in sync with the tgz just cut
+# (the raw.githubusercontent.com form serves the binary file; the
+# github.com/<repo>/raw/ form does not).  Both historical URL shapes
+# are matched; the cut FAILS LOUDLY if the link cannot be refreshed,
+# so a renamed README never silently leaves a stale link behind.
+DL_URL="https://raw.githubusercontent.com/picat-lang/Picat/refs/heads/experimental/releases/$PKGDIR.tgz"
+sed -i \
+    -e "s|https://raw.githubusercontent.com/picat-lang/Picat/refs/heads/experimental/releases/picat-experimental-linux64-[0-9a-f]*\\.tgz|$DL_URL|" \
+    -e "s|https://github.com/picat-lang/Picat/raw/refs/heads/experimental/releases/picat-experimental-linux64-[0-9a-f]*\\.tgz|$DL_URL|" \
+    "$REPO/README.md"
+grep -q -F "$DL_URL" "$REPO/README.md" || {
+    echo "FAIL: the README download link was not refreshed (pattern drifted?)" >&2; exit 1
+}
+echo "== README download link: $DL_URL"
+
 echo "== staging"
 rm -rf "$STAGE"
 mkdir -p "$STAGE/$PKGDIR/bin" "$STAGE/$PKGDIR/lib2"
@@ -118,6 +133,15 @@ fi
 
 echo "== done"
 
+# on a successful cut, remove the superseded tgz (the re-cut rule: the
+# previous release tgz does not stay); on a FAILED cut the old tgz
+# remains untouched
+if [ "$fail" -eq 0 ]; then
+    for OLD in "$REPO"/releases/picat-experimental-linux64-*.tgz; do
+        [ -e "$OLD" ] || continue
+        [ "$OLD" = "$TGZ" ] || rm -f "$OLD"
+    done
+fi
 rm -rf "$CHECK" "$STAGE"
 if [ "$fail" -ne 0 ]; then echo "FAILED" >&2; exit 1; fi
 echo "OK: $TGZ ($(du -h "$TGZ" | cut -f1))"

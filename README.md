@@ -4,7 +4,7 @@ This branch (`experimental`) adds features on top of `main` (currently
 4.0). Each area
 has its own README where noted.
 
-<a href="https://github.com/picat-lang/Picat/raw/refs/heads/experimental/releases/picat-experimental-linux64-2ac3239.tgz" target="_blank" rel="noopener noreferrer">Download the Picat experimental version for Linux</a>
+<a href="https://raw.githubusercontent.com/picat-lang/Picat/refs/heads/experimental/releases/picat-experimental-linux64-f9803e7.tgz" target="_blank" rel="noopener noreferrer">Download the Picat experimental version for Linux</a>
 (a self-contained, dynamically linked tgz, glibc >= 2.38 + libstdc++
 needed; see below for what it adds.
 The <a href="releases" target="_blank" rel="noopener noreferrer">releases/</a> directory keeps exactly ONE package, always cut from
