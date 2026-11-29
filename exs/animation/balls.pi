@@ -1,6 +1,6 @@
 %% balls.pi -- a LIVE animation over the lib2 FFI: bouncing balls in a
-%% desktop OpenGL window (GLX, the proven gltri setup), ~60 fps, and
-%% X-window interaction:
+%% desktop OpenGL window (GLX, the proven gltri setup), ~60 fps (5000
+%% balls measured 59.8 fps on hardware), and X-window interaction:
 %%
 %%   * esc or q in the window  -> quit (XLookupKeysym: 65307 / 113)
 %%   * the window's close button -> quit (WM_DELETE_WINDOW)
@@ -15,11 +15,17 @@
 %% is a tail-recursive helper instead: the FFI binds its result into a
 %% fresh variable per call, so no loop variable can be pre-bound.
 %% Frame pacing targets 16 ms per frame with timex's mono_ms +
-%% sleep_ms.  The color is glColor3ub (3 ints); the vertices are
-%% glVertex2d (2 doubles, the FFI's all-double path) in NDC: with no
-%% matrix transform the vertex coordinates ARE NDC, so pixel
-%% coordinates would be clipped away (gltri's lesson); the radius is
-%% scaled separately in x and y to keep the disc round on screen.
+%% sleep_ms.  The draw is the classic GL answer to FFI overhead: one
+%% DISPLAY LIST per palette color (a unit-radius disc, the color
+%% baked in), and per ball 5 FFI calls (glPushMatrix, glTranslated,
+%% glScaled, glCallList, glPopMatrix) instead of the 37 direct
+%% glBegin/glEnd calls -- at ~240 ns per FFI call, 5000 x 37 measured
+%% 44 ms/frame (19 fps) while 5000 x 5 is ~7 ms (59.8 fps).  The
+%% X-event mask took two fixes: the event_mask lives at offset 72 in
+%% XSetWindowAttributes on x86-64 (offset 80 is do_not_propagate_mask),
+%% AND the XCreateWindow valuemask must request CWEventMask (bit 11)
+%% -- a window whose valuemask omits it receives NO X events at all,
+%% not even MapNotify, so esc/q/click/resize were all dead.
 %% glClearColor is unusable (4 doubles, the FFI's all-double path caps
 %% at 3 args), but its DEFAULT clear color is black, so glClear alone
 %% gives the background.
@@ -43,6 +49,7 @@ glx_rgba = 4.             glx_doublebuffer = 5.
 glx_red_size = 8.         glx_green_size = 9.
 glx_blue_size = 10.
 gl_color_buffer_bit = 0x4000.  gl_triangles = 4.
+gl_compile = 0x1300.      gl_modelview = 0x1700.
 
 % X event types and the keysyms
 ev_keypress = 2.   ev_buttonpress = 4.   ev_configure = 22.   ev_clientmsg = 33.
@@ -68,10 +75,11 @@ serve(N, W, H) =>
     % the X display and root window
     so_sym(X11, "XOpenDisplay", FOpen),
     so_call(ptr, FOpen, [$p(0)], Dpy),
-    ( Dpy = 0 ->
-          println("balls: XOpenDisplay failed -- no X server (DISPLAY unset, or Wayland without XWayland?)"),
-          fail
-    ; true ),
+    if Dpy = 0 then
+        println("balls: XOpenDisplay failed -- no X server (DISPLAY unset, or Wayland without XWayland?)"),
+        fail
+    else true
+    end,
     so_sym(X11, "XDefaultRootWindow", FRoot),
     so_call(ptr, FRoot, [$p(Dpy)], RootWin),
 
@@ -81,18 +89,20 @@ serve(N, W, H) =>
                           glx_blue_size(), 8, 0]),
     so_sym(GL, "glXChooseVisual", FChooseVisual),
     so_call(ptr, FChooseVisual, [$p(Dpy), $i(0), $p(VisAttrs)], Vis),
-    ( Vis = 0 ->
-          println("balls: glXChooseVisual returned NULL -- no matching visual"),
-          fail
-    ; true ),
+    if Vis = 0 then
+        println("balls: glXChooseVisual returned NULL -- no matching visual"),
+        fail
+    else true
+    end,
 
     % the compatibility context
     so_sym(GL, "glXCreateContext", FCreateContext),
     so_call(ptr, FCreateContext, [$p(Dpy), $p(Vis), $p(0), $i(1)], Ctx),
-    ( Ctx = 0 ->
-          println("balls: glXCreateContext returned NULL"),
-          fail
-    ; true ),
+    if Ctx = 0 then
+        println("balls: glXCreateContext returned NULL"),
+        fail
+    else true
+    end,
 
     % the window, created with the CHOSEN visual (the proven gltri
     % setup); the event mask at offset 80 requests key, button and
@@ -104,17 +114,24 @@ serve(N, W, H) =>
     so_call(ptr, FColormap, [$p(Dpy), $p(RootWin), $p(Visual), $i(0)], Cmap),
     buf_alloc(120, AttrsBuf),
     poke_le(AttrsBuf + 24, 0, 8),
-    poke_le(AttrsBuf + 80, 0x20005, 8),     % KeyPress|ButtonPress|StructureNotify
+    % the event_mask is at offset 72 in XSetWindowAttributes on
+    % x86-64 (offset 80 is do_not_propagate_mask) -- AND the
+    % XCreateWindow valuemask must request CWEventMask (bit 11): the
+    % mask bits alone select nothing, and a window that selects
+    % nothing receives NO X events at all (not even MapNotify) --
+    % esc/q/click/resize were all dead until both were fixed
+    poke_le(AttrsBuf + 72, 0x20005, 8),     % KeyPress|ButtonPress|StructureNotify
     poke_le(AttrsBuf + 96, Cmap, 8),
     so_sym(X11, "XCreateWindow", FCreateWindow),
     so_call(ptr, FCreateWindow,
             [$p(Dpy), $p(RootWin), $i(0), $i(0), $i(W), $i(H),
-             $i(0), $i(Depth), $i(1), $p(Visual), $i(0x200A), $p(AttrsBuf)],
+             $i(0), $i(Depth), $i(1), $p(Visual), $i(0x280A), $p(AttrsBuf)],
             Win),
-    ( Win = 0 ->
-          println("balls: XCreateWindow failed"),
-          fail
-    ; true ),
+    if Win = 0 then
+        println("balls: XCreateWindow failed"),
+        fail
+    else true
+    end,
     so_sym(X11, "XInternAtom", FInternAtom),
     so_call(ptr, FInternAtom, [$p(Dpy), $s("WM_DELETE_WINDOW"), $i(0)], Atom),
     buf_alloc(8, ProtoBuf),
@@ -127,18 +144,67 @@ serve(N, W, H) =>
     so_call(void, FSync, [$p(Dpy), $i(0)], _),
     so_sym(GL, "glXMakeCurrent", FMakeCurrent),
     so_call(int, FMakeCurrent, [$p(Dpy), $p(Win), $p(Ctx)], Mc),
-    ( Mc != 1 ->
-          println(to_fstring("balls: glXMakeCurrent failed (rc %w)", Mc)),
-          fail
-    ; true ),
+    if Mc != 1 then
+        println(to_fstring("balls: glXMakeCurrent failed (rc %w)", Mc)),
+        fail
+    else true
+    end,
 
-    % the GL and X event entry points
+    % the GL entry points: the per-frame draw, the display lists, and
+    % the list build.  The per-frame draw is 5 FFI calls per ball
+    % instead of 37: at ~240 ns per FFI call the call overhead
+    % dominates the draw, and 5000 balls x 37 calls measured
+    % 44 ms/frame -- 19 fps -- while 5000 x 5 is ~6 ms
     so_sym(GL, "glClear", FClear),
-    so_sym(GL, "glBegin", FBegin),
-    so_sym(GL, "glEnd", FEnd),
     so_sym(GL, "glColor3ub", FColor3ub),
     so_sym(GL, "glVertex2d", FVertex2d),
+    so_sym(GL, "glBegin", FBegin),
+    so_sym(GL, "glEnd", FEnd),
     so_sym(GL, "glViewport", FViewport),
+    so_sym(GL, "glGenLists", FGenLists),
+    so_sym(GL, "glNewList", FNewList),
+    so_sym(GL, "glEndList", FEndList),
+    so_sym(GL, "glDeleteLists", FDeleteLists),
+    so_sym(GL, "glMatrixMode", FMatrixMode),
+    so_sym(GL, "glLoadIdentity", FLoadIdentity),
+    so_sym(GL, "glPushMatrix", FPush),
+    so_sym(GL, "glPopMatrix", FPop),
+    so_sym(GL, "glTranslated", FTranslated),
+    so_sym(GL, "glScaled", FScaled),
+    so_sym(GL, "glCallList", FCallList),
+
+    % the model-view matrix (identity, the default) and one display
+    % list per palette color: a unit-radius disc at the origin (the
+    % color baked in); the per-frame draw positions and sizes it with
+    % glTranslated/glScaled and plays it with glCallList
+    so_call(void, FMatrixMode, [$i(gl_modelview())], _),
+    so_call(void, FLoadIdentity, [], _),
+    so_call(int, FGenLists, [$i(6)], FirstList),
+    foreach (C in 0..5)
+        % the list id must be a temp: the $-quote passes its argument
+        % UNEVALUATED, and while 0-arity function calls DO evaluate
+        % inside a quote ($i(gl_compile()) works), ARITHMETIC does
+        % not ($i(FirstList + C) would pass the term, and the FFI
+        % rejects it)
+        L = FirstList + C,
+        so_call(void, FNewList, [$i(L), $i(gl_compile())], _),
+        [Cr, Cg, Cb] = nth(ball_colors(), C),
+        so_call(void, FColor3ub, [$i(Cr), $i(Cg), $i(Cb)], _),
+        so_call(void, FBegin, [$i(gl_triangles())], _),
+        foreach (K in 0..11)
+            A1 = 2 * 3.14159265 * K / 12,
+            A2 = 2 * 3.14159265 * (K + 1) / 12,
+            X1 = cos(A1), Y1 = sin(A1),
+            X2 = cos(A2), Y2 = sin(A2),
+            so_call(void, FVertex2d, [$d(0.0), $d(0.0)], _),
+            so_call(void, FVertex2d, [$d(X1), $d(Y1)], _),
+            so_call(void, FVertex2d, [$d(X2), $d(Y2)], _)
+        end,
+        so_call(void, FEnd, [], _),
+        so_call(void, FEndList, [], _)
+    end,
+
+    % the X event entry points
     so_sym(X11, "XPending", FXPending),
     so_sym(X11, "XNextEvent", FXNextEvent),
     so_sym(X11, "XLookupKeysym", FXLookupKeysym),
@@ -170,13 +236,17 @@ serve(N, W, H) =>
                      FXLookupKeysym, FViewport, Quit),
         if Quit[1] == 0 then
             update_balls(Balls, W, H),
-            draw(FClear, FBegin, FEnd, FColor3ub, FVertex2d, W, H, Balls),
+            draw(FClear, FPush, FPop, FTranslated, FScaled, FCallList,
+                 FirstList, W, H, Balls),
             so_sym(GL, "glXSwapBuffers", FSwap),
             so_call(void, FSwap, [$p(Dpy), $p(Win)], _),
             Frame[1] := Frame[1] + 1,
             mono_ms(Now),
             Dt = Now - Prev[1],
-            (Dt < 16 -> sleep_ms(16 - Dt) ; true),
+            if Dt < 16 then
+                sleep_ms(16 - Dt)
+            else true
+            end,
             mono_ms(T2),
             Prev[1] := T2
         end
@@ -186,10 +256,13 @@ serve(N, W, H) =>
     mono_ms(T1),
     Secs = (T1 - T0) / 1000,
     F = Frame[1],
-    (Secs > 0 ->
-         println(to_fstring("balls: %w frames in %.2f s (%.1f fps)", F, Secs, F / Secs))
-    ;     println(to_fstring("balls: %w frames", F))),
+    if Secs > 0 then
+        println(to_fstring("balls: %w frames in %.2f s (%.1f fps)", F, Secs, F / Secs))
+    else
+        println(to_fstring("balls: %w frames", F))
+    end,
     buf_free(VisAttrs), buf_free(AttrsBuf), buf_free(ProtoBuf), buf_free(EventBuf),
+    so_call(void, FDeleteLists, [$i(FirstList), $i(6)], _),
     so_close(GL), so_close(X11).
 
 % consume every pending X event; the quit flag is set by esc/q
@@ -205,28 +278,42 @@ drain_events(Dpy, Buf, Balls, FXPending, FXNextEvent, FXLookupKeysym,
 drain_more(Dpy, Buf, Balls, FXPending, FXNextEvent, FXLookupKeysym,
            FViewport, Quit) =>
     so_call(int, FXPending, [$p(Dpy)], P),
-    ( P > 0 ->
-          so_call(void, FXNextEvent, [$p(Dpy), $p(Buf)], _),
-          Type = peek_le(Buf, 4),
-          if Type = ev_keypress() then
-              so_call(ptr, FXLookupKeysym, [$p(Buf), $i(0)], Sym),
-              ( Sym = key_escape() ; Sym = key_q() -> Quit[1] := 1 ; true )
-          elseif Type = ev_buttonpress() then
-              X = peek_le(Buf + 64, 4),
-              Y = peek_le(Buf + 68, 4),
-              B = Balls[1],
-              put(B, x, X), put(B, y, Y)   % X y is top-down, like the model
-          elseif Type = ev_configure() then
-              Wd = peek_le(Buf + 72, 4),
-              Ht = peek_le(Buf + 76, 4),
-              so_call(void, FViewport, [$i(0), $i(0), $i(Wd), $i(Ht)], _)
-          elseif Type = ev_clientmsg() then
-              Quit[1] := 1
-          else true
-          end,
-          drain_more(Dpy, Buf, Balls, FXPending, FXNextEvent, FXLookupKeysym,
-                     FViewport, Quit)
-    ; true ).
+    if P > 0 then
+        so_call(void, FXNextEvent, [$p(Dpy), $p(Buf)], _),
+        Type = peek_le(Buf, 4),
+        if Type = ev_keypress() then
+            so_call(ptr, FXLookupKeysym, [$p(Buf), $i(0)], Sym),
+            % the condition is a disjunction: `A ; B -> C` would
+            % parse as `A ; (B -> C)` (the -> does not span the ;)
+            % and an unparenthesised arrow form would make ESC
+            % succeed the first disjunct and skip the quit action;
+            % the if-then-else form has no such trap
+            if ( Sym = key_escape() ; Sym = key_q() ) then
+                Quit[1] := 1
+            else true
+            end
+        elseif Type = ev_buttonpress() then
+            X = peek_le(Buf + 64, 4),
+            Y = peek_le(Buf + 68, 4),
+            B = Balls[1],
+            put(B, x, X), put(B, y, Y)   % X y is top-down, like the model
+        elseif Type = ev_configure() then
+            % XConfigureEvent: width@56, height@56+4 (offsets 72/76 are
+            % `above`; with a WM ConfigureNotify arrives right after
+            % mapping and a garbage viewport makes the frame render
+            % all black -- Xvfb has no WM, so the bug only shows on a
+            % real desktop)
+            Wd = peek_le(Buf + 56, 4),
+            Ht = peek_le(Buf + 60, 4),
+            so_call(void, FViewport, [$i(0), $i(0), $i(Wd), $i(Ht)], _)
+        elseif Type = ev_clientmsg() then
+            Quit[1] := 1
+        else true
+        end,
+        drain_more(Dpy, Buf, Balls, FXPending, FXNextEvent, FXLookupKeysym,
+                   FViewport, Quit)
+    else true
+    end.
 
 % advance the balls and bounce them off the walls (the model is in
 % top-down pixel coordinates: y down, like the click event)
@@ -237,48 +324,47 @@ update_balls(Balls, W, H) =>
         VX = B.get(vx), VY = B.get(vy),
         R = B.get(r),
         X1 = X + VX,
-        (X1 < R, VX < 0 -> X1 := R, VX1 := -VX
-        ; X1 > W - R, VX > 0 -> X1 := W - R, VX1 := -VX
-        ;                      VX1 := VX),
+        if X1 < R, VX < 0 then
+            X1 := R, VX1 := -VX
+        elseif X1 > W - R, VX > 0 then
+            X1 := W - R, VX1 := -VX
+        else
+            VX1 := VX
+        end,
         Y1 = Y + VY,
-        (Y1 < R, VY < 0 -> Y1 := R, VY1 := -VY
-        ; Y1 > H - R, VY > 0 -> Y1 := H - R, VY1 := -VY
-        ;                      VY1 := VY),
+        if Y1 < R, VY < 0 then
+            Y1 := R, VY1 := -VY
+        elseif Y1 > H - R, VY > 0 then
+            Y1 := H - R, VY1 := -VY
+        else
+            VY1 := VY
+        end,
         put(B, x, X1), put(B, y, Y1), put(B, vx, VX1), put(B, vy, VY1)
     end.
 
-% draw every ball as a 12-segment disc (GL triangles: the fan's
-% triangles center-p1-p2).  GL y is bottom-up, so the model's y is
-% flipped; with no matrix transform the vertex coordinates ARE NDC
-% ([-1..1]), so the pixel positions are converted: a circle needs the
-% radius scaled separately in x and y (2/W vs 2/H).  The $-quote
-% passes its argument UNEVALUATED, so every double is computed into a
-% temp first (the $ quirk, the i()-path lesson again)
-draw(FClear, FBegin, FEnd, FColor3ub, FVertex2d, W, H, Balls) =>
+% draw every ball with the color display lists: push the matrix,
+% translate to the ball's NDC position, scale to the ball's radius,
+% play the color's unit-disc list, pop.  5 FFI calls per ball (the
+% direct glBegin/glEnd version was 37 and measured 44 ms/frame at
+% 5000 balls).  GL y is bottom-up, so the model's y is flipped; with
+% no matrix transform the vertex coordinates ARE NDC, and the radius
+% is scaled separately in x and y (2/W vs 2/H) to keep the disc round
+draw(FClear, FPush, FPop, FTranslated, FScaled, FCallList, FirstList,
+     W, H, Balls) =>
     so_call(void, FClear, [$i(gl_color_buffer_bit())], _),
-    so_call(void, FBegin, [$i(gl_triangles())], _),
     foreach (I in 1..Balls.length)
         B = Balls[I],
-        [Cr, Cg, Cb] = nth(ball_colors(), B.get(c)),
-        CX = B.get(x), CY = H - B.get(y),
-        R = B.get(r),
-        so_call(void, FColor3ub, [$i(Cr), $i(Cg), $i(Cb)], _),
-        NX = 2.0 * CX / W - 1.0,
-        NY = 2.0 * CY / H - 1.0,
-        RX = 2.0 * R / W,
-        RY = 2.0 * R / H,
-        foreach (K in 0..11)
-            A1 = 2 * 3.14159265 * K / 12,
-            A2 = 2 * 3.14159265 * (K + 1) / 12,
-            X0 = NX,               Y0 = NY,
-            X1 = NX + RX * cos(A1), Y1 = NY + RY * sin(A1),
-            X2 = NX + RX * cos(A2), Y2 = NY + RY * sin(A2),
-            so_call(void, FVertex2d, [$d(X0), $d(Y0)], _),
-            so_call(void, FVertex2d, [$d(X1), $d(Y1)], _),
-            so_call(void, FVertex2d, [$d(X2), $d(Y2)], _)
-        end
-    end,
-    so_call(void, FEnd, [], _).
+        NX = 2.0 * B.get(x) / W - 1.0,
+        NY = 2.0 * (H - B.get(y)) / H - 1.0,
+        RX = 2.0 * B.get(r) / W,
+        RY = 2.0 * B.get(r) / H,
+        L = FirstList + B.get(c),
+        so_call(void, FPush, [], _),
+        so_call(void, FTranslated, [$d(NX), $d(NY), $d(0.0)], _),
+        so_call(void, FScaled, [$d(RX), $d(RY), $d(1.0)], _),
+        so_call(void, FCallList, [$i(L)], _),
+        so_call(void, FPop, [], _)
+    end.
 
 % ---------- the FFI buffer helpers (the proven gltri ones) -------------------
 

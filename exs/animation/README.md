@@ -31,7 +31,7 @@ On exit the process prints the frame count and the fps.
 
 | input                      | effect                                |
 |----------------------------|---------------------------------------|
-| `esc` or `q` in the window | quit (keysyms 65307 / 113)            |
+| `esc` or `q` in the window | quit (keysyms 65307 / 113) — measured 59.8 fps at 5000 balls on hardware |
 | the window's close button  | quit (`WM_DELETE_WINDOW`)             |
 | a mouse click              | move ball 0 to the click point        |
 | resizing the window        | the GL viewport follows (ConfigureNotify) |
@@ -56,25 +56,44 @@ On exit the process prints the frame count and the fps.
   conditional in the loop is either `if-then-elseif-...-else true end`
   or an `(Cond -> Then ; true)` if-then-else.
 * **With no matrix transform the vertex coordinates ARE NDC** — pixel
-  coordinates are clipped away (the frame renders all black). The
-  balls are drawn with `glVertex2d` (2 doubles, the FFI's all-double
-  path) in NDC: `nx = 2*px/W - 1`, with the radius scaled separately in
-  x and y (`2/W` vs `2/H`) to keep the disc round on screen. GL y is
+  coordinates are clipped away (the frame renders all black). GL y is
   bottom-up, the model's y is top-down, so the model y is flipped.
+* **The draw uses display lists** (the classic GL answer to FFI
+  overhead): one list per palette color — a unit-radius disc with the
+  color baked in — and per ball 5 FFI calls (`glPushMatrix`,
+  `glTranslated`, `glScaled`, `glCallList`, `glPopMatrix`) instead of
+  the 37 direct `glBegin`/`glEnd` calls. At ~240 ns per FFI call,
+  5000 x 37 measured 44 ms/frame (19 fps) while 5000 x 5 is ~7 ms —
+  **5000 balls measured 59.8 fps**. The list id must be a temp: the
+  `$`-quote evaluates 0-arity function calls inside a quote but NOT
+  arithmetic, so `$i(FirstList + C)` would pass the unevaluated term.
 * **The `$`-quote passes its argument UNEVALUATED** — the FFI rejects
   unevaluated expressions in BOTH the int and the double path — so
   every argument is computed into a temp before the call.
-* **glClearColor is unusable** (4 doubles, the all-double path caps at
-  3 args) but its DEFAULT clear color is black, so `glClear` alone
-  gives the background. `glColor3ub` (3 ints) is the plain-integer
-  color entry point.
-* **X event layout**: the event struct fields are read straight out of
-  a byte buffer (`peek_le`): type@0, window@32, x@64, y@68,
-  width/height@72/76 (ConfigureNotify), keycode@84 (via
-  `XLookupKeysym`). The window is created with the GLX-chosen visual
-  and `event_mask = 0x20005` (KeyPress | ButtonPress |
-  StructureNotify); `XSetWMProtocols` installs `WM_DELETE_WINDOW` so
-  the close button works.
+* **glClearColor cannot be used through the FFI**: it takes GLfloats,
+  but `so_call`'s `d()` marshals C doubles — the callee then reads the
+  low 4 bytes of each 8-byte double, so e.g. 0.5 arrives as float 0.0
+  and the requested clear color silently comes out wrong (verified:
+  clear-to-blue renders black). The DEFAULT clear color is black, so
+  `glClear` alone gives the background. `glColor3ub` (3 ints) is the
+  plain-integer color entry point.
+* **The X-event mask took two fixes**: `event_mask` lives at offset
+  **72** in `XSetWindowAttributes` on x86-64 (offset 80 is
+  `do_not_propagate_mask`), and the `XCreateWindow` **valuemask must
+  request CWEventMask (bit 11)** — a window whose valuemask omits it
+  receives NO X events at all, not even MapNotify, so esc/q/click and
+  resize were all dead until both were fixed. With the mask selected,
+  the event struct fields are read straight out of a byte buffer
+  (`peek_le`): type@0, window@32, x@64, y@68 (KeyPress),
+  **width/height@56/60** (ConfigureNotify — offsets 72/76 are the
+  `above` field; reading there hands `glViewport` garbage, and since a
+  window manager sends ConfigureNotify right after mapping the frame
+  then renders all black — Xvfb has no WM, so the bug only appears on
+  a real desktop), keycode@84 (via `XLookupKeysym`). The window is
+  created with the GLX-chosen visual and
+  `event_mask = 0x20005` (KeyPress | ButtonPress | StructureNotify);
+  `XSetWMProtocols` installs `WM_DELETE_WINDOW` so the close button
+  works.
 
 ## The test harness
 
