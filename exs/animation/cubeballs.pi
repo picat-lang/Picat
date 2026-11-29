@@ -5,7 +5,10 @@
 %%
 %%   * esc or q in the window  -> quit (XLookupKeysym: 65307 / 113)
 %%   * the window's close button -> quit (WM_DELETE_WINDOW)
-%%   * a mouse click in the window -> kick ball 0 in a random direction
+%%   * a mouse drag in the window -> orbit the cube (yaw/pitch from
+%%     the drag deltas, MotionNotify while button 1 is held)
+%%   * a mouse click (press + release without a real drag) -> kick
+%%     ball 0 in a random direction
 %%   * resizing the window -> the viewport and aspect follow
 %%     (ConfigureNotify)
 %%
@@ -15,8 +18,10 @@
 %% supported at all (see emu/generic.c).  The perspective frustum is
 %% therefore built in PICAT -- column-major, little-endian IEEE754
 %% doubles written into a byte buffer -- and loaded with ONE
-%% glLoadMatrixd(ptr) call per frame; the camera is a plain
-%% glTranslated(0,0,-D) on the model-view matrix (3 doubles, the cap).
+%% glLoadMatrixd(ptr) call per frame.  The camera orbit is built in
+%% Picat too: RotX(pitch) * RotY(yaw) * T(0,0,-D) on the model-view
+%% matrix, one glLoadMatrixd call per frame (glRotated takes 4
+%% doubles, gluLookAt 9 -- both past the FFI's 3-double cap).
 %% The spheres cannot use gluSphere either (GLdouble radius + GLint
 %% slices = a mixed call): each display list contains a unit-radius UV
 %% sphere mesh computed in Picat (16 longitudes x 12 latitude bands,
@@ -60,7 +65,8 @@ gl_color_material = 0x0B57.  gl_front_and_back = 0x0408.
 gl_ambient_and_diffuse = 0x1602.  gl_triangles = 4.
 
 % X event types and the keysyms
-ev_keypress = 2.   ev_buttonpress = 4.   ev_configure = 22.   ev_clientmsg = 33.
+ev_keypress = 2.   ev_buttonpress = 4.   ev_buttonrelease = 5.
+ev_motion = 6.     ev_configure = 22.    ev_clientmsg = 33.
 key_escape = 65307.  key_q = 113.
 
 % the ball palette (r, g, b), cycling after 6
@@ -136,7 +142,8 @@ serve(N, W, H) =>
     so_call(ptr, FColormap, [$p(Dpy), $p(RootWin), $p(Visual), $i(0)], Cmap),
     buf_alloc(120, AttrsBuf),
     poke_le(AttrsBuf + 24, 0, 8),
-    poke_le(AttrsBuf + 72, 0x20005, 8),     % KeyPress|ButtonPress|StructureNotify
+    poke_le(AttrsBuf + 72, 0x2010D, 8),     % KeyPress|ButtonPress|ButtonRelease
+                                            % |Button1Motion|StructureNotify
     poke_le(AttrsBuf + 96, Cmap, 8),
     so_sym(X11, "XCreateWindow", FCreateWindow),
     so_call(ptr, FCreateWindow,
@@ -179,7 +186,6 @@ serve(N, W, H) =>
     so_sym(GL, "glEndList", FEndList),
     so_sym(GL, "glDeleteLists", FDeleteLists),
     so_sym(GL, "glMatrixMode", FMatrixMode),
-    so_sym(GL, "glLoadIdentity", FLoadIdentity),
     so_sym(GL, "glLoadMatrixd", FLoadMatrix),
     so_sym(GL, "glPushMatrix", FPush),
     so_sym(GL, "glPopMatrix", FPop),
@@ -272,6 +278,10 @@ serve(N, W, H) =>
     end,
     Dim = new_array(2),   Dim[1] := W, Dim[2] := H,
     buf_alloc(128, M),    % 16 IEEE754 doubles
+    % the camera orbit (yaw/pitch in degrees, mutated by mouse drags)
+    % and the drag state (dragging?, last x, last y, moved-enough?)
+    Rot  = new_array(2),  Rot[1] := 0.0, Rot[2] := 0.0,
+    Drag = new_array(4),  Drag[1] := 0, Drag[2] := 0, Drag[3] := 0, Drag[4] := 0,
     Quit = new_array(1),  Quit[1] := 0,
     Frame = new_array(1), Frame[1] := 0,
     Prev  = new_array(1),
@@ -282,12 +292,13 @@ serve(N, W, H) =>
     % put/3 state mutations survive; a repeat/fail loop would undo
     % them on every backtrack)
     while (Quit[1] == 0)
-        drain_events(Dpy, EventBuf, Balls, Dim, FXPending, FXNextEvent,
-                     FXLookupKeysym, FViewport, Quit),
+        drain_events(Dpy, EventBuf, Balls, Dim, Rot, Drag, FXPending,
+                     FXNextEvent, FXLookupKeysym, FViewport, Quit),
         if Quit[1] == 0 then
             update_balls(Balls, gl_s()),
-            draw(FClear, FPush, FPop, FMatrixMode, FLoadMatrix, FLoadIdentity,
-                 FTranslated, FCallList, M, FirstList, CubeList, Dim, Balls),
+            draw(FClear, FPush, FPop, FMatrixMode, FLoadMatrix,
+                 FTranslated, FCallList, M, Rot, FirstList, CubeList,
+                 Dim, Balls),
             so_sym(GL, "glXSwapBuffers", FSwap),
             so_call(void, FSwap, [$p(Dpy), $p(Win)], _),
             Frame[1] := Frame[1] + 1,
@@ -317,17 +328,20 @@ serve(N, W, H) =>
     so_close(GL), so_close(X11).
 
 % consume every pending X event; the quit flag is set by esc/q
-% (KeyPress) or the WM close button (ClientMessage).  The drain is a
-% tail-recursive helper, NOT a while loop: the FFI call binds its
-% result into a FRESH variable on every call, and a pre-bound loop
-% variable would make the unify fail.
-drain_events(Dpy, Buf, Balls, Dim, FXPending, FXNextEvent, FXLookupKeysym,
-             FViewport, Quit) =>
-    drain_more(Dpy, Buf, Balls, Dim, FXPending, FXNextEvent, FXLookupKeysym,
-               FViewport, Quit).
+% (KeyPress) or the WM close button (ClientMessage); mouse drags orbit
+% the camera (button 1 press starts the drag, MotionNotify feeds the
+% yaw/pitch deltas, button 1 release ends it -- a release with no real
+% drag was a click and kicks ball 0).  The drain is a tail-recursive
+% helper, NOT a while loop: the FFI call binds its result into a FRESH
+% variable on every call, and a pre-bound loop variable would make the
+% unify fail.
+drain_events(Dpy, Buf, Balls, Dim, Rot, Drag, FXPending, FXNextEvent,
+             FXLookupKeysym, FViewport, Quit) =>
+    drain_more(Dpy, Buf, Balls, Dim, Rot, Drag, FXPending, FXNextEvent,
+               FXLookupKeysym, FViewport, Quit).
 
-drain_more(Dpy, Buf, Balls, Dim, FXPending, FXNextEvent, FXLookupKeysym,
-           FViewport, Quit) =>
+drain_more(Dpy, Buf, Balls, Dim, Rot, Drag, FXPending, FXNextEvent,
+           FXLookupKeysym, FViewport, Quit) =>
     so_call(int, FXPending, [$p(Dpy)], P),
     if P > 0 then
         so_call(void, FXNextEvent, [$p(Dpy), $p(Buf)], _),
@@ -344,14 +358,44 @@ drain_more(Dpy, Buf, Balls, Dim, FXPending, FXNextEvent, FXLookupKeysym,
             else true
             end
         elseif Type = ev_buttonpress() then
-            % kick ball 0 in a random direction, keeping its speed
-            B = Balls[1],
-            Sp = sqrt(B.get(vx)**2 + B.get(vy)**2 + B.get(vz)**2),
-            Th = random(0, 359) * math.pi / 180,
-            Ph = random(0 - 89, 89) * math.pi / 180,
-            put(B, vx, Sp * cos(Ph) * cos(Th)),
-            put(B, vy, Sp * cos(Ph) * sin(Th)),
-            put(B, vz, Sp * sin(Ph))
+            % XButtonEvent: x@64, y@68 (as KeyPress) -- start the drag
+            Drag[1] := 1,
+            Drag[2] := peek_le(Buf + 64, 4),
+            Drag[3] := peek_le(Buf + 68, 4),
+            Drag[4] := 0
+        elseif Type = ev_buttonrelease() then
+            % a press+release without a real drag was a click: kick
+            % ball 0 in a random direction, keeping its speed
+            if Drag[1] == 1, Drag[4] == 0 then
+                kick_ball0(Balls)
+            else true
+            end,
+            Drag[1] := 0
+        elseif Type = ev_motion() then
+            % XMotionEvent: x@64, y@68; Button1MotionMask delivers
+            % motion while button 1 is held -- accumulate the drag
+            % deltas into the camera yaw/pitch (0.5 deg/pixel, pitch
+            % clamped to +-89 so the cube never flips over)
+            if Drag[1] == 1 then
+                Dx = peek_le(Buf + 64, 4) - Drag[2],
+                Dy = peek_le(Buf + 68, 4) - Drag[3],
+                if abs(Dx) + abs(Dy) > 2 then
+                    Drag[4] := 1
+                else true
+                end,
+                Rot[1] := Rot[1] + Dx * 0.5,
+                Pitch = Rot[2] + Dy * 0.5,
+                if Pitch > 89 then
+                    Rot[2] := 89.0
+                elseif Pitch < 0.0 - 89 then
+                    Rot[2] := 0.0 - 89.0
+                else
+                    Rot[2] := Pitch
+                end,
+                Drag[2] := Drag[2] + Dx,
+                Drag[3] := Drag[3] + Dy
+            else true
+            end
         elseif Type = ev_configure() then
             % XConfigureEvent: width@56, height@56+4 (offsets 72/76 are
             % `above`; with a WM ConfigureNotify arrives right after
@@ -366,10 +410,20 @@ drain_more(Dpy, Buf, Balls, Dim, FXPending, FXNextEvent, FXLookupKeysym,
             Quit[1] := 1
         else true
         end,
-        drain_more(Dpy, Buf, Balls, Dim, FXPending, FXNextEvent, FXLookupKeysym,
-                   FViewport, Quit)
+        drain_more(Dpy, Buf, Balls, Dim, Rot, Drag, FXPending, FXNextEvent,
+                   FXLookupKeysym, FViewport, Quit)
     else true
     end.
+
+% kick ball 0 in a random direction, keeping its speed
+kick_ball0(Balls) =>
+    B = Balls[1],
+    Sp = sqrt(B.get(vx)**2 + B.get(vy)**2 + B.get(vz)**2),
+    Th = random(0, 359) * math.pi / 180,
+    Ph = random(0 - 89, 89) * math.pi / 180,
+    put(B, vx, Sp * cos(Ph) * cos(Th)),
+    put(B, vy, Sp * cos(Ph) * sin(Th)),
+    put(B, vz, Sp * sin(Ph)).
 
 % advance the balls and bounce them off the six cube walls
 update_balls(Balls, S) =>
@@ -396,21 +450,24 @@ bounce(B, K, VK, S) =>
 
 % draw the frame: the perspective frustum built in Picat and loaded
 % with ONE glLoadMatrixd(ptr) call (glFrustum/gluPerspective take more
-% doubles than the FFI's 3-double cap), the camera as a plain
-% glTranslated (gluLookAt takes 9), the wireframe cube, then every
-% ball: push the matrix, translate to the ball, play the color x
-% radius list, pop -- 4 FFI calls per ball
-draw(FClear, FPush, FPop, FMatrixMode, FLoadMatrix, FLoadIdentity,
-     FTranslated, FCallList, M, FirstList, CubeList, Dim, Balls) =>
+% doubles than the FFI's 3-double cap), the camera orbit built in
+% Picat too (RotX*RotY*T loaded with one glLoadMatrixd -- glRotated
+% takes 4 doubles, gluLookAt 9), the wireframe cube, then every ball:
+% push the matrix, translate to the ball, play the color x radius
+% list, pop -- 4 FFI calls per ball
+draw(FClear, FPush, FPop, FMatrixMode, FLoadMatrix,
+     FTranslated, FCallList, M, Rot, FirstList, CubeList, Dim, Balls) =>
     Aspect = Dim[1] / Dim[2],
     Bytes = frustum_bytes(Aspect, gl_f(), gl_near(), gl_far()),
     buf_poke(M, Bytes),
     so_call(void, FMatrixMode, [$i(gl_projection())], _),
     so_call(void, FLoadMatrix, [$p(M)], _),
+    MvBytes = orbit_bytes(Rot[1], Rot[2], gl_cam_d()),
+    % glLoadMatrixd copies synchronously, so the projection buffer is
+    % reused for the model-view matrix
+    buf_poke(M, MvBytes),
     so_call(void, FMatrixMode, [$i(gl_modelview())], _),
-    so_call(void, FLoadIdentity, [], _),
-    NegD = 0.0 - gl_cam_d(),
-    so_call(void, FTranslated, [$d(0.0), $d(0.0), $d(NegD)], _),
+    so_call(void, FLoadMatrix, [$p(M)], _),
     % the mask must be a temp: the $-quote does not evaluate
     % arithmetic ($i(a + b) would pass the unevaluated term)
     Mask = gl_color_buffer_bit() + gl_depth_buffer_bit(),
@@ -436,6 +493,46 @@ frustum_bytes(Aspect, F, Near, Far) = Bytes =>
             [0.0, 0.0, TN, 0.0 - 1.0],
             [0.0, 0.0, FN, 0.0]],
     Bytes = flatten([dbl_le(D) : D in flatten(Cols)]).
+
+% the OpenGL column-major model-view matrix for the orbiting camera:
+% T(0, 0, -D) * RotX(pitch) * RotY(yaw) -- the vertex is yawed, then
+% pitched (the cube turns about its own center), and pulled back on -z
+% LAST, so the cube stays centered in view while orbiting; the other
+% order (rotations after the translation) would swing the cube around
+% the camera.  Drag right/down gives +yaw/+pitch, which moves the
+% cube's front face right/down -- the grab-the-front-face direction.
+% The light is fixed in eye space, so it keeps coming from the camera
+% while the cube turns.  Angles in degrees.
+orbit_bytes(YawDeg, PitchDeg, D) = Bytes =>
+    Yaw = YawDeg * math.pi / 180,
+    Pitch = PitchDeg * math.pi / 180,
+    Cy = cos(Yaw),    Sy = sin(Yaw),
+    Cx = cos(Pitch),  Sx = sin(Pitch),
+    RotY = [[Cy, 0.0, 0.0 - Sy, 0.0],
+            [0.0, 1.0, 0.0, 0.0],
+            [Sy, 0.0, Cy, 0.0],
+            [0.0, 0.0, 0.0, 1.0]],
+    RotX = [[1.0, 0.0, 0.0, 0.0],
+            [0.0, Cx, Sx, 0.0],
+            [0.0, 0.0 - Sx, Cx, 0.0],
+            [0.0, 0.0, 0.0, 1.0]],
+    T = [[1.0, 0.0, 0.0, 0.0],
+         [0.0, 1.0, 0.0, 0.0],
+         [0.0, 0.0, 1.0, 0.0],
+         [0.0, 0.0, 0.0 - D, 1.0]],
+    M = mat_mul(T, mat_mul(RotX, RotY)),
+    Bytes = flatten([dbl_le(E) : E in flatten(M)]).
+
+% the 4x4 matrix product A*B; both are column-major lists of 4 columns
+% of 4 doubles: C_col_j[row_i] = sum_k A_col_k[row_i]*B_col_j[k].
+% Returns a LIST (the caller flattens it for dbl_le: flatten() does not
+% flatten an array).  Subscripts go through nth(), which is 0-BASED
+% here -- hence I-1/K-1; a CHAINED subscript like A[K][I] inside a
+% list-comprehension element is a Picat syntax error -- "wrong list
+% format".
+mat_mul(A, B) = [col(A, B, J) : J in 1..4].
+
+col(A, B, J) = [sum([nth(A[K], I - 1) * nth(B[J], K - 1) : K in 1..4]) : I in 1..4].
 
 % the 8 little-endian bytes of an IEEE754 double (0 and normalized
 % values only; the scene never uses denormals)

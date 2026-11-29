@@ -8,7 +8,11 @@
 %% Run from the repo root with PICATPATH including lib2 (needs an X
 %% display: DISPLAY, or a virtual server via xvfb-run):
 %%
-%%     PICATPATH=lib2 emu/picat test/animation_cubeballsdump.pi [N [W H]]
+%%     PICATPATH=lib2 emu/picat test/animation_cubeballsdump.pi [N [W H [YAW PITCH]]]
+%%
+%% YAW/PITCH (degrees) preset the camera orbit -- used by the rotation
+%% pixel checks (a rotated cube silhouette is wider than a face-on
+%% one); the defaults orbit 0/0, exactly the face-on view.
 
 module animation_cubeballsdump.
 
@@ -49,14 +53,16 @@ vmin = 0.05.      vmax = 0.12.
 
 % the main clauses are ordered MOST SPECIFIC FIRST: the first clause
 % whose pattern matches is used, so main([N|_]) must come after the
-% two- and three-argument clauses (otherwise it swallows every
-% argument list and W/H are silently ignored)
-main([N,W,H|_]) => run(to_integer(N), to_integer(W), to_integer(H)).
-main([N,W|_]) => run(to_integer(N), to_integer(W), 480).
-main([N|_]) => run(to_integer(N), 640, 480).
-main => run(30, 640, 480).
+% longer patterns (otherwise it swallows every argument list and W/H
+% are silently ignored)
+main([N,W,H,Yaw,Pitch|_]) => run(to_integer(N), to_integer(W), to_integer(H),
+                                 to_integer(Yaw), to_integer(Pitch)).
+main([N,W,H|_]) => run(to_integer(N), to_integer(W), to_integer(H), 0.0, 0.0).
+main([N,W|_]) => run(to_integer(N), to_integer(W), 480, 0.0, 0.0).
+main([N|_]) => run(to_integer(N), 640, 480, 0.0, 0.0).
+main => run(30, 640, 480, 0.0, 0.0).
 
-run(N, W, H) =>
+run(N, W, H, Yaw, Pitch) =>
     OutFile = "scratch/animation_cube_dump.ppm",
     Cap = 120,
     so_open("libX11.so.6", X11),
@@ -149,7 +155,6 @@ run(N, W, H) =>
     so_sym(GL, "glEndList", FEndList),
     so_sym(GL, "glDeleteLists", FDeleteLists),
     so_sym(GL, "glMatrixMode", FMatrixMode),
-    so_sym(GL, "glLoadIdentity", FLoadIdentity),
     so_sym(GL, "glLoadMatrixd", FLoadMatrix),
     so_sym(GL, "glPushMatrix", FPush),
     so_sym(GL, "glPopMatrix", FPop),
@@ -235,6 +240,9 @@ run(N, W, H) =>
     end,
     Dim = new_array(2),   Dim[1] := W, Dim[2] := H,
     buf_alloc(128, M),    % 16 IEEE754 doubles
+    % the camera orbit preset from the command line (no events mutate
+    % it in the dump variant)
+    Rot  = new_array(2),  Rot[1] := Yaw, Rot[2] := Pitch,
     Quit = new_array(1),  Quit[1] := 0,
     Frame = new_array(1), Frame[1] := 0,
     Prev  = new_array(1),
@@ -247,8 +255,9 @@ run(N, W, H) =>
                      FXLookupKeysym, FViewport, Quit),
         if Quit[1] == 0 then
             update_balls(Balls, gl_s()),
-            draw(FClear, FPush, FPop, FMatrixMode, FLoadMatrix, FLoadIdentity,
-                 FTranslated, FCallList, M, FirstList, CubeList, Dim, Balls),
+            draw(FClear, FPush, FPop, FMatrixMode, FLoadMatrix,
+                 FTranslated, FCallList, M, Rot, FirstList, CubeList,
+                 Dim, Balls),
             if Frame[1] + 1 >= Cap then
                 read_ppm(FReadPixels, W, H, OutFile)
             else true
@@ -346,20 +355,23 @@ bounce(B, K, VK, S) =>
     put(B, K, C1), put(B, VK, V1).
 
 % draw the frame: the perspective frustum built in Picat and loaded
-% with ONE glLoadMatrixd(ptr) call, the camera as a plain
-% glTranslated, the wireframe cube, then every ball: push the matrix,
-% translate to the ball, play the color x radius list, pop
-draw(FClear, FPush, FPop, FMatrixMode, FLoadMatrix, FLoadIdentity,
-     FTranslated, FCallList, M, FirstList, CubeList, Dim, Balls) =>
+% with ONE glLoadMatrixd(ptr) call, the camera orbit built in Picat
+% too (RotX*RotY*T loaded with one glLoadMatrixd), the wireframe cube,
+% then every ball: push the matrix, translate to the ball, play the
+% color x radius list, pop
+draw(FClear, FPush, FPop, FMatrixMode, FLoadMatrix,
+     FTranslated, FCallList, M, Rot, FirstList, CubeList, Dim, Balls) =>
     Aspect = Dim[1] / Dim[2],
     Bytes = frustum_bytes(Aspect, gl_f(), gl_near(), gl_far()),
     buf_poke(M, Bytes),
     so_call(void, FMatrixMode, [$i(gl_projection())], _),
     so_call(void, FLoadMatrix, [$p(M)], _),
+    MvBytes = orbit_bytes(Rot[1], Rot[2], gl_cam_d()),
+    % glLoadMatrixd copies synchronously, so the projection buffer is
+    % reused for the model-view matrix
+    buf_poke(M, MvBytes),
     so_call(void, FMatrixMode, [$i(gl_modelview())], _),
-    so_call(void, FLoadIdentity, [], _),
-    NegD = 0.0 - gl_cam_d(),
-    so_call(void, FTranslated, [$d(0.0), $d(0.0), $d(NegD)], _),
+    so_call(void, FLoadMatrix, [$p(M)], _),
     % the mask must be a temp: the $-quote does not evaluate
     % arithmetic ($i(a + b) would pass the unevaluated term)
     Mask = gl_color_buffer_bit() + gl_depth_buffer_bit(),
@@ -385,6 +397,38 @@ frustum_bytes(Aspect, F, Near, Far) = Bytes =>
             [0.0, 0.0, TN, 0.0 - 1.0],
             [0.0, 0.0, FN, 0.0]],
     Bytes = flatten([dbl_le(D) : D in flatten(Cols)]).
+
+% the OpenGL column-major model-view matrix for the orbiting camera:
+% T(0, 0, -D) * RotX(pitch) * RotY(yaw) -- the cube turns about its
+% own center and is pulled back on -z LAST, so it stays centered in
+% view while orbiting (see cubeballs.pi); angles in degrees
+orbit_bytes(YawDeg, PitchDeg, D) = Bytes =>
+    Yaw = YawDeg * math.pi / 180,
+    Pitch = PitchDeg * math.pi / 180,
+    Cy = cos(Yaw),    Sy = sin(Yaw),
+    Cx = cos(Pitch),  Sx = sin(Pitch),
+    RotY = [[Cy, 0.0, 0.0 - Sy, 0.0],
+            [0.0, 1.0, 0.0, 0.0],
+            [Sy, 0.0, Cy, 0.0],
+            [0.0, 0.0, 0.0, 1.0]],
+    RotX = [[1.0, 0.0, 0.0, 0.0],
+            [0.0, Cx, Sx, 0.0],
+            [0.0, 0.0 - Sx, Cx, 0.0],
+            [0.0, 0.0, 0.0, 1.0]],
+    T = [[1.0, 0.0, 0.0, 0.0],
+         [0.0, 1.0, 0.0, 0.0],
+         [0.0, 0.0, 1.0, 0.0],
+         [0.0, 0.0, 0.0 - D, 1.0]],
+    M = mat_mul(T, mat_mul(RotX, RotY)),
+    Bytes = flatten([dbl_le(E) : E in flatten(M)]).
+
+% the 4x4 matrix product A*B; both are column-major lists of 4 columns
+% of 4 doubles: C_col_j[row_i] = sum_k A_col_k[row_i]*B_col_j[k].
+% Returns a LIST (flatten() does not flatten an array).  nth() is
+% 0-based here -- hence I-1/K-1.
+mat_mul(A, B) = [col(A, B, J) : J in 1..4].
+
+col(A, B, J) = [sum([nth(A[K], I - 1) * nth(B[J], K - 1) : K in 1..4]) : I in 1..4].
 
 % the 8 little-endian bytes of an IEEE754 double (0 and normalized
 % values only; the scene never uses denormals)

@@ -46,7 +46,8 @@ On exit the process prints the frame count and the fps.
 |----------------------------|---------------------------------------|
 | `esc` or `q` in the window | quit (keysyms 65307 / 113) — measured 59.8 fps at 5000 balls on hardware |
 | the window's close button  | quit (`WM_DELETE_WINDOW`)             |
-| a mouse click              | `balls.pi`: move ball 0 to the click point; `cubeballs.pi`: kick ball 0 in a random direction |
+| a mouse drag               | `cubeballs.pi`: orbit the cube (yaw/pitch from the drag deltas, 0.5 deg/px, pitch clamped to ±89) |
+| a mouse click (no drag)    | `balls.pi`: move ball 0 to the click point; `cubeballs.pi`: kick ball 0 in a random direction |
 | resizing the window        | the GL viewport follows (ConfigureNotify); `cubeballs.pi` also rebuilds the frustum from the new aspect |
 
 ## What it shows (the FFI/OpenGL lessons, all discovered on the way)
@@ -154,6 +155,25 @@ On exit the process prints the frame count and the fps.
   factor (red: g=b=0; green: r=b=0; purple: r=b>g=0; teal: g=b>r=0;
   steel: b>g>r; orange: r>g>b) — brightness-threshold classification
   of lit spheres is flaky, exact signatures are not.
+* **The camera orbit (mouse-drag rotation) is another Picat-built
+  matrix**: `T(0,0,-D) · RotX(pitch) · RotY(yaw)`, loaded with one
+  glLoadMatrixd on the model-view stack (`glRotated` takes 4 doubles,
+  `gluLookAt` 9 — both past the FFI cap).  The order matters: the
+  pull-back translation must be LEFTMOST (applied to the vertex last)
+  or the cube swings around the camera instead of orbiting in view.
+  The rotation events need `Button1MotionMask` (0x100) +
+  `ButtonReleaseMask` (0x8) added to the event mask and
+  `MotionNotify` (6) / `ButtonRelease` (5) drained like the other
+  events; a release with no real drag was a click.
+* **Picat traps hit on the way, all compile- or run-time silent**:
+  a CHAINED subscript like `A[K][I]` inside a list-comprehension
+  element is a syntax error ("wrong list format" — subscripts go
+  through `nth()`); `nth()` in this codebase is 0-BASED
+  (`nth([V|_], 0) = V`), so 1-based loop indices need `I-1`;
+  `flatten()` does not flatten an array (mat_mul returns a list);
+  there is no `to_fload/1` (arguments are `to_integer`).  The pixel
+  harness caught the last one only because the rotated run died
+  before drawing and the check compared a stale PPM.
 
 ## The test harness
 
@@ -190,5 +210,9 @@ and a mostly black background:
 The 3D dump variant is also runnable by hand:
 
 ```sh
-PICATPATH=lib2 emu/picat test/animation_cubeballsdump.pi [N [W H]]
+PICATPATH=lib2 emu/picat test/animation_cubeballsdump.pi [N [W H [YAW PITCH]]]
 ```
+
+YAW/PITCH (degrees) preset the camera orbit; the rotation checks use
+them (a rotated cube silhouette is wider than a face-on one — 295 px
+vs 245 px at yaw 45, pitch 25 on the 640x480 dump).
