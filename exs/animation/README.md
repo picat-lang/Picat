@@ -151,6 +151,12 @@ On exit the process prints the frame count and the fps.
   helper's scope, so `so_call` failed the moment the loop started.
   The lint check does not flag this (each occurs twice in the
   helper), so the harness is what catches it.
+* **The cube is CENTERED at 0, so the lower walls are at -(S-R)**:
+  the first bounce code mirrored the upper wall wrongly (`0.0 - R`),
+  which put an invisible plane right through the middle of the cube —
+  balls moving toward -x/-y/-z bounced off it instead of at the
+  visible wall.  The 2D example was never affected (its walls are at
+  0 and W, a top-left origin).
 * The lit hues have EXACT channel signatures that survive any light
   factor (red: g=b=0; green: r=b=0; purple: r=b>g=0; teal: g=b>r=0;
   steel: b>g>r; orange: r>g>b) — brightness-threshold classification

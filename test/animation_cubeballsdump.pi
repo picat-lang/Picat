@@ -341,14 +341,16 @@ update_balls(Balls, S) =>
     end.
 
 % bounce one axis: clamp to [-(S-R), S-R] and flip the velocity on a
-% wall hit
+% wall hit (the cube is centered at 0: lower wall at -(S-R), see
+% cubeballs.pi)
 bounce(B, K, VK, S) =>
     C = B.get(K), V = B.get(VK), R = B.get(r),
     C1 = C + V,
-    if C1 < 0.0 - R, V < 0.0 then
-        C1 := 0.0 - R, V1 = 0.0 - V
-    elseif C1 > S - R, V > 0.0 then
-        C1 := S - R, V1 = 0.0 - V
+    Lim = S - R,
+    if C1 < 0.0 - Lim, V < 0.0 then
+        C1 := 0.0 - Lim, V1 = 0.0 - V
+    elseif C1 > Lim, V > 0.0 then
+        C1 := Lim, V1 = 0.0 - V
     else
         V1 = V
     end,
