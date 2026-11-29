@@ -1,10 +1,15 @@
-# exs/animation — a live GLX animation example
+# exs/animation — live GLX animation examples
 
-`balls.pi` draws **N bouncing balls** in a desktop OpenGL window and
-animates them at ~60 fps, all through the lib2 FFI (`so.pi`: `so_open`,
-`so_sym`, `so_call`) — no C code of its own. It needs an X display:
-either a real one (`DISPLAY` set) or a virtual server via `xvfb-run`
-(the desktop-GL path does not work in the webasm build).
+Two examples, both drawn entirely through the lib2 FFI (`so.pi`:
+`so_open`, `so_sym`, `so_call`) — no C code of their own. They need an
+X display: either a real one (`DISPLAY` set) or a virtual server via
+`xvfb-run` (the desktop-GL path does not work in the webasm build).
+
+* **`balls.pi`** — **N bouncing balls** in a desktop OpenGL window,
+  animated at ~60 fps (2D, orthographic pixels).
+* **`cubeballs.pi`** — balls bouncing **inside a 3D cube**: perspective
+  projection, fixed-function lit shaded spheres, depth-tested
+  occlusion, and a dim wireframe cube outline (3D).
 
 ## Run
 
@@ -14,15 +19,23 @@ From the repo root (`PICATPATH` must include `lib2`):
 PICATPATH=lib2 emu/picat exs/animation/balls.pi          # 12 balls, 640x480
 PICATPATH=lib2 emu/picat exs/animation/balls.pi 20       # 20 balls
 PICATPATH=lib2 emu/picat exs/animation/balls.pi 20 800 600
+
+PICATPATH=lib2 emu/picat exs/animation/cubeballs.pi      # 30 balls, 640x480
+PICATPATH=lib2 emu/picat exs/animation/cubeballs.pi 10   # 10 balls
+PICATPATH=lib2 emu/picat exs/animation/cubeballs.pi 10 800 600
 ```
 
 With no X server, use a virtual one (the same environment
-`test/animation_check.sh` uses):
+`test/animation_check.sh` / `test/animation_cube_check.sh` use):
 
 ```sh
 PICATPATH=lib2 xvfb-run -a -s "-screen 0 1024x768x24" \
     env __GLX_VENDOR_LIBRARY_NAME=mesa LIBGL_ALWAYS_SOFTWARE=1 \
     emu/picat exs/animation/balls.pi
+
+PICATPATH=lib2 xvfb-run -a -s "-screen 0 1024x768x24" \
+    env __GLX_VENDOR_LIBRARY_NAME=mesa LIBGL_ALWAYS_SOFTWARE=1 \
+    emu/picat exs/animation/cubeballs.pi
 ```
 
 On exit the process prints the frame count and the fps.
@@ -33,8 +46,8 @@ On exit the process prints the frame count and the fps.
 |----------------------------|---------------------------------------|
 | `esc` or `q` in the window | quit (keysyms 65307 / 113) — measured 59.8 fps at 5000 balls on hardware |
 | the window's close button  | quit (`WM_DELETE_WINDOW`)             |
-| a mouse click              | move ball 0 to the click point        |
-| resizing the window        | the GL viewport follows (ConfigureNotify) |
+| a mouse click              | `balls.pi`: move ball 0 to the click point; `cubeballs.pi`: kick ball 0 in a random direction |
+| resizing the window        | the GL viewport follows (ConfigureNotify); `cubeballs.pi` also rebuilds the frustum from the new aspect |
 
 ## What it shows (the FFI/OpenGL lessons, all discovered on the way)
 
@@ -103,6 +116,45 @@ On exit the process prints the frame count and the fps.
   `XSetWMProtocols` installs `WM_DELETE_WINDOW` so the close button
   works.
 
+## The 3D lessons (`cubeballs.pi`, all discovered on the way)
+
+* **The perspective projection cannot use `glFrustum` (6 GLdoubles),
+  `gluPerspective` (4) or `gluLookAt` (9)**: the FFI marshals
+  all-double calls only up to 3 arguments, and mixed int/double calls
+  are not supported at all (see `emu/generic.c`). The frustum matrix
+  is therefore built in PICAT — column-major, each entry encoded as 8
+  little-endian IEEE754 bytes (`dbl_le`: sign/exponent/mantissa from
+  `floor(log2)` — 0.0 special-cased to all-zero bytes) — and loaded
+  with ONE `glLoadMatrixd(ptr)` call per frame; the camera is a plain
+  `glTranslated(0,0,-D)` (3 doubles, the cap).
+* **The spheres cannot use `gluSphere` either** (a GLdouble radius +
+  GLint slices is a mixed call): each display list contains a
+  unit-radius UV sphere mesh computed in Picat (16 longitudes x 12
+  latitude bands, two triangles per quad, smooth vertex normals =
+  the vertex direction — a sphere centered at the origin) wrapped in
+  `glBegin(GL_TRIANGLES)/glEnd`, and is scaled to the ball's radius by
+  `glScaled(R,R,R)` baked inside the list. **Forgetting the
+  `glBegin/glEnd` wrapper silently draws nothing** — glVertex outside
+  a primitive is a GL no-op.
+* **Lighting needs no float arrays**: the `GL_LIGHT0` defaults (a
+  directional light from the camera direction) plus
+  `GL_COLOR_MATERIAL` with `glColorMaterial(GL_FRONT_AND_BACK,
+  GL_AMBIENT_AND_DIFFUSE)` let `glColor3ub` set the material, and
+  `glEnable(GL_NORMALIZE)` keeps the scaled normals unit length.
+* **The GLX visual must request a depth buffer** (`GLX_DEPTH_SIZE`)
+  or the depth test has nothing to work with and balls do not
+  occlude each other.
+* **A missing handler argument compiles silently and fails at the
+  first frame**: the draw helper used `glPushMatrix`/`glPopMatrix`
+  without them being in its parameter list — unbound variables in the
+  helper's scope, so `so_call` failed the moment the loop started.
+  The lint check does not flag this (each occurs twice in the
+  helper), so the harness is what catches it.
+* The lit hues have EXACT channel signatures that survive any light
+  factor (red: g=b=0; green: r=b=0; purple: r=b>g=0; teal: g=b>r=0;
+  steel: b>g>r; orange: r>g>b) — brightness-threshold classification
+  of lit spheres is flaky, exact signatures are not.
+
 ## The test harness
 
 `test/animation_check.sh` (with `test/animation_ballsdump.pi`, the
@@ -121,4 +173,22 @@ The dump variant is also runnable by hand:
 
 ```sh
 PICATPATH=lib2 emu/picat test/animation_ballsdump.pi [OUT.ppm]
+```
+
+The 3D demo has the same pair: `test/animation_cube_check.sh` (with
+`test/animation_cubeballsdump.pi`) runs 120 frames, reads the last
+frame's framebuffer and writes `scratch/animation_cube_dump.ppm`; the
+check validates the six lit sphere hues (each by its exact channel
+signature, at least a thousand pixels), the dim gray wireframe cube,
+and a mostly black background:
+
+```sh
+./test/animation_cube_check.sh
+# PASS: 3D animation demo (640x480 PPM, six lit sphere hues, wireframe cube, GL via GLX, 120 frames)
+```
+
+The 3D dump variant is also runnable by hand:
+
+```sh
+PICATPATH=lib2 emu/picat test/animation_cubeballsdump.pi [N [W H]]
 ```

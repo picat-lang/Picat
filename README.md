@@ -598,13 +598,18 @@ facet sweep); the spec keys and the run commands are in
 `test/gog_check.sh` compiles the three modules, runs the four
 examples and validates the rendered PPMs.
 
-For raw GLX without the surface layer, the live-animation example in
-<a href="exs/animation" target="_blank" rel="noopener noreferrer">exs/animation/</a> draws bouncing balls
+For raw GLX without the surface layer, the live-animation examples in
+<a href="exs/animation" target="_blank" rel="noopener noreferrer">exs/animation/</a> draw bouncing balls
 in a desktop OpenGL window over the FFI (`so.pi`): a `while` frame
 loop paced at ~60 fps with X-window interaction (esc or q in the
-window quits, the close button quits, a mouse click moves ball 0,
-resizing follows the viewport). `test/animation_check.sh` renders the
-40th frame under Xvfb via glReadPixels and validates the pixels.
+window quits, the close button quits, a mouse click moves/kicks ball
+0, resizing follows the viewport). <b>balls.pi</b> draws N balls in 2D;
+<b>cubeballs.pi</b> animates them inside a 3D cube (perspective frustum
+built in Picat and loaded with one glLoadMatrixd call, fixed-function
+lit spheres, depth-tested occlusion, a wireframe cube outline).
+`test/animation_check.sh` renders the 40th frame under Xvfb via
+glReadPixels and validates the pixels; `test/animation_cube_check.sh`
+does the same for the 3D demo.
 
 
 __Current version 4.0__ (the experimental branch carries the upstream 4.0

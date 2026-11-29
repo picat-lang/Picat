@@ -1,0 +1,533 @@
+%% cubeballs.pi -- a LIVE 3D animation over the lib2 FFI: balls
+%% bouncing inside a wireframe cube in a desktop OpenGL window (GLX,
+%% the proven gltri setup), perspective-projected, depth-tested and
+%% lit, with the same X-window interaction as the 2D balls.pi:
+%%
+%%   * esc or q in the window  -> quit (XLookupKeysym: 65307 / 113)
+%%   * the window's close button -> quit (WM_DELETE_WINDOW)
+%%   * a mouse click in the window -> kick ball 0 in a random direction
+%%   * resizing the window -> the viewport and aspect follow
+%%     (ConfigureNotify)
+%%
+%% The 3D projection cannot use glFrustum (6 GLdoubles),
+%% gluPerspective (4) or gluLookAt (9): the FFI marshals ALL-double
+%% calls only up to 3 arguments, and mixed int/double calls are not
+%% supported at all (see emu/generic.c).  The perspective frustum is
+%% therefore built in PICAT -- column-major, little-endian IEEE754
+%% doubles written into a byte buffer -- and loaded with ONE
+%% glLoadMatrixd(ptr) call per frame; the camera is a plain
+%% glTranslated(0,0,-D) on the model-view matrix (3 doubles, the cap).
+%% The spheres cannot use gluSphere either (GLdouble radius + GLint
+%% slices = a mixed call): each display list contains a unit-radius UV
+%% sphere mesh computed in Picat (16 longitudes x 12 latitude bands,
+%% smooth vertex normals = the vertex direction, <=3 doubles per call)
+%% and is scaled to the ball's radius by glScaled(R,R,R) baked inside
+%% the list.  24 lists cover 6 palette colors x 4 radii, so the
+%% per-frame cost is 4 FFI calls per ball (glPushMatrix, glTranslated,
+%% glCallList, glPopMatrix).  Lighting is the default fixed-function
+%% GL_LIGHT0 from the camera direction with GL_COLOR_MATERIAL, so
+%% glColor3ub sets the material and no float arrays are needed.
+%% The frame loop, event drain, random clock+pid seeding and the
+%% X-window setup (event_mask at offset 72 + CWEventMask in the
+%% valuemask, ConfigureNotify width/height at 56/60) are the proven
+%% 2D balls.pi pieces.
+%%
+%% Run from the repo root with PICATPATH including lib2 (needs an X
+%% display: DISPLAY, or a virtual server via xvfb-run):
+%%
+%%     PICATPATH=lib2 emu/picat exs/animation/cubeballs.pi [N [W H]]
+%%
+%% Press esc or q IN THE WINDOW to quit; the process prints the frame
+%% count and fps on exit.
+
+module cubeballs.
+
+import so.
+import util.
+import timex.
+
+% the GLX and GL constants used below (the C values)
+glx_rgba = 4.             glx_doublebuffer = 5.
+glx_red_size = 8.         glx_green_size = 9.
+glx_blue_size = 10.       glx_depth_size = 12.
+gl_color_buffer_bit = 0x4000.  gl_depth_buffer_bit = 0x100.
+gl_compile = 0x1300.      gl_modelview = 0x1700.
+gl_projection = 0x1701.   gl_lines = 1.
+gl_depth_test = 0x0B71.   gl_lequal = 0x0203.
+gl_lighting = 0x0B50.     gl_light0 = 0x4000.
+gl_normalize = 0x0BA6.    gl_smooth = 0x1D01.
+gl_color_material = 0x0B57.  gl_front_and_back = 0x0408.
+gl_ambient_and_diffuse = 0x1602.  gl_triangles = 4.
+
+% X event types and the keysyms
+ev_keypress = 2.   ev_buttonpress = 4.   ev_configure = 22.   ev_clientmsg = 33.
+key_escape = 65307.  key_q = 113.
+
+% the ball palette (r, g, b), cycling after 6
+ball_colors = [[70,120,180], [230,126,34], [0,136,0], [204,0,0],
+               [128,0,128], [0,170,170]].
+
+% the scene: cube half-size, camera distance on +z, vertical fov 60
+% (f = 1/tan(30 deg)), the projection planes, the ball radii and the
+% per-frame speed range
+gl_s = 5.0.       gl_cam_d = 22.0.
+gl_f = 1.7320508075688774.
+gl_near = 0.5.    gl_far = 100.0.
+radii = [0.6, 0.75, 0.9, 1.05].
+vmin = 0.05.      vmax = 0.12.
+
+% the main clauses are ordered MOST SPECIFIC FIRST: the first clause
+% whose pattern matches is used, so main([N|_]) must come after the
+% two- and three-argument clauses (otherwise it swallows every
+% argument list and W/H are silently ignored)
+main([N,W,H|_]) => serve(to_integer(N), to_integer(W), to_integer(H)).
+main([N,W|_]) => serve(to_integer(N), to_integer(W), 480).
+main([N|_]) => serve(to_integer(N), 640, 480).
+main => serve(30, 640, 480).
+
+serve(N, W, H) =>
+    so_open("libX11.so.6", X11),
+    so_open("libGL.so", GL),
+
+    % the X display and root window
+    so_sym(X11, "XOpenDisplay", FOpen),
+    so_call(ptr, FOpen, [$p(0)], Dpy),
+    if Dpy = 0 then
+        println("cubeballs: XOpenDisplay failed -- no X server (DISPLAY unset, or Wayland without XWayland?)"),
+        fail
+    else true
+    end,
+    so_sym(X11, "XDefaultRootWindow", FRoot),
+    so_call(ptr, FRoot, [$p(Dpy)], RootWin),
+
+    % the GLX visual: rgba + double buffer + a 24-bit depth buffer
+    % (unrequested, GLX may hand out a depth-less visual and the
+    % depth test would do nothing)
+    VisAttrs = int_attrs([glx_rgba(), 1, glx_doublebuffer(), 1,
+                          glx_red_size(), 8, glx_green_size(), 8,
+                          glx_blue_size(), 8, glx_depth_size(), 24, 0]),
+    so_sym(GL, "glXChooseVisual", FChooseVisual),
+    so_call(ptr, FChooseVisual, [$p(Dpy), $i(0), $p(VisAttrs)], Vis),
+    if Vis = 0 then
+        println("cubeballs: glXChooseVisual returned NULL -- no matching visual"),
+        fail
+    else true
+    end,
+
+    % the compatibility context
+    so_sym(GL, "glXCreateContext", FCreateContext),
+    so_call(ptr, FCreateContext, [$p(Dpy), $p(Vis), $p(0), $i(1)], Ctx),
+    if Ctx = 0 then
+        println("cubeballs: glXCreateContext returned NULL"),
+        fail
+    else true
+    end,
+
+    % the window, created with the CHOSEN visual (the proven gltri
+    % setup); the event_mask is at offset 72 in XSetWindowAttributes
+    % on x86-64 (offset 80 is do_not_propagate_mask) -- AND the
+    % XCreateWindow valuemask must request CWEventMask (bit 11): the
+    % mask bits alone select nothing, and a window that selects
+    % nothing receives NO X events at all (not even MapNotify) --
+    % esc/q/click/resize were all dead until both were fixed
+    Visual = peek_le(Vis, 8),
+    Depth = peek_le(Vis + 20, 4),
+    so_sym(X11, "XCreateColormap", FColormap),
+    so_call(ptr, FColormap, [$p(Dpy), $p(RootWin), $p(Visual), $i(0)], Cmap),
+    buf_alloc(120, AttrsBuf),
+    poke_le(AttrsBuf + 24, 0, 8),
+    poke_le(AttrsBuf + 72, 0x20005, 8),     % KeyPress|ButtonPress|StructureNotify
+    poke_le(AttrsBuf + 96, Cmap, 8),
+    so_sym(X11, "XCreateWindow", FCreateWindow),
+    so_call(ptr, FCreateWindow,
+            [$p(Dpy), $p(RootWin), $i(0), $i(0), $i(W), $i(H),
+             $i(0), $i(Depth), $i(1), $p(Visual), $i(0x280A), $p(AttrsBuf)],
+            Win),
+    if Win = 0 then
+        println("cubeballs: XCreateWindow failed"),
+        fail
+    else true
+    end,
+    so_sym(X11, "XInternAtom", FInternAtom),
+    so_call(ptr, FInternAtom, [$p(Dpy), $s("WM_DELETE_WINDOW"), $i(0)], Atom),
+    buf_alloc(8, ProtoBuf),
+    poke_le(ProtoBuf, Atom, 8),
+    so_sym(X11, "XSetWMProtocols", FSetWMProtocols),
+    so_call(int, FSetWMProtocols, [$p(Dpy), $p(Win), $p(ProtoBuf), $i(1)], _),
+    so_sym(X11, "XMapWindow", FMapWindow),
+    so_call(void, FMapWindow, [$p(Dpy), $p(Win)], _),
+    so_sym(X11, "XSync", FSync),
+    so_call(void, FSync, [$p(Dpy), $i(0)], _),
+    so_sym(GL, "glXMakeCurrent", FMakeCurrent),
+    so_call(int, FMakeCurrent, [$p(Dpy), $p(Win), $p(Ctx)], Mc),
+    if Mc != 1 then
+        println(to_fstring("cubeballs: glXMakeCurrent failed (rc %w)", Mc)),
+        fail
+    else true
+    end,
+
+    % the GL entry points
+    so_sym(GL, "glClear", FClear),
+    so_sym(GL, "glColor3ub", FColor3ub),
+    so_sym(GL, "glVertex3d", FVertex),
+    so_sym(GL, "glNormal3d", FNormal),
+    so_sym(GL, "glBegin", FBegin),
+    so_sym(GL, "glEnd", FEnd),
+    so_sym(GL, "glViewport", FViewport),
+    so_sym(GL, "glGenLists", FGenLists),
+    so_sym(GL, "glNewList", FNewList),
+    so_sym(GL, "glEndList", FEndList),
+    so_sym(GL, "glDeleteLists", FDeleteLists),
+    so_sym(GL, "glMatrixMode", FMatrixMode),
+    so_sym(GL, "glLoadIdentity", FLoadIdentity),
+    so_sym(GL, "glLoadMatrixd", FLoadMatrix),
+    so_sym(GL, "glPushMatrix", FPush),
+    so_sym(GL, "glPopMatrix", FPop),
+    so_sym(GL, "glTranslated", FTranslated),
+    so_sym(GL, "glScaled", FScaled),
+    so_sym(GL, "glCallList", FCallList),
+    so_sym(GL, "glEnable", FEnable),
+    so_sym(GL, "glDisable", FDisable),
+    so_sym(GL, "glDepthFunc", FDepthFunc),
+    so_sym(GL, "glShadeModel", FShadeModel),
+    so_sym(GL, "glColorMaterial", FColorMaterial),
+
+    % fixed-function state: depth-tested occlusion, one directional
+    % light from the camera direction (the GL_LIGHT0 defaults), smooth
+    % shading, and glColor3ub driving the material through
+    % GL_COLOR_MATERIAL (no float arrays anywhere)
+    so_call(void, FEnable, [$i(gl_depth_test())], _),
+    so_call(void, FDepthFunc, [$i(gl_lequal())], _),
+    so_call(void, FEnable, [$i(gl_lighting())], _),
+    so_call(void, FEnable, [$i(gl_light0())], _),
+    so_call(void, FShadeModel, [$i(gl_smooth())], _),
+    so_call(void, FEnable, [$i(gl_normalize())], _),
+    so_call(void, FEnable, [$i(gl_color_material())], _),
+    so_call(void, FColorMaterial, [$i(gl_front_and_back()),
+                                   $i(gl_ambient_and_diffuse())], _),
+
+    % 25 display lists: 6 palette colors x 4 radii of unit-radius UV
+    % sphere mesh (the ball's radius scaled by glScaled(R,R,R) baked
+    % inside the list), plus the wireframe cube
+    so_call(int, FGenLists, [$i(25)], FirstList),
+    CubeList = FirstList + 24,
+    foreach (C in 0..5)
+        [Cr, Cg, Cb] = nth(ball_colors(), C),
+        foreach (Ri in 0..3)
+            R1 = nth(radii(), Ri),
+            L = FirstList + C * 4 + Ri,
+            so_call(void, FNewList, [$i(L), $i(gl_compile())], _),
+            so_call(void, FColor3ub, [$i(Cr), $i(Cg), $i(Cb)], _),
+            so_call(void, FScaled, [$d(R1), $d(R1), $d(R1)], _),
+            sphere_mesh(FNormal, FVertex, FBegin, FEnd),
+            so_call(void, FEndList, [], _)
+        end
+    end,
+    so_call(void, FNewList, [$i(CubeList), $i(gl_compile())], _),
+    so_call(void, FDisable, [$i(gl_lighting())], _),
+    so_call(void, FColor3ub, [$i(110), $i(110), $i(110)], _),
+    so_call(void, FBegin, [$i(gl_lines())], _),
+    cube_edges(FVertex),
+    so_call(void, FEnd, [], _),
+    so_call(void, FEnable, [$i(gl_lighting())], _),
+    so_call(void, FEndList, [], _),
+
+    % the X event entry points
+    so_sym(X11, "XPending", FXPending),
+    so_sym(X11, "XNextEvent", FXNextEvent),
+    so_sym(X11, "XLookupKeysym", FXLookupKeysym),
+    buf_alloc(256, EventBuf),
+
+    % the state: the balls (positions + velocities in an array of
+    % maps, mutated with := and put/3), the window dims (rebuilt into
+    % the frustum every frame), the frustum matrix buffer, and
+    % 1-element flag arrays for the quit flag, the frame count and the
+    % previous frame's timestamp
+    %
+    % seed the RNG from the wall clock + pid (libc time(0)/getpid
+    % through the FFI; math.random(Seed) seeds the generator) so
+    % every launch starts a different scene
+    so_open("libc.so.6", Libc),
+    so_sym(Libc, "time", FTime),
+    so_sym(Libc, "getpid", FGetpid),
+    so_call(int, FTime, [$p(0)], TSec),
+    so_call(int, FGetpid, [], Pid),
+    _ = random(TSec * 1000 + Pid mod 1000),
+    Balls = new_array(N),
+    foreach (I in 1..N)
+        Ri = (I - 1) mod 4,
+        R1 = nth(radii(), Ri),
+        Lim = gl_s() - R1,
+        Th = random(0, 359) * math.pi / 180,
+        Ph = random(0 - 89, 89) * math.pi / 180,
+        Sp = frand(vmin(), vmax()),
+        Balls[I] := new_map([x = frand(0.0 - Lim, Lim),
+                             y = frand(0.0 - Lim, Lim),
+                             z = frand(0.0 - Lim, Lim),
+                             vx = Sp * cos(Ph) * cos(Th),
+                             vy = Sp * cos(Ph) * sin(Th),
+                             vz = Sp * sin(Ph),
+                             r = R1, ri = Ri,
+                             c = (I - 1) mod 6])
+    end,
+    Dim = new_array(2),   Dim[1] := W, Dim[2] := H,
+    buf_alloc(128, M),    % 16 IEEE754 doubles
+    Quit = new_array(1),  Quit[1] := 0,
+    Frame = new_array(1), Frame[1] := 0,
+    Prev  = new_array(1),
+    mono_ms(T0),
+    Prev[1] := T0,
+
+    % the frame loop: a Picat `while` (no choice points -- the := and
+    % put/3 state mutations survive; a repeat/fail loop would undo
+    % them on every backtrack)
+    while (Quit[1] == 0)
+        drain_events(Dpy, EventBuf, Balls, Dim, FXPending, FXNextEvent,
+                     FXLookupKeysym, FViewport, Quit),
+        if Quit[1] == 0 then
+            update_balls(Balls, gl_s()),
+            draw(FClear, FPush, FPop, FMatrixMode, FLoadMatrix, FLoadIdentity,
+                 FTranslated, FCallList, M, FirstList, CubeList, Dim, Balls),
+            so_sym(GL, "glXSwapBuffers", FSwap),
+            so_call(void, FSwap, [$p(Dpy), $p(Win)], _),
+            Frame[1] := Frame[1] + 1,
+            mono_ms(Now),
+            Dt = Now - Prev[1],
+            if Dt < 16 then
+                sleep_ms(16 - Dt)
+            else true
+            end,
+            mono_ms(T2),
+            Prev[1] := T2
+        end
+    end,
+
+    % done: the report and the cleanup
+    mono_ms(T1),
+    Secs = (T1 - T0) / 1000,
+    F = Frame[1],
+    if Secs > 0 then
+        println(to_fstring("cubeballs: %w frames in %.2f s (%.1f fps)", F, Secs, F / Secs))
+    else
+        println(to_fstring("cubeballs: %w frames", F))
+    end,
+    buf_free(VisAttrs), buf_free(AttrsBuf), buf_free(ProtoBuf), buf_free(EventBuf),
+    buf_free(M),
+    so_call(void, FDeleteLists, [$i(FirstList), $i(25)], _),
+    so_close(GL), so_close(X11).
+
+% consume every pending X event; the quit flag is set by esc/q
+% (KeyPress) or the WM close button (ClientMessage).  The drain is a
+% tail-recursive helper, NOT a while loop: the FFI call binds its
+% result into a FRESH variable on every call, and a pre-bound loop
+% variable would make the unify fail.
+drain_events(Dpy, Buf, Balls, Dim, FXPending, FXNextEvent, FXLookupKeysym,
+             FViewport, Quit) =>
+    drain_more(Dpy, Buf, Balls, Dim, FXPending, FXNextEvent, FXLookupKeysym,
+               FViewport, Quit).
+
+drain_more(Dpy, Buf, Balls, Dim, FXPending, FXNextEvent, FXLookupKeysym,
+           FViewport, Quit) =>
+    so_call(int, FXPending, [$p(Dpy)], P),
+    if P > 0 then
+        so_call(void, FXNextEvent, [$p(Dpy), $p(Buf)], _),
+        Type = peek_le(Buf, 4),
+        if Type = ev_keypress() then
+            so_call(ptr, FXLookupKeysym, [$p(Buf), $i(0)], Sym),
+            % the condition is a disjunction: `A ; B -> C` would
+            % parse as `A ; (B -> C)` (the -> does not span the ;)
+            % and an unparenthesised arrow form would make ESC
+            % succeed the first disjunct and skip the quit action;
+            % the if-then-else form has no such trap
+            if ( Sym = key_escape() ; Sym = key_q() ) then
+                Quit[1] := 1
+            else true
+            end
+        elseif Type = ev_buttonpress() then
+            % kick ball 0 in a random direction, keeping its speed
+            B = Balls[1],
+            Sp = sqrt(B.get(vx)**2 + B.get(vy)**2 + B.get(vz)**2),
+            Th = random(0, 359) * math.pi / 180,
+            Ph = random(0 - 89, 89) * math.pi / 180,
+            put(B, vx, Sp * cos(Ph) * cos(Th)),
+            put(B, vy, Sp * cos(Ph) * sin(Th)),
+            put(B, vz, Sp * sin(Ph))
+        elseif Type = ev_configure() then
+            % XConfigureEvent: width@56, height@56+4 (offsets 72/76 are
+            % `above`; with a WM ConfigureNotify arrives right after
+            % mapping and a garbage viewport makes the frame render
+            % all black -- Xvfb has no WM, so the bug only shows on a
+            % real desktop)
+            Wd = peek_le(Buf + 56, 4),
+            Ht = peek_le(Buf + 60, 4),
+            Dim[1] := Wd, Dim[2] := Ht,
+            so_call(void, FViewport, [$i(0), $i(0), $i(Wd), $i(Ht)], _)
+        elseif Type = ev_clientmsg() then
+            Quit[1] := 1
+        else true
+        end,
+        drain_more(Dpy, Buf, Balls, Dim, FXPending, FXNextEvent, FXLookupKeysym,
+                   FViewport, Quit)
+    else true
+    end.
+
+% advance the balls and bounce them off the six cube walls
+update_balls(Balls, S) =>
+    foreach (I in 1..Balls.length)
+        B = Balls[I],
+        bounce(B, 'x', 'vx', S),
+        bounce(B, 'y', 'vy', S),
+        bounce(B, 'z', 'vz', S)
+    end.
+
+% bounce one axis: clamp to [-(S-R), S-R] and flip the velocity on a
+% wall hit
+bounce(B, K, VK, S) =>
+    C = B.get(K), V = B.get(VK), R = B.get(r),
+    C1 = C + V,
+    if C1 < 0.0 - R, V < 0.0 then
+        C1 := 0.0 - R, V1 = 0.0 - V
+    elseif C1 > S - R, V > 0.0 then
+        C1 := S - R, V1 = 0.0 - V
+    else
+        V1 = V
+    end,
+    put(B, K, C1), put(B, VK, V1).
+
+% draw the frame: the perspective frustum built in Picat and loaded
+% with ONE glLoadMatrixd(ptr) call (glFrustum/gluPerspective take more
+% doubles than the FFI's 3-double cap), the camera as a plain
+% glTranslated (gluLookAt takes 9), the wireframe cube, then every
+% ball: push the matrix, translate to the ball, play the color x
+% radius list, pop -- 4 FFI calls per ball
+draw(FClear, FPush, FPop, FMatrixMode, FLoadMatrix, FLoadIdentity,
+     FTranslated, FCallList, M, FirstList, CubeList, Dim, Balls) =>
+    Aspect = Dim[1] / Dim[2],
+    Bytes = frustum_bytes(Aspect, gl_f(), gl_near(), gl_far()),
+    buf_poke(M, Bytes),
+    so_call(void, FMatrixMode, [$i(gl_projection())], _),
+    so_call(void, FLoadMatrix, [$p(M)], _),
+    so_call(void, FMatrixMode, [$i(gl_modelview())], _),
+    so_call(void, FLoadIdentity, [], _),
+    NegD = 0.0 - gl_cam_d(),
+    so_call(void, FTranslated, [$d(0.0), $d(0.0), $d(NegD)], _),
+    % the mask must be a temp: the $-quote does not evaluate
+    % arithmetic ($i(a + b) would pass the unevaluated term)
+    Mask = gl_color_buffer_bit() + gl_depth_buffer_bit(),
+    so_call(void, FClear, [$i(Mask)], _),
+    so_call(void, FCallList, [$i(CubeList)], _),
+    foreach (I in 1..Balls.length)
+        B = Balls[I],
+        X = B.get(x), Y = B.get(y), Z = B.get(z),
+        L = FirstList + B.get(c) * 4 + B.get(ri),
+        so_call(void, FPush, [], _),
+        so_call(void, FTranslated, [$d(X), $d(Y), $d(Z)], _),
+        so_call(void, FCallList, [$i(L)], _),
+        so_call(void, FPop, [], _)
+    end.
+
+% the OpenGL column-major perspective frustum matrix, as little-endian
+% IEEE754 doubles for glLoadMatrixd
+frustum_bytes(Aspect, F, Near, Far) = Bytes =>
+    TN = (Far + Near) / (Near - Far),
+    FN = 2.0 * Far * Near / (Near - Far),
+    Cols = [[F / Aspect, 0.0, 0.0, 0.0],
+            [0.0, F, 0.0, 0.0],
+            [0.0, 0.0, TN, 0.0 - 1.0],
+            [0.0, 0.0, FN, 0.0]],
+    Bytes = flatten([dbl_le(D) : D in flatten(Cols)]).
+
+% the 8 little-endian bytes of an IEEE754 double (0 and normalized
+% values only; the scene never uses denormals)
+dbl_le(0.0) = [0,0,0,0,0,0,0,0] => true.
+dbl_le(D) = Bytes =>
+    if D >= 0.0 then
+        S = 0, A = D
+    else
+        S = 1, A = 0.0 - D
+    end,
+    E1 = floor(log2(A)),
+    M1 = A / 2**E1,
+    F1 = round((M1 - 1.0) * 2**52),
+    Bits = S * 2**63 + (E1 + 1023) * 2**52 + F1,
+    Bytes = [(Bits >> (8*I)) /\ 255 : I in 0..7].
+
+% a unit-radius UV sphere at the origin: 12 latitude bands x 16
+% longitudes, smooth vertex normals = the vertex direction (a sphere
+% centered at the origin) -- <=3 doubles per call, the FFI cap
+sphere_mesh(FNormal, FVertex, FBegin, FEnd) =>
+    Slices = 16, Stacks = 12,
+    so_call(void, FBegin, [$i(gl_triangles())], _),
+    foreach (I in 0..Stacks-1)
+        Phi1 = math.pi * I / Stacks - math.pi / 2,
+        Phi2 = math.pi * (I + 1) / Stacks - math.pi / 2,
+        foreach (J in 0..Slices-1)
+            Th1 = 2 * math.pi * J / Slices,
+            Th2 = 2 * math.pi * (J + 1) / Slices,
+            P1 = [cos(Phi1) * cos(Th1), cos(Phi1) * sin(Th1), sin(Phi1)],
+            P2 = [cos(Phi1) * cos(Th2), cos(Phi1) * sin(Th2), sin(Phi1)],
+            P3 = [cos(Phi2) * cos(Th2), cos(Phi2) * sin(Th2), sin(Phi2)],
+            P4 = [cos(Phi2) * cos(Th1), cos(Phi2) * sin(Th1), sin(Phi2)],
+            tri(FNormal, FVertex, P1, P2, P3),
+            tri(FNormal, FVertex, P1, P3, P4)
+        end
+    end,
+    so_call(void, FEnd, [], _).
+
+tri(FNormal, FVertex, [X1,Y1,Z1], [X2,Y2,Z2], [X3,Y3,Z3]) =>
+    so_call(void, FNormal, [$d(X1), $d(Y1), $d(Z1)], _),
+    so_call(void, FVertex, [$d(X1), $d(Y1), $d(Z1)], _),
+    so_call(void, FNormal, [$d(X2), $d(Y2), $d(Z2)], _),
+    so_call(void, FVertex, [$d(X2), $d(Y2), $d(Z2)], _),
+    so_call(void, FNormal, [$d(X3), $d(Y3), $d(Z3)], _),
+    so_call(void, FVertex, [$d(X3), $d(Y3), $d(Z3)], _).
+
+% the 12 cube edges
+cube_edges(FVertex) =>
+    S = gl_s(),
+    NegS = 0.0 - S,      % the $-quote does not evaluate arithmetic
+    foreach (Z in [0.0 - S, S])
+        square(FVertex, S, Z)
+    end,
+    foreach (X in [0.0 - S, S])
+        foreach (Y in [0.0 - S, S])
+            so_call(void, FVertex, [$d(X), $d(Y), $d(NegS)], _),
+            so_call(void, FVertex, [$d(X), $d(Y), $d(S)], _)
+        end
+    end.
+
+% the 4 edges of one z-square, walked around the perimeter
+square(FVertex, S, Z) =>
+    Pts = [[0.0 - S, 0.0 - S], [S, 0.0 - S], [S, S], [0.0 - S, S]],
+    foreach (I in 0..3)
+        [X1, Y1] = nth(Pts, I),
+        [X2, Y2] = nth(Pts, (I + 1) mod 4),
+        so_call(void, FVertex, [$d(X1), $d(Y1), $d(Z)], _),
+        so_call(void, FVertex, [$d(X2), $d(Y2), $d(Z)], _)
+    end.
+
+% ---------- the FFI buffer helpers (the proven gltri ones) -------------------
+
+% a little-endian int attribute list (Xlib ints are 4 bytes)
+int_attrs(KVs) = Ptr =>
+    Bytes = flatten([[X /\ 255, (X >> 8) /\ 255,
+                      (X >> 16) /\ 255, (X >> 24) /\ 255] : X in KVs]),
+    buf_alloc(length(Bytes), Ptr),
+    buf_poke(Ptr, Bytes).
+
+% an N-byte little-endian integer into a byte buffer
+poke_le(Ptr, V, N) =>
+    buf_poke(Ptr, [(V >> (8*I)) /\ 255 : I in 0..N-1]).
+
+% an N-byte little-endian integer out of a byte buffer
+% (the list accumulator is a SEPARATE function: a function call in an
+% expression context commits to the first matching clause)
+peek_le(Ptr, N) = V =>
+    buf_peek(Ptr, N, Bytes),
+    le_val(Bytes, 0) = V.
+
+le_val([], _) = 0 => true.
+le_val([B|Rest], I) = B * 256**I + le_val(Rest, I + 1) => true.
+
+nth([V|_], 0) = V => true.
+nth([_|Rest], I) = V => V = nth(Rest, I - 1).
