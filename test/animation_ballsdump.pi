@@ -1,0 +1,322 @@
+%% animation_ballsdump.pi -- the TEST variant of exs/animation/balls.pi:
+%% the same live GLX animation, but it stops after 40 frames and dumps
+%% the last frame's framebuffer to a PPM via glReadPixels, so the
+%% rendered image can be checked pixel-wise under Xvfb (balls.pi
+%% itself is interactive).  Run by test/animation_check.sh, or by hand
+%% from the repo root:
+%%
+%%     PICATPATH=lib2 emu/picat test/animation_ballsdump.pi [OUT.ppm]
+%%
+%% It writes scratch/animation_dump.ppm (640x480, P6) by default and
+%% prints the frame count.
+%% The frame loop is a Picat `while` loop with 1-element flag arrays
+%% (a repeat/fail loop would UNDO the := assignments on every
+%% backtrack -- assignment is trailed); the ball positions live in a
+%% new_array of maps, mutated with put/3 per frame (M[K] := V is not
+%% valid for maps in this build, only for arrays).  The X-event drain
+%% is a tail-recursive helper instead: the FFI binds its result into a
+%% fresh variable per call, so no loop variable can be pre-bound.
+%% Frame pacing targets 16 ms per frame with timex's mono_ms +
+%% sleep_ms.  Every GL call is a plain-integer entry point (glColor3ub,
+%% glVertex2i); glClearColor is unusable (4 doubles, the FFI's
+%% all-double path caps at 3 args), but its DEFAULT clear color is
+%% black, so glClear alone gives the background.
+%%
+%% Run from the repo root with PICATPATH including lib2 (needs an X
+%% display: DISPLAY, or a virtual server via xvfb-run):
+%%
+%%     PICATPATH=lib2 emu/picat exs/animation/balls.pi [N [W H]]
+%%
+%% Press esc or q IN THE WINDOW to quit; the process prints the frame
+%% count and fps on exit.
+
+module animation_ballsdump.
+
+import so.
+import util.
+import timex.
+import io.
+
+% the GLX and GL constants used below (the C values)
+glx_rgba = 4.             glx_doublebuffer = 5.
+glx_red_size = 8.         glx_green_size = 9.
+glx_blue_size = 10.
+gl_color_buffer_bit = 0x4000.  gl_triangles = 4.
+gl_rgb = 0x1907.               gl_unsigned_byte = 0x1401.
+
+% X event types and the keysyms
+ev_keypress = 2.   ev_buttonpress = 4.   ev_configure = 22.   ev_clientmsg = 33.
+key_escape = 65307.  key_q = 113.
+
+% the ball palette (r, g, b), cycling after 6
+ball_colors = [[70,120,180], [230,126,34], [0,136,0], [204,0,0],
+               [128,0,128], [0,170,170]].
+
+main => serve(12, 640, 480, 40, "scratch/animation_dump.ppm").
+main([F|_]) => serve(12, 640, 480, 40, F).
+
+serve(N, W, H, Cap, OutFile) =>
+    so_open("libX11.so.6", X11),
+    so_open("libGL.so", GL),
+
+    % the X display and root window
+    so_sym(X11, "XOpenDisplay", FOpen),
+    so_call(ptr, FOpen, [$p(0)], Dpy),
+    ( Dpy = 0 ->
+          println("balls: XOpenDisplay failed -- no X server (DISPLAY unset, or Wayland without XWayland?)"),
+          fail
+    ; true ),
+    so_sym(X11, "XDefaultRootWindow", FRoot),
+    so_call(ptr, FRoot, [$p(Dpy)], RootWin),
+
+    % the GLX visual
+    VisAttrs = int_attrs([glx_rgba(), 1, glx_doublebuffer(), 1,
+                          glx_red_size(), 8, glx_green_size(), 8,
+                          glx_blue_size(), 8, 0]),
+    so_sym(GL, "glXChooseVisual", FChooseVisual),
+    so_call(ptr, FChooseVisual, [$p(Dpy), $i(0), $p(VisAttrs)], Vis),
+    ( Vis = 0 ->
+          println("balls: glXChooseVisual returned NULL -- no matching visual"),
+          fail
+    ; true ),
+
+    % the compatibility context
+    so_sym(GL, "glXCreateContext", FCreateContext),
+    so_call(ptr, FCreateContext, [$p(Dpy), $p(Vis), $p(0), $i(1)], Ctx),
+    ( Ctx = 0 ->
+          println("balls: glXCreateContext returned NULL"),
+          fail
+    ; true ),
+
+    % the window, created with the CHOSEN visual (the proven gltri
+    % setup); the event mask at offset 80 requests key, button and
+    % structure events; the WM_DELETE_WINDOW protocol makes the
+    % window's close button quit the process
+    Visual = peek_le(Vis, 8),
+    Depth = peek_le(Vis + 20, 4),
+    so_sym(X11, "XCreateColormap", FColormap),
+    so_call(ptr, FColormap, [$p(Dpy), $p(RootWin), $p(Visual), $i(0)], Cmap),
+    buf_alloc(120, AttrsBuf),
+    poke_le(AttrsBuf + 24, 0, 8),
+    poke_le(AttrsBuf + 80, 0x20005, 8),     % KeyPress|ButtonPress|StructureNotify
+    poke_le(AttrsBuf + 96, Cmap, 8),
+    so_sym(X11, "XCreateWindow", FCreateWindow),
+    so_call(ptr, FCreateWindow,
+            [$p(Dpy), $p(RootWin), $i(0), $i(0), $i(W), $i(H),
+             $i(0), $i(Depth), $i(1), $p(Visual), $i(0x200A), $p(AttrsBuf)],
+            Win),
+    ( Win = 0 ->
+          println("balls: XCreateWindow failed"),
+          fail
+    ; true ),
+    so_sym(X11, "XInternAtom", FInternAtom),
+    so_call(ptr, FInternAtom, [$p(Dpy), $s("WM_DELETE_WINDOW"), $i(0)], Atom),
+    buf_alloc(8, ProtoBuf),
+    poke_le(ProtoBuf, Atom, 8),
+    so_sym(X11, "XSetWMProtocols", FSetWMProtocols),
+    so_call(int, FSetWMProtocols, [$p(Dpy), $p(Win), $p(ProtoBuf), $i(1)], _),
+    so_sym(X11, "XMapWindow", FMapWindow),
+    so_call(void, FMapWindow, [$p(Dpy), $p(Win)], _),
+    so_sym(X11, "XSync", FSync),
+    so_call(void, FSync, [$p(Dpy), $i(0)], _),
+    so_sym(GL, "glXMakeCurrent", FMakeCurrent),
+    so_call(int, FMakeCurrent, [$p(Dpy), $p(Win), $p(Ctx)], Mc),
+    ( Mc != 1 ->
+          println(to_fstring("balls: glXMakeCurrent failed (rc %w)", Mc)),
+          fail
+    ; true ),
+
+    % the GL and X event entry points
+    so_sym(GL, "glClear", FClear),
+    so_sym(GL, "glReadPixels", FReadPixels),
+    so_sym(GL, "glBegin", FBegin),
+    so_sym(GL, "glEnd", FEnd),
+    so_sym(GL, "glColor3ub", FColor3ub),
+    so_sym(GL, "glVertex2d", FVertex2d),
+    so_sym(GL, "glViewport", FViewport),
+    so_sym(X11, "XPending", FXPending),
+    so_sym(X11, "XNextEvent", FXNextEvent),
+    so_sym(X11, "XLookupKeysym", FXLookupKeysym),
+    buf_alloc(256, EventBuf),
+
+    % the state: the balls (positions + velocities in an array of
+    % maps, mutated with :=), and 1-element flag arrays for the quit
+    % flag, the frame count and the previous frame's timestamp
+    Balls = new_array(N),
+    foreach (I in 1..N)
+        Balls[I] := new_map([x = W * I // (N + 1),
+                             y = H * (I mod 2 + 1) // 3,
+                             vx = 3 + (I mod 3) * 2,
+                             vy = 2 + (I mod 5) * 2,
+                             r = 12 + (I mod 4) * 3,
+                             c = (I - 1) mod 6])
+    end,
+    Quit = new_array(1),  Quit[1] := 0,
+    Frame = new_array(1), Frame[1] := 0,
+    Prev  = new_array(1),
+    mono_ms(T0),
+    Prev[1] := T0,
+
+    % the frame loop: a Picat `while` (no choice points -- the := and
+    % put/3 state mutations survive; a repeat/fail loop would undo
+    % them on every backtrack)
+    while (Quit[1] == 0)
+        drain_events(Dpy, EventBuf, Balls, FXPending, FXNextEvent,
+                     FXLookupKeysym, FViewport, Quit),
+        if Quit[1] == 0 then
+            update_balls(Balls, W, H),
+            draw(FClear, FBegin, FEnd, FColor3ub, FVertex2d, W, H, Balls),
+            (Frame[1] + 1 >= Cap ->
+                 read_ppm(FReadPixels, W, H, OutFile)
+            ; true),
+            so_sym(GL, "glXSwapBuffers", FSwap),
+            so_call(void, FSwap, [$p(Dpy), $p(Win)], _),
+            Frame[1] := Frame[1] + 1,
+            (Frame[1] >= Cap -> Quit[1] := 1 ; true),
+            mono_ms(Now),
+            Dt = Now - Prev[1],
+            (Dt < 16 -> sleep_ms(16 - Dt) ; true),
+            mono_ms(T2),
+            Prev[1] := T2
+        end
+    end,
+
+    % done: the report and the cleanup
+    F = Frame[1],
+    println(to_fstring("ballsdump: %w frames, last frame -> %s", F, OutFile)),
+    buf_free(VisAttrs), buf_free(AttrsBuf), buf_free(ProtoBuf), buf_free(EventBuf),
+    so_close(GL), so_close(X11).
+
+% read the back buffer (after draw, before swap) and write it as a PPM;
+% GL rows are bottom-up, PPM rows are top-down: flip.  Each row is
+% peeked straight out of the C buffer (a whole-buffer peek would make
+% the flip O(n^2) over a Picat list)
+read_ppm(FReadPixels, W, H, OutFile) =>
+    buf_alloc(W * H * 3, PixBuf),
+    so_call(void, FReadPixels,
+            [$i(0), $i(0), $i(W), $i(H), $i(gl_rgb()), $i(gl_unsigned_byte()),
+             $p(PixBuf)], _),
+    Fd = open(OutFile, write),
+    Hdr = to_fstring("P6\n%w %w\n255\n", W, H),
+    write_byte(Fd, [ord(C) : C in Hdr]),
+    foreach (Row in 0..H-1)
+        Src = (H - 1 - Row) * W * 3,
+        buf_peek(PixBuf + Src, W * 3, RowBytes),
+        write_byte(Fd, RowBytes)
+    end,
+    close(Fd),
+    buf_free(PixBuf).
+
+% consume every pending X event; the quit flag is set by esc/q
+% (KeyPress) or the WM close button (ClientMessage).  The drain is a
+% tail-recursive helper, NOT a while loop: the FFI call binds its
+% result into a FRESH variable on every call, and a pre-bound loop
+% variable would make the unify fail.
+drain_events(Dpy, Buf, Balls, FXPending, FXNextEvent, FXLookupKeysym,
+             FViewport, Quit) =>
+    drain_more(Dpy, Buf, Balls, FXPending, FXNextEvent, FXLookupKeysym,
+               FViewport, Quit).
+
+drain_more(Dpy, Buf, Balls, FXPending, FXNextEvent, FXLookupKeysym,
+           FViewport, Quit) =>
+    so_call(int, FXPending, [$p(Dpy)], P),
+    ( P > 0 ->
+          so_call(void, FXNextEvent, [$p(Dpy), $p(Buf)], _),
+          Type = peek_le(Buf, 4),
+          if Type = ev_keypress() then
+              so_call(ptr, FXLookupKeysym, [$p(Buf), $i(0)], Sym),
+              ( Sym = key_escape() ; Sym = key_q() -> Quit[1] := 1 ; true )
+          elseif Type = ev_buttonpress() then
+              X = peek_le(Buf + 64, 4),
+              Y = peek_le(Buf + 68, 4),
+              B = Balls[1],
+              put(B, x, X), put(B, y, Y)   % X y is top-down, like the model
+          elseif Type = ev_configure() then
+              Wd = peek_le(Buf + 72, 4),
+              Ht = peek_le(Buf + 76, 4),
+              so_call(void, FViewport, [$i(0), $i(0), $i(Wd), $i(Ht)], _)
+          elseif Type = ev_clientmsg() then
+              Quit[1] := 1
+          else true
+          end,
+          drain_more(Dpy, Buf, Balls, FXPending, FXNextEvent, FXLookupKeysym,
+                     FViewport, Quit)
+    ; true ).
+
+% advance the balls and bounce them off the walls (the model is in
+% top-down pixel coordinates: y down, like the click event)
+update_balls(Balls, W, H) =>
+    foreach (I in 1..Balls.length)
+        B = Balls[I],
+        X = B.get(x), Y = B.get(y),
+        VX = B.get(vx), VY = B.get(vy),
+        R = B.get(r),
+        X1 = X + VX,
+        (X1 < R, VX < 0 -> X1 := R, VX1 := -VX
+        ; X1 > W - R, VX > 0 -> X1 := W - R, VX1 := -VX
+        ;                      VX1 := VX),
+        Y1 = Y + VY,
+        (Y1 < R, VY < 0 -> Y1 := R, VY1 := -VY
+        ; Y1 > H - R, VY > 0 -> Y1 := H - R, VY1 := -VY
+        ;                      VY1 := VY),
+        put(B, x, X1), put(B, y, Y1), put(B, vx, VX1), put(B, vy, VY1)
+    end.
+
+% draw every ball as a 12-segment disc (GL triangles: the fan's
+% triangles center-p1-p2).  GL y is bottom-up, so the model's y is
+% flipped; with no matrix transform the vertex coordinates ARE NDC
+% ([-1..1]), so the pixel positions are converted: a circle needs the
+% radius scaled separately in x and y (2/W vs 2/H).  The $-quote
+% passes its argument UNEVALUATED, so every double is computed into a
+% temp first (the $ quirk, the i()-path lesson again)
+draw(FClear, FBegin, FEnd, FColor3ub, FVertex2d, W, H, Balls) =>
+    so_call(void, FClear, [$i(gl_color_buffer_bit())], _),
+    so_call(void, FBegin, [$i(gl_triangles())], _),
+    foreach (I in 1..Balls.length)
+        B = Balls[I],
+        [Cr, Cg, Cb] = nth(ball_colors(), B.get(c)),
+        CX = B.get(x), CY = H - B.get(y),
+        R = B.get(r),
+        so_call(void, FColor3ub, [$i(Cr), $i(Cg), $i(Cb)], _),
+        NX = 2.0 * CX / W - 1.0,
+        NY = 2.0 * CY / H - 1.0,
+        RX = 2.0 * R / W,
+        RY = 2.0 * R / H,
+        foreach (K in 0..11)
+            A1 = 2 * 3.14159265 * K / 12,
+            A2 = 2 * 3.14159265 * (K + 1) / 12,
+            X0 = NX,               Y0 = NY,
+            X1 = NX + RX * cos(A1), Y1 = NY + RY * sin(A1),
+            X2 = NX + RX * cos(A2), Y2 = NY + RY * sin(A2),
+            so_call(void, FVertex2d, [$d(X0), $d(Y0)], _),
+            so_call(void, FVertex2d, [$d(X1), $d(Y1)], _),
+            so_call(void, FVertex2d, [$d(X2), $d(Y2)], _)
+        end
+    end,
+    so_call(void, FEnd, [], _).
+
+% ---------- the FFI buffer helpers (the proven gltri ones) -------------------
+
+% a little-endian int attribute list (Xlib ints are 4 bytes)
+int_attrs(KVs) = Ptr =>
+    Bytes = flatten([[X /\ 255, (X >> 8) /\ 255,
+                      (X >> 16) /\ 255, (X >> 24) /\ 255] : X in KVs]),
+    buf_alloc(length(Bytes), Ptr),
+    buf_poke(Ptr, Bytes).
+
+% an N-byte little-endian integer into a byte buffer
+poke_le(Ptr, V, N) =>
+    buf_poke(Ptr, [(V >> (8*I)) /\ 255 : I in 0..N-1]).
+
+% an N-byte little-endian integer out of a byte buffer
+% (the list accumulator is a SEPARATE function: a function call in an
+% expression context commits to the first matching clause)
+peek_le(Ptr, N) = V =>
+    buf_peek(Ptr, N, Bytes),
+    le_val(Bytes, 0) = V.
+
+le_val([], _) = 0 => true.
+le_val([B|Rest], I) = B * 256**I + le_val(Rest, I + 1) => true.
+
+nth([V|_], 0) = V => true.
+nth([_|Rest], I) = V => V = nth(Rest, I - 1).

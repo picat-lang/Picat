@@ -1,0 +1,97 @@
+# exs/animation — a live GLX animation example
+
+`balls.pi` draws **N bouncing balls** in a desktop OpenGL window and
+animates them at ~60 fps, all through the lib2 FFI (`so.pi`: `so_open`,
+`so_sym`, `so_call`) — no C code of its own. It needs an X display:
+either a real one (`DISPLAY` set) or a virtual server via `xvfb-run`
+(the desktop-GL path does not work in the webasm build).
+
+## Run
+
+From the repo root (`PICATPATH` must include `lib2`):
+
+```sh
+PICATPATH=lib2 emu/picat exs/animation/balls.pi          # 12 balls, 640x480
+PICATPATH=lib2 emu/picat exs/animation/balls.pi 20       # 20 balls
+PICATPATH=lib2 emu/picat exs/animation/balls.pi 20 800 600
+```
+
+With no X server, use a virtual one (the same environment
+`test/animation_check.sh` uses):
+
+```sh
+PICATPATH=lib2 xvfb-run -a -s "-screen 0 1024x768x24" \
+    env __GLX_VENDOR_LIBRARY_NAME=mesa LIBGL_ALWAYS_SOFTWARE=1 \
+    emu/picat exs/animation/balls.pi
+```
+
+On exit the process prints the frame count and the fps.
+
+## Interaction
+
+| input                      | effect                                |
+|----------------------------|---------------------------------------|
+| `esc` or `q` in the window | quit (keysyms 65307 / 113)            |
+| the window's close button  | quit (`WM_DELETE_WINDOW`)             |
+| a mouse click              | move ball 0 to the click point        |
+| resizing the window        | the GL viewport follows (ConfigureNotify) |
+
+## What it shows (the FFI/OpenGL lessons, all discovered on the way)
+
+* **The frame loop is a Picat `while` loop with 1-element flag arrays.**
+  A `repeat`/`fail` loop would UNDO every `:=` assignment on each
+  backtrack — assignment is trailed — so the frame count, quit flag and
+  ball positions would never survive a frame.
+* **`M[K] := V` is not valid for maps** in this build (only for
+  arrays): the balls live in a `new_array` of maps mutated with
+  `put/3`.
+* **The X-event drain is a tail-recursive helper, not a loop**: the FFI
+  binds its result into a FRESH variable on every call, and a
+  pre-bound loop variable would make the `unify` fail (`drain_more` in
+  the source).
+* **Rebinding uses `:=`, not `=`**: the wall bounce does `X1 := R` —
+  `X1 = R` would unify an already-bound `X1` and fail the moment a
+  ball reaches a wall.
+* **`if Cond then ... end` FAILS when `Cond` is false**: every
+  conditional in the loop is either `if-then-elseif-...-else true end`
+  or an `(Cond -> Then ; true)` if-then-else.
+* **With no matrix transform the vertex coordinates ARE NDC** — pixel
+  coordinates are clipped away (the frame renders all black). The
+  balls are drawn with `glVertex2d` (2 doubles, the FFI's all-double
+  path) in NDC: `nx = 2*px/W - 1`, with the radius scaled separately in
+  x and y (`2/W` vs `2/H`) to keep the disc round on screen. GL y is
+  bottom-up, the model's y is top-down, so the model y is flipped.
+* **The `$`-quote passes its argument UNEVALUATED** — the FFI rejects
+  unevaluated expressions in BOTH the int and the double path — so
+  every argument is computed into a temp before the call.
+* **glClearColor is unusable** (4 doubles, the all-double path caps at
+  3 args) but its DEFAULT clear color is black, so `glClear` alone
+  gives the background. `glColor3ub` (3 ints) is the plain-integer
+  color entry point.
+* **X event layout**: the event struct fields are read straight out of
+  a byte buffer (`peek_le`): type@0, window@32, x@64, y@68,
+  width/height@72/76 (ConfigureNotify), keycode@84 (via
+  `XLookupKeysym`). The window is created with the GLX-chosen visual
+  and `event_mask = 0x20005` (KeyPress | ButtonPress |
+  StructureNotify); `XSetWMProtocols` installs `WM_DELETE_WINDOW` so
+  the close button works.
+
+## The test harness
+
+`test/animation_check.sh` (with `test/animation_ballsdump.pi`, the
+non-interactive dump variant) runs the animation under Xvfb, stops it
+after 40 frames, reads the last frame's framebuffer with
+`glReadPixels` and writes `scratch/animation_dump.ppm`; the check then
+validates the pixels (the six ball-palette colors, each at least a
+thousand pixels, on a mostly black background):
+
+```sh
+./test/animation_check.sh
+# PASS: animation demo (640x480 PPM, six discs, GL via GLX, 40 frames)
+```
+
+The dump variant is also runnable by hand:
+
+```sh
+PICATPATH=lib2 emu/picat test/animation_ballsdump.pi [OUT.ppm]
+```
