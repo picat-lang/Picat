@@ -70,6 +70,14 @@ On exit the process prints the frame count and the fps.
 * **The `$`-quote passes its argument UNEVALUATED** — the FFI rejects
   unevaluated expressions in BOTH the int and the double path — so
   every argument is computed into a temp before the call.
+* **The random init seeds `math.random(Seed)` from the wall clock +
+  pid** (libc `time(0)`/`getpid` through the FFI) so every launch
+  starts a different scene. In this module `random(N)` SEEDS the
+  generator (and returns a raw value) — the bounded draws are
+  `random(Low, High)` (ints) and `frand(Low, High)` (floats, used for
+  the per-ball speeds). Starting positions are radius-aware so discs
+  never start clipped, directions are a random angle, and the radius
+  + palette stay periodic so the pixel harness sees all six colors.
 * **glClearColor cannot be used through the FFI**: it takes GLfloats,
   but `so_call`'s `d()` marshals C doubles — the callee then reads the
   low 4 bytes of each 8-byte double, so e.g. 0.5 arrives as float 0.0
