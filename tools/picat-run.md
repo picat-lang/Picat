@@ -1,6 +1,6 @@
 # picat-run — running Picat files as executable scripts
 
-`tools/picat-run` starts a Picat program like a Python or shell script:
+<a href="picat-run" target="_blank" rel="noopener noreferrer">tools/picat-run</a> starts a Picat program like a Python or shell script:
 
 ```
 ./prog arg1 arg2
@@ -19,8 +19,8 @@ what it does not do.
 Throughout: *picat* is the Picat interpreter; *PICATPATH* is the
 colon-separated list of directories picat searches for modules
 (`import m.` loads `m.pi` from there); *the fdn build* is the
-experimental multicore FD solver build of picat in `emu/` (see
-`exs/fd_native_mt/README.md`).
+experimental multicore FD solver build of picat in <a href="../emu" target="_blank" rel="noopener noreferrer">emu/</a> (see
+<a href="../exs/fd_native_mt/README.md" target="_blank" rel="noopener noreferrer">exs/fd_native_mt/README.md</a>).
 
 ## 1. Why `#!/usr/bin/env picat` does not work
 
@@ -35,7 +35,7 @@ Two independent obstacles, both checked with the release 3.9#12 binary:
    ```
 
    The tokenizer reads `#!` as the start of an operator such as `#!=`
-   (`emu/token.c`). Unlike `%`, a `#!` line is not a comment.
+   (<a href="../emu/token.c" target="_blank" rel="noopener noreferrer">emu/token.c</a>). Unlike `%`, a `#!` line is not a comment.
 
 2. **Picat only loads files named `*.pi`.** Each of these fails with
    `existence_error`:
@@ -54,7 +54,7 @@ length limit (256 bytes on Linux >= 5.1).
 
 ## 2. The tool
 
-`tools/picat-run` is a POSIX shell script. `picat-run script [args...]`:
+<a href="picat-run" target="_blank" rel="noopener noreferrer">tools/picat-run</a> is a POSIX shell script. `picat-run script [args...]`:
 
 1. copies the script into a fresh `mktemp -d` directory as
    `<basename without .pi>.pi`, so the extension rule is met and a
@@ -72,7 +72,7 @@ length limit (256 bytes on Linux >= 5.1).
 5. deletes the temporary directory on exit (`trap ... EXIT HUP INT
    TERM`).
 
-The full source is the file `tools/picat-run` itself (16 lines).
+The full source is the file <a href="picat-run" target="_blank" rel="noopener noreferrer">tools/picat-run</a> itself (16 lines).
 
 ### Installing
 
@@ -89,7 +89,7 @@ chmod +x myscript                              # the script with the #! line
 
 ### Testing
 
-`tools/test_picat_run.sh` writes the example scripts into a temporary
+<a href="test_picat_run.sh" target="_blank" rel="noopener noreferrer">tools/test_picat_run.sh</a> writes the example scripts into a temporary
 directory and runs four cases:
 
 | case | expected |
@@ -139,7 +139,7 @@ it is put in `/etc/binfmt.d/picat.conf` (same string, systemd-binfmt).
 ## 5. What was deliberately not done
 
 Making picat's tokenizer skip a `#!` first line would be a two-line
-patch in `emu/token.c`, but it was deliberately not done:
+patch in <a href="../emu/token.c" target="_blank" rel="noopener noreferrer">emu/token.c</a>, but it was deliberately not done:
 
 - it would not reach the goal on its own: picat would still only load
   `*.pi` files, so `#!/usr/bin/env picat` (an extensionless script)

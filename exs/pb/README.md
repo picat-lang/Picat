@@ -27,8 +27,8 @@ Requirements per example:
 |---|---|
 | the solver-agnostic ones (`subset_sum`, `pigeons`, `cnf`, `knapsack`, `strict`, `mv`) | nothing beyond Picat (built-in cp/sat) |
 | the pb path of any of them | `PBSOL=<path>/roundingsat PICATPATH=<picat>/lib2` |
-| `ramsey.pi`, the benchmarks (`php_bench.pi`, `parity.pi`) | roundingsat via `PBSOL` AND `kissat` on `PATH` for the CNF comparison side |
-| `pb_test.pi` | roundingsat via `PBSOL` |
+| <a href="ramsey.pi" target="_blank" rel="noopener noreferrer">ramsey.pi</a>, the benchmarks (<a href="php_bench.pi" target="_blank" rel="noopener noreferrer">php_bench.pi</a>, <a href="parity.pi" target="_blank" rel="noopener noreferrer">parity.pi</a>) | roundingsat via `PBSOL` AND `kissat` on `PATH` for the CNF comparison side |
+| <a href="pb_test.pi" target="_blank" rel="noopener noreferrer">pb_test.pi</a> | roundingsat via `PBSOL` |
 | the five families (`php_card`, `pmodd`, `mchess`, `evencol`, `subsetcard`) | nothing beyond Picat (built-in cp/sat); the pb side needs `PBSOL`; deterministic generators (seeded LCG), sized by the command line |
 
 `PBSOL` defaults to `"roundingsat"` PATH-resolved; the satext runner
@@ -43,11 +43,11 @@ CDCL solvers:
 
 | example | pb advantage? |
 |---|---|
-| `php_matrix.pi` / `php_bench.pi` | YES, measured: the counting/cardinality class -- PHP(10) UNSAT in ~17ms on the OPB form vs ~1580ms for kissat on the clausal encoding; at N=12 the CNF path takes >300s where the OPB form stays ~10ms |
-| `parity.pi` | no solve-time gap (both instant -- the standard CNF encodings bake the counting in), but a STRUCTURAL advantage: one OPB line vs 24 MB of CNF at k=100 (the quadratic encoding blow-up) |
-| `ramsey.pi` | no -- pb LOSES on the SAT-search side (K=4, N=15: pb ~1.7s vs ~73ms for kissat on the CNF; K=4, N=17: ~11.5s vs ~204ms) |
-| `php.pi` | no -- the strict-chain (sorted) formulation makes it easy for everyone; cp's eager propagation answers instantly |
-| the small demos (`subset_sum`, `pigeons`, `cnf`, `knapsack`, `strict`, `mv`) | correctness demos, never benchmarked -- `pigeons.pi` is the same counting class as `php_matrix.pi` in principle |
+| <a href="php_matrix.pi" target="_blank" rel="noopener noreferrer">php_matrix.pi</a> / <a href="php_bench.pi" target="_blank" rel="noopener noreferrer">php_bench.pi</a> | YES, measured: the counting/cardinality class -- PHP(10) UNSAT in ~17ms on the OPB form vs ~1580ms for kissat on the clausal encoding; at N=12 the CNF path takes >300s where the OPB form stays ~10ms |
+| <a href="parity.pi" target="_blank" rel="noopener noreferrer">parity.pi</a> | no solve-time gap (both instant -- the standard CNF encodings bake the counting in), but a STRUCTURAL advantage: one OPB line vs 24 MB of CNF at k=100 (the quadratic encoding blow-up) |
+| <a href="ramsey.pi" target="_blank" rel="noopener noreferrer">ramsey.pi</a> | no -- pb LOSES on the SAT-search side (K=4, N=15: pb ~1.7s vs ~73ms for kissat on the CNF; K=4, N=17: ~11.5s vs ~204ms) |
+| <a href="php.pi" target="_blank" rel="noopener noreferrer">php.pi</a> | no -- the strict-chain (sorted) formulation makes it easy for everyone; cp's eager propagation answers instantly |
+| the small demos (`subset_sum`, `pigeons`, `cnf`, `knapsack`, `strict`, `mv`) | correctness demos, never benchmarked -- <a href="pigeons.pi" target="_blank" rel="noopener noreferrer">pigeons.pi</a> is the same counting class as <a href="php_matrix.pi" target="_blank" rel="noopener noreferrer">php_matrix.pi</a> in principle |
 
 So: the solve-time advantage is specific to the cardinality/counting
 class; the only other pb win is encoding compactness, not speed.
@@ -57,20 +57,20 @@ class; the only other pb win is encoding compactness, not speed.
 The families where roundingsat beats kissat by orders of magnitude on
 the DIRECT clausal encoding (see the pb-advantage study) were built as
 solver-agnostic examples and measured against the built-ins with
-`test/pb_families_bench.sh` (import pb / import cp / import sat, the
+<a href="../../test/pb_families_bench.sh" target="_blank" rel="noopener noreferrer">test/pb_families_bench.sh</a> (import pb / import cp / import sat, the
 import line being the only difference):
 
 | file | family | UNSAT reason |
 |---|---|---|
-| `php_card.pi` | pigeon-hole, the cardinality form (one 0/1 var per pigeon-hole pair, `>= 1` per pigeon row, `<= 1` per hole column) | pigeons > holes |
-| `pmodd.pi` | perfect matching on K_{2n+1} (one var per edge, one equation per vertex) | odd vertex count, every edge counted twice -- needs the divide rule |
-| `mchess.pi` | mutilated chessboard, even n (one var per domino placement, one equation per remaining cell; the four dominoes touching the removed corners are forced off) | black and white cell counts differ |
-| `evencol.pi` | even colouring on a random 4-regular graph with one edge subdivided (odd edge count, all degrees even; seeded LCG generator) | half of an odd number of edges |
-| `subsetcard.pi` | subset cardinality: n x n pattern with exactly 4 ones per row/column plus one extra (seeded permutation and its cyclic shifts); rows `>= half rounded up`, columns `<= half rounded down` | rows ask for 2n+1, columns allow 2n |
+| <a href="php_card.pi" target="_blank" rel="noopener noreferrer">php_card.pi</a> | pigeon-hole, the cardinality form (one 0/1 var per pigeon-hole pair, `>= 1` per pigeon row, `<= 1` per hole column) | pigeons > holes |
+| <a href="pmodd.pi" target="_blank" rel="noopener noreferrer">pmodd.pi</a> | perfect matching on K_{2n+1} (one var per edge, one equation per vertex) | odd vertex count, every edge counted twice -- needs the divide rule |
+| <a href="mchess.pi" target="_blank" rel="noopener noreferrer">mchess.pi</a> | mutilated chessboard, even n (one var per domino placement, one equation per remaining cell; the four dominoes touching the removed corners are forced off) | black and white cell counts differ |
+| <a href="evencol.pi" target="_blank" rel="noopener noreferrer">evencol.pi</a> | even colouring on a random 4-regular graph with one edge subdivided (odd edge count, all degrees even; seeded LCG generator) | half of an odd number of edges |
+| <a href="subsetcard.pi" target="_blank" rel="noopener noreferrer">subsetcard.pi</a> | subset cardinality: n x n pattern with exactly 4 ones per row/column plus one extra (seeded permutation and its cyclic shifts); rows `>= half rounded up`, columns `<= half rounded down` | rows ask for 2n+1, columns allow 2n |
 
 **Times** (the in-process `solve` call in ms, printed by the programs
 themselves via `bp.c_wall_ms`, from the 2026-10-15 sweep with
-`test/pb_families_bench.sh` on the reference machine, 60 s timeout;
+<a href="../../test/pb_families_bench.sh" target="_blank" rel="noopener noreferrer">test/pb_families_bench.sh</a> on the reference machine, 60 s timeout;
 the pb column includes the OPB write and the roundingsat spawn,
 roughly 8-10 ms of fixed overhead):
 
@@ -97,10 +97,10 @@ solvers at every tested size (php_card up to N=30: ~50 ms under the
 built-in sat and cp).  The built-in sat and cp paths do NOT use the
 direct clausal encoding -- their lowering of the cardinality/linear
 constraints carries the counting in auxiliary structure or in
-propagation, exactly as the `parity.pi` finding predicts for
+propagation, exactly as the <a href="parity.pi" target="_blank" rel="noopener noreferrer">parity.pi</a> finding predicts for
 polynomial-size encodings.  The exponential separation documented in
 the pb-advantage study is against the DIRECT clausal encoding
-(`php_bench.pi`: kissat 1.8 s at N=10, >300 s at N=12, vs ~17 ms on
+(<a href="php_bench.pi" target="_blank" rel="noopener noreferrer">php_bench.pi</a>: kissat 1.8 s at N=10, >300 s at N=12, vs ~17 ms on
 the OPB form).  The pb module's value on this class remains the
 native proof form (one linear constraint, no auxiliary vars) and the
 encoding-size gap on the weighted class.
@@ -162,19 +162,19 @@ propagate back.
 
 | file | what it shows |
 |---|---|
-| `subset_sum.pi` | choose some of `[3, 34, 4, 12, 5, 2]` summing to 9 -- one linear equality, prints the picked numbers |
-| `pigeons.pi` | 3 pigeons, 3 holes: each pigeon in exactly one hole, no hole holds two -- a permutation via cardinality constraints |
-| `cnf.pi` | a CNF formula `(a \/ b) /\ (-a \/ c) /\ (-b \/ -c)` in its native 0/1 linear form: a negated literal `1 - x` contributes `-x` and shifts the bound |
-| `knapsack.pi` | the standard knapsack-style idiom: `sum([Nums[I] * V[I] : I in 1..6]) #= 9` -- a sum over a comprehension of products |
-| `strict.pi` | strict relations with variables on both sides (`A[1] #< A[2]`, `B[1]+B[2] #< B[3]+B[4]`) -- the integrality shift applied to the whole sum |
-| `mv.pi` | multi-valued domains: `A :: 1..3` with `A[1] #< A[2]` and a weighted sum -- one-hot encoded in pb, native domains in cp/sat |
-| `ramsey.pi` | (K,K)-Ramsey graphs sized by env (`K=4 N=15 ...`): 0/1 per edge, cardinality constraints per K-subset, degree-order symmetry breaking -- SAT/UNSAT branches with independent verification; under pb a fail is UNSAT |
-| `parity.pi` | the modular subset-sum UNSAT benchmark: all weights even, the target odd -- UNSAT by pure rounding; pb answers in one MIR cut, but the standard CNF encodings make it propagation-easy too -- the separation is the quadratic encoding blow-up (24 MB of CNF vs one OPB line at k=100) |
-| `php_bench.pi` | the pigeon-hole head-to-head: the pb cardinality encoding vs the direct clausal encoding solved with kissat -- the measured ~90x speed advantage (N=10: pb 17ms vs 1580ms), and at N=12 the CNF path takes >300s where pb stays ~10ms |
-| `php.pi` | the simple pigeon-hole test, sized by the command line (`picat php.pi <holes> <pigeons>`), no timing -- the solver-agnostic body with the SAT/UNSAT branches, P hole variables with the domain 1..H and the all-different as the strict chain |
-| `php_card.pi`, `pmodd.pi`, `mchess.pi`, `evencol.pi`, `subsetcard.pi` | the five pb-advantage families as solver-agnostic examples with deterministic generators (see the section above) |
-| `php_matrix.pi` | the same test in the boolean-matrix formulation (one 0/1 var per pigeon-hole pair, the row/column cardinality constraints) -- the index-arithmetic formulation where the pb speed advantage is measured |
-| `pb_test.pi` | the battery: 30 checks over both APIs (the pigeon-hole UNSAT headline, models verified against their constraints, store hygiene, the byte-exact OPB text, the rejection tags, the one-hot encoding) |
+| <a href="subset_sum.pi" target="_blank" rel="noopener noreferrer">subset_sum.pi</a> | choose some of `[3, 34, 4, 12, 5, 2]` summing to 9 -- one linear equality, prints the picked numbers |
+| <a href="pigeons.pi" target="_blank" rel="noopener noreferrer">pigeons.pi</a> | 3 pigeons, 3 holes: each pigeon in exactly one hole, no hole holds two -- a permutation via cardinality constraints |
+| <a href="cnf.pi" target="_blank" rel="noopener noreferrer">cnf.pi</a> | a CNF formula `(a \/ b) /\ (-a \/ c) /\ (-b \/ -c)` in its native 0/1 linear form: a negated literal `1 - x` contributes `-x` and shifts the bound |
+| <a href="knapsack.pi" target="_blank" rel="noopener noreferrer">knapsack.pi</a> | the standard knapsack-style idiom: `sum([Nums[I] * V[I] : I in 1..6]) #= 9` -- a sum over a comprehension of products |
+| <a href="strict.pi" target="_blank" rel="noopener noreferrer">strict.pi</a> | strict relations with variables on both sides (`A[1] #< A[2]`, `B[1]+B[2] #< B[3]+B[4]`) -- the integrality shift applied to the whole sum |
+| <a href="mv.pi" target="_blank" rel="noopener noreferrer">mv.pi</a> | multi-valued domains: `A :: 1..3` with `A[1] #< A[2]` and a weighted sum -- one-hot encoded in pb, native domains in cp/sat |
+| <a href="ramsey.pi" target="_blank" rel="noopener noreferrer">ramsey.pi</a> | (K,K)-Ramsey graphs sized by env (`K=4 N=15 ...`): 0/1 per edge, cardinality constraints per K-subset, degree-order symmetry breaking -- SAT/UNSAT branches with independent verification; under pb a fail is UNSAT |
+| <a href="parity.pi" target="_blank" rel="noopener noreferrer">parity.pi</a> | the modular subset-sum UNSAT benchmark: all weights even, the target odd -- UNSAT by pure rounding; pb answers in one MIR cut, but the standard CNF encodings make it propagation-easy too -- the separation is the quadratic encoding blow-up (24 MB of CNF vs one OPB line at k=100) |
+| <a href="php_bench.pi" target="_blank" rel="noopener noreferrer">php_bench.pi</a> | the pigeon-hole head-to-head: the pb cardinality encoding vs the direct clausal encoding solved with kissat -- the measured ~90x speed advantage (N=10: pb 17ms vs 1580ms), and at N=12 the CNF path takes >300s where pb stays ~10ms |
+| <a href="php.pi" target="_blank" rel="noopener noreferrer">php.pi</a> | the simple pigeon-hole test, sized by the command line (`picat php.pi <holes> <pigeons>`), no timing -- the solver-agnostic body with the SAT/UNSAT branches, P hole variables with the domain 1..H and the all-different as the strict chain |
+| <a href="php_card.pi" target="_blank" rel="noopener noreferrer">php_card.pi</a>, <a href="pmodd.pi" target="_blank" rel="noopener noreferrer">pmodd.pi</a>, <a href="mchess.pi" target="_blank" rel="noopener noreferrer">mchess.pi</a>, <a href="evencol.pi" target="_blank" rel="noopener noreferrer">evencol.pi</a>, <a href="subsetcard.pi" target="_blank" rel="noopener noreferrer">subsetcard.pi</a> | the five pb-advantage families as solver-agnostic examples with deterministic generators (see the section above) |
+| <a href="php_matrix.pi" target="_blank" rel="noopener noreferrer">php_matrix.pi</a> | the same test in the boolean-matrix formulation (one 0/1 var per pigeon-hole pair, the row/column cardinality constraints) -- the index-arithmetic formulation where the pb speed advantage is measured |
+| <a href="pb_test.pi" target="_blank" rel="noopener noreferrer">pb_test.pi</a> | the battery: 30 checks over both APIs (the pigeon-hole UNSAT headline, models verified against their constraints, store hygiene, the byte-exact OPB text, the rejection tags, the one-hot encoding) |
 
 ## Running
 

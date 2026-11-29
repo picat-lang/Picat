@@ -1,10 +1,10 @@
 This folder holds the mini web examples over the generic `lib2`
-modules (`emu/generic.c`): a tiny HTTP server that answers Picat
+modules (<a href="../../emu/generic.c" target="_blank" rel="noopener noreferrer">emu/generic.c</a>): a tiny HTTP server that answers Picat
 computations, and a UDP echo pair.
 
 ## miniweb.pi -- a tiny HTTP server
 
-`miniweb.pi` serves the N-queens problem over HTTP: `GET
+<a href="miniweb.pi" target="_blank" rel="noopener noreferrer">miniweb.pi</a> serves the N-queens problem over HTTP: `GET
 /queens?n=N` answers the board as HTML (solved by the `cp` library)
 and `GET /queens?n=N&fmt=json` answers the solution as a JSON object
 (`jsonx.pi`).  Other paths answer 404, a non-integer or out-of-range
@@ -31,13 +31,13 @@ curl 'http://127.0.0.1:8907/queens?n=3'             # no solution for N=3
 curl 'http://127.0.0.1:8907/nope'                   # 404
 ```
 
-`test/miniweb_check.sh` starts the server, exercises these endpoints
+<a href="../../test/miniweb_check.sh" target="_blank" rel="noopener noreferrer">test/miniweb_check.sh</a> starts the server, exercises these endpoints
 over HTTP (including validating that the JSON answer really is a
 solution), and runs the UDP echo pair below.
 
 ## udp_echo.pi -- a UDP echo pair
 
-`udp_echo.pi` runs as a server (echoing each datagram back
+<a href="udp_echo.pi" target="_blank" rel="noopener noreferrer">udp_echo.pi</a> runs as a server (echoing each datagram back
 upper-cased) or as a client (sending one string and printing the
 reply), showing `sock_dgram`, `sock_sendto`/`sock_recvfrom` and the
 `ipv4/1` helper:

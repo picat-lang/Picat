@@ -4,10 +4,10 @@ The exact runtime the browser ships (`dist/picat.js` + `dist/picat.wasm`,
 Emscripten `RETCALL`-based B-Prolog) runs unmodified under node — no
 browser required. This folder contains:
 
-- `run_pi.js` — one-shot runner: fresh interpreter module (like a page
+- <a href="run_pi.js" target="_blank" rel="noopener noreferrer">run_pi.js</a> — one-shot runner: fresh interpreter module (like a page
   load), boots it, runs one `.pi` file, reports timing.
-- `compare.py` — drives all 101 packed examples on both the native build
-  (`emu/picat`) and the wasm build, and prints/CSV-dumps the comparison.
+- <a href="compare.py" target="_blank" rel="noopener noreferrer">compare.py</a> — drives all 101 packed examples on both the native build
+  (<a href="../../emu/picat" target="_blank" rel="noopener noreferrer">emu/picat</a>) and the wasm build, and prints/CSV-dumps the comparison.
 
 ## Prerequisites
 
@@ -69,7 +69,7 @@ Notes:
 - examples that open data files by bare name (`nn_*`, some `euler_*`)
   preload those files at the wasm FS root; for the native side the harness
   COPIES the same basenames into `headless/native_cwd/` and runs the
-  binary there (paths are generated from `DATA_SRC` in `webasm/Makefile`).
+  binary there (paths are generated from `DATA_SRC` in <a href="../Makefile" target="_blank" rel="noopener noreferrer">webasm/Makefile</a>).
   Copies, never symlinks: some nn examples save their trained nets over
   the data files (`nn_xor_train_file` writes `xor.net`), and a symlink
   would corrupt the repo copies (this has happened).
@@ -91,7 +91,7 @@ Notes:
   time, an upstream regression that 4.0b21 fixed) propagated
   `TimeoutExpired` and killed the run.
 - programs embedding an ASP block (standalone `asp` token followed by
-  newline) run in two stages via `run_asp_pi.js` and are skipped on
+  newline) run in two stages via <a href="run_asp_pi.js" target="_blank" rel="noopener noreferrer">run_asp_pi.js</a> and are skipped on
   the native side. Note the in-file `asp/1` fact helpers of the
   planner family are NOT this (no standalone `asp` token) — they are
   plain planner programs.

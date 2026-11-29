@@ -1,11 +1,11 @@
 # test/ — regression sweeps for the experimental build
 
 Scripts that test this build for regressions after changes. There are
-three groups: the `exs` samples (in `exs/` and `exs/fd_native_mt/`), the
-Hakan Kjellerstrand example tree (`test/`, this folder), and the webasm
-build headless (`webasm/headless/`).
+three groups: the `exs` samples (in <a href="../exs" target="_blank" rel="noopener noreferrer">exs/</a> and <a href="../exs/fd_native_mt" target="_blank" rel="noopener noreferrer">exs/fd_native_mt/</a>), the
+Hakan Kjellerstrand example tree (<a href="." target="_blank" rel="noopener noreferrer">test/</a>, this folder), and the webasm
+build headless (<a href="../webasm/headless" target="_blank" rel="noopener noreferrer">webasm/headless/</a>).
 
-Throughout: *this build* is the experimental picat (`emu/picat` after
+Throughout: *this build* is the experimental picat (<a href="../emu/picat" target="_blank" rel="noopener noreferrer">emu/picat</a> after
 `cd emu && make -f Makefile.linux64`); *the stock binary* is a release
 picat binary (Picat 3.9#12), e.g. `STOCK_PICAT=/path/to/picat`; the *Hakan
 tree* is a directory of `.pi` example programs, expected layout:
@@ -27,19 +27,19 @@ tree* is a directory of `.pi` example programs, expected layout:
   the normalized outputs, expects both sides to run and return 0, and
   reports the acceleration. Env: `STOCK_PICAT`, `GROUP` (cores per side,
   default 16), `TIMEOUT` (default 300 s).
-- `exs/fd_native_mt/ext_check.sh` — the external CP-SAT check
+- <a href="../exs/fd_native_mt/ext_check.sh" target="_blank" rel="noopener noreferrer">exs/fd_native_mt/ext_check.sh</a> — the external CP-SAT check
   (`FDN_EXTSOLVER=cp-sat`): every program of that folder must print the
   same output with and without the external server; the comparison is
   semantic (lines sorted, times and backtracks masked). Repo-only, no
   Hakan tree needed.
-- `pb_families_bench.sh` — the five pb-advantage families
+- <a href="pb_families_bench.sh" target="_blank" rel="noopener noreferrer">pb_families_bench.sh</a> — the five pb-advantage families
   (`exs/pb/php_card`, `pmodd`, `mchess`, `evencol`, `subsetcard`),
   each under all three solvers (import pb / cp / sat, swapped into
   temp copies): expects UNSAT everywhere, reports the wall time per
   run. Env: `PBSOL` (the roundingsat binary), `BOOST_LIB` (its boost
   runtime dir, exported as `LD_LIBRARY_PATH`), `FDN`, `TIMEOUT`
   (default 60 s), `PICAT`, `WORK` (the scratch dir for the swapped
-  copies, default `scratch/pbfam`). See `exs/pb/README.md` for the
+  copies, default <a href="../scratch/pbfam" target="_blank" rel="noopener noreferrer">scratch/pbfam</a>). See <a href="../exs/pb/README.md" target="_blank" rel="noopener noreferrer">exs/pb/README.md</a> for the
   finding.
 
 ## 2. The Hakan tree sweeps (this folder)
@@ -47,7 +47,7 @@ tree* is a directory of `.pi` example programs, expected layout:
 All four sweep every `.pi` of the Hakan tree (root, `ppl/`,
 `nn_hakank/`) and never touch the original tree: each side works on a
 fresh writable copy with any `.qi` bytecode deleted first, so no build
-ever shares compiled bytecode. The `pb` examples (`exs/pb`, which need
+ever shares compiled bytecode. The `pb` examples (<a href="../exs/pb" target="_blank" rel="noopener noreferrer">exs/pb</a>, which need
 the `pb` module and an external PB solver) are swept too, single-sided
 where the stock binary has no `pb`. Each script takes its trees and
 binaries from environment variables with defaults for the reference
@@ -82,29 +82,29 @@ workspace; override `HAKAN`/`TARGET` (the Hakan tree), `STOCK_PICAT`,
   including the native lambda syntax (`$lambda(...)`). The check mode
   compiles and lints without running and writes nothing, so the sweep
   is read-only and needs no private copies. Environments mirror
-  `fdn_exs.sh` (the `pb`/`satext` dirs get their `PICATPATH`/`PBSOL`;
+  <a href="fdn_exs.sh" target="_blank" rel="noopener noreferrer">fdn_exs.sh</a> (the `pb`/`satext` dirs get their `PICATPATH`/`PBSOL`;
   examples whose header documents `PICATPATH` compile from the repo
   root with `PICATPATH=lib2`; the rest use the preloaded lib). Known
   failures (reported as `KNOWN-FAIL`, not failing the exit code): the
   `udf_ops` family — a pre-existing lint false positive (the lint
   cannot resolve `udf.flatten` through the file's own redefined
   constraint-operator shims; the examples run fine). Env: `BIN`,
-  `PBSOL`. Logs: `scratch/compile_check/`.
+  `PBSOL`. Logs: <a href="../scratch/compile_check" target="_blank" rel="noopener noreferrer">scratch/compile_check/</a>.
 - `integration_check.sh [JOBS] [flags]` — the full fdn-integration
   verification in one command, at high parallelism (default `JOBS=128`):
   rebuilds the fdn binary (fails on any warning or error from our
   files; the vendored kis_/espresso/fann sources are exempt), runs the
-  quick checks in parallel (`fp_check.sh`, `udf_check.sh`,
-  `reif_globals_check.sh`), the inline checks in parallel (the smoke
+  quick checks in parallel (<a href="fp_check.sh" target="_blank" rel="noopener noreferrer">fp_check.sh</a>, <a href="udf_check.sh" target="_blank" rel="noopener noreferrer">udf_check.sh</a>,
+  <a href="reif_globals_check.sh" target="_blank" rel="noopener noreferrer">reif_globals_check.sh</a>), the inline checks in parallel (the smoke
   test, the float formatting, the bv objective via
-  `test/integration/coins_grid_bv.pi`, the planner family via
-  `webasm/examples/planner_ricochet.pi`), then delegates to
+  <a href="integration/coins_grid_bv.pi" target="_blank" rel="noopener noreferrer">test/integration/coins_grid_bv.pi</a>, the planner family via
+  <a href="../webasm/examples/planner_ricochet.pi" target="_blank" rel="noopener noreferrer">webasm/examples/planner_ricochet.pi</a>), then delegates to
   `fdn_exs.sh JOBS` and `divergence_parallel.sh light JOBS`. Flags:
   `--no-build`, `--skip-hakan`, `--skip-exs`, `--wasm` (also rebuilds
   the wasm and runs the headless compare), `--outdir=DIR` (default
-  `scratch/integration`). The sweep sweeps run at the 30 s/side
+  <a href="../scratch/integration" target="_blank" rel="noopener noreferrer">scratch/integration</a>). The sweep sweeps run at the 30 s/side
   timeout, so slow examples produce timeout candidates under load —
-  the script reports them and points at `divergence_reverify.sh`;
+  the script reports them and points at <a href="divergence_reverify.sh" target="_blank" rel="noopener noreferrer">divergence_reverify.sh</a>;
   only the real-regression direction (this build errors while stock
   succeeds, outside the timeouts) fails the check. Env: `PICAT` (the
   build under test), `STOCK_PICAT`, `TARGET`, `TIMEOUT`.
@@ -140,9 +140,9 @@ transparency sweeps: no `RC-DIFFERS` and no `OUTPUT-DIFFERS`).
 - `webasm/headless/run_pi.js <example.pi>` — one-shot runner: boots a
   fresh interpreter module (like a page load) and runs one `.pi` file
   under node, with timing.
-- `webasm/headless/compare.py` — drives all 100 packed examples on both
-  the native build (`emu/picat`) and the wasm build, prints the
-  comparison and dumps a CSV (`webasm/headless/results.csv`).
+- <a href="../webasm/headless/compare.py" target="_blank" rel="noopener noreferrer">webasm/headless/compare.py</a> — drives all 100 packed examples on both
+  the native build (<a href="../emu/picat" target="_blank" rel="noopener noreferrer">emu/picat</a>) and the wasm build, prints the
+  comparison and dumps a CSV (<a href="../webasm/headless/results.csv" target="_blank" rel="noopener noreferrer">webasm/headless/results.csv</a>).
 
 Prerequisites: `cd webasm && make` (→ `dist/`: picat.js, picat.wasm,
 picat.data) and `cd emu && make -f Makefile.linux64`; node and python3
@@ -153,18 +153,18 @@ or the comparison tests a stale `dist/`.
 
 | change | suites to run |
 |---|---|
-| fdn C code (`emu/fdn.c`, `fdn.h`) | `exs/fd_native_mt/dev_check_312.sh`, `test/fdn_sweep.sh`, `test/fdn_exs.sh`, `exs/fd_native_mt/ext_check.sh` |
-| external-solver code (`fdn_solver.cpp`, `fdn_cpsat.py`, `fdn_hook.pi`) | `exs/fd_native_mt/ext_check.sh`, `test/fdn_exs.sh` |
-| the reified library (`lib/global_reif.pi`) | `test/reif_globals_check.sh` (the truth-value equivalence + faithfulness of the reified globals), the 4 `exs/*/reif_*` examples; the wasm preload needs a relink (`webasm/dist` carries a copy) |
-| the pb library (`lib2/pb.pi`, `emu/satext.c`) | `test/pb_families_bench.sh` (the five families under pb/cp/sat), `exs/pb/pb_test.pi` (the battery), `exs/pb/php_bench.pi` + `exs/pb/parity.pi` (the head-to-heads) |
-| the fp library (`lib2/fp.pi`) | `test/fp_check.sh` (composition over function-terms, mapped in one pass), `exs/fp/elegant.pi` (the worked example: Newton's method, a derivative operator, an integral, a pipeline) |
-| any other C change (`emu/*.c`) | `exs/deviation_check.sh`, `webasm/headless/compare.py` (after rebuilding `dist/`) |
-| shell tools (`tools/`) | `tools/test_picat_run.sh` |
+| fdn C code (<a href="../emu/fdn.c" target="_blank" rel="noopener noreferrer">emu/fdn.c</a>, `fdn.h`) | <a href="../exs/fd_native_mt/dev_check_312.sh" target="_blank" rel="noopener noreferrer">exs/fd_native_mt/dev_check_312.sh</a>, <a href="fdn_sweep.sh" target="_blank" rel="noopener noreferrer">test/fdn_sweep.sh</a>, <a href="fdn_exs.sh" target="_blank" rel="noopener noreferrer">test/fdn_exs.sh</a>, <a href="../exs/fd_native_mt/ext_check.sh" target="_blank" rel="noopener noreferrer">exs/fd_native_mt/ext_check.sh</a> |
+| external-solver code (`fdn_solver.cpp`, `fdn_cpsat.py`, `fdn_hook.pi`) | <a href="../exs/fd_native_mt/ext_check.sh" target="_blank" rel="noopener noreferrer">exs/fd_native_mt/ext_check.sh</a>, <a href="fdn_exs.sh" target="_blank" rel="noopener noreferrer">test/fdn_exs.sh</a> |
+| the reified library (<a href="../lib/global_reif.pi" target="_blank" rel="noopener noreferrer">lib/global_reif.pi</a>) | <a href="reif_globals_check.sh" target="_blank" rel="noopener noreferrer">test/reif_globals_check.sh</a> (the truth-value equivalence + faithfulness of the reified globals), the 4 `exs/*/reif_*` examples; the wasm preload needs a relink (<a href="../webasm/dist" target="_blank" rel="noopener noreferrer">webasm/dist</a> carries a copy) |
+| the pb library (<a href="../lib2/pb.pi" target="_blank" rel="noopener noreferrer">lib2/pb.pi</a>, <a href="../emu/satext.c" target="_blank" rel="noopener noreferrer">emu/satext.c</a>) | <a href="pb_families_bench.sh" target="_blank" rel="noopener noreferrer">test/pb_families_bench.sh</a> (the five families under pb/cp/sat), <a href="../exs/pb/pb_test.pi" target="_blank" rel="noopener noreferrer">exs/pb/pb_test.pi</a> (the battery), <a href="../exs/pb/php_bench.pi" target="_blank" rel="noopener noreferrer">exs/pb/php_bench.pi</a> + <a href="../exs/pb/parity.pi" target="_blank" rel="noopener noreferrer">exs/pb/parity.pi</a> (the head-to-heads) |
+| the fp library (<a href="../lib2/fp.pi" target="_blank" rel="noopener noreferrer">lib2/fp.pi</a>) | <a href="fp_check.sh" target="_blank" rel="noopener noreferrer">test/fp_check.sh</a> (composition over function-terms, mapped in one pass), <a href="../exs/fp/elegant.pi" target="_blank" rel="noopener noreferrer">exs/fp/elegant.pi</a> (the worked example: Newton's method, a derivative operator, an integral, a pipeline) |
+| any other C change (`emu/*.c`) | <a href="../exs/deviation_check.sh" target="_blank" rel="noopener noreferrer">exs/deviation_check.sh</a>, <a href="../webasm/headless/compare.py" target="_blank" rel="noopener noreferrer">webasm/headless/compare.py</a> (after rebuilding `dist/`) |
+| shell tools (<a href="../tools" target="_blank" rel="noopener noreferrer">tools/</a>) | <a href="../tools/test_picat_run.sh" target="_blank" rel="noopener noreferrer">tools/test_picat_run.sh</a> |
 
 ## 5. Verification probes in this folder
 
-- `udfexp/` — 26 `.pi` experiments (exp1-17, plus probes) that pin down
-  the udf `$`-term semantics of `lib2/udf.pi`: one `$` per expression
+- <a href="udfexp" target="_blank" rel="noopener noreferrer">udfexp/</a> — 26 `.pi` experiments (exp1-17, plus probes) that pin down
+  the udf `$`-term semantics of <a href="../lib2/udf.pi" target="_blank" rel="noopener noreferrer">lib2/udf.pi</a>: one `$` per expression
   suffices (an unmarked nested call inside a `$`-term behaves exactly
   like the marked form), a `$`-term cannot follow an operator (exp13),
   the multi-call form is one `$`-term `$(f+g)`, 0-arity functions are
@@ -172,8 +172,8 @@ or the comparison tests a stale `dist/`.
   file is standalone: run with `PICATPATH=.:./lib2 emu/picat
   test/udfexp/expN.pi` and check the printed claim. `exp14`/`exp15`
   back up the udf doc corrections.
-- `wasmshow/show.js` — a stdout-passing variant of
-  `webasm/headless/run_asp_pi.js` for the aspic (embedded `asp...end`)
+- <a href="wasmshow/show.js" target="_blank" rel="noopener noreferrer">wasmshow/show.js</a> — a stdout-passing variant of
+  <a href="../webasm/headless/run_asp_pi.js" target="_blank" rel="noopener noreferrer">webasm/headless/run_asp_pi.js</a> for the aspic (embedded `asp...end`)
   two-shot flow on the webasm runtime under node; that variant runs the
   generated program with its stdout swallowed, this one shows the
   solution line. Usage: `node test/wasmshow/show.js <file.pi>`.

@@ -1,8 +1,8 @@
 # exs/opengl -- an OpenGL demo over the lib2 FFI
 
-`gltri.pi` renders a 256x256 image -- a red/green/blue gradient
+<a href="gltri.pi" target="_blank" rel="noopener noreferrer">gltri.pi</a> renders a 256x256 image -- a red/green/blue gradient
 triangle on a dark blue background -- with **desktop OpenGL** called
-through `lib2/so.pi` (the dynamic-loading foreign-function interface),
+through <a href="../../lib2/so.pi" target="_blank" rel="noopener noreferrer">lib2/so.pi</a> (the dynamic-loading foreign-function interface),
 and writes it to a raw PPM file (`P6`, the plain binary portable-pixmap
 format: a 15-byte ASCII header `P6\n256 256\n255\n` followed by 3 RGB
 bytes per pixel, rows top-down).
@@ -102,9 +102,9 @@ are the reason some choices look unusual:
 
 ## Requirements
 
-- The picat binary at `emu/picat` (built with the `lib2` support).
+- The picat binary at <a href="../../emu/picat" target="_blank" rel="noopener noreferrer">emu/picat</a> (built with the `lib2` support).
 - `xvfb-run` (package `xvfb` on Debian/Ubuntu) for the virtual X
   server.
 - Mesa with llvmpipe (any recent Ubuntu has it); a real X server and
   GPU also work by dropping the `xvfb-run`/env prefix.
-- No Picat-side module beyond `lib2/so.pi` (in `PICATPATH`).
+- No Picat-side module beyond <a href="../../lib2/so.pi" target="_blank" rel="noopener noreferrer">lib2/so.pi</a> (in `PICATPATH`).

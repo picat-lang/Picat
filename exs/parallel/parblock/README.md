@@ -2,13 +2,13 @@
 
 `parblock` is a small family of parallel combinators over two substrates:
 
-* **phase 0 (serial)** — module `parblock` (`lib2/parblock.pi`). The
+* **phase 0 (serial)** — module `parblock` (<a href="../../../lib2/parblock.pi" target="_blank" rel="noopener noreferrer">lib2/parblock.pi</a>). The
   contracts (task order, winner-by-satisfaction, fail-fast, drop-out,
   effect-once, detach/collect) are pinned here and are the reference
   that every PVM backend is validated *two-way* against.
 * **PVM (process-parallel)** — modules `parblock_pvm` and
-  `parblock_pvm_dyn` (`lib2/parblock_pvm.pi`, `lib2/parblock_pvm_dyn.pi`).
-  These run the same contracts on the `emu/parvm.c` fork-pool:
+  `parblock_pvm_dyn` (<a href="../../../lib2/parblock_pvm.pi" target="_blank" rel="noopener noreferrer">lib2/parblock_pvm.pi</a>, <a href="../../../lib2/parblock_pvm_dyn.pi" target="_blank" rel="noopener noreferrer">lib2/parblock_pvm_dyn.pi</a>).
+  These run the same contracts on the <a href="../../../emu/parvm.c" target="_blank" rel="noopener noreferrer">emu/parvm.c</a> fork-pool:
   `par_run*` on **mode 2** (fixed-chunk / dynamic-cursor partition) and
   the race family on **first-wins mode 2** (`bp.pvm_fork_rw`): the
   candidates fork up front and run concurrently, the first report wins
@@ -29,17 +29,17 @@ defects it pins and the adopted workarounds.
 
 | file | what it is | run |
 |---|---|---|
-| `semantics.pi` | two-way test of the **phase-0** family | `main()` |
-| `demo.pi` | runnable tour of the phase-0 family | `main()` |
-| `pvm_tasks.pi` | `par_run(NT,Tasks)` contract battery (5 cases) | `main([C, NT])` |
-| `pvm_dyn_tasks.pi` | `par_run_dyn` vs fixed `par_run` vs serial (6 cases) | `main([C, NT])` |
-| `pvm_race.pi` | raw **mode-1** portfolio substrate (`pvm_fork`/`pvm_delegate`/`pvm_report`/`pvm_collect` + `race_clause`) | `main([C, NT])` |
-| `race_pvm_tasks.pi` | first-wins mode-2 race family vs serial (13 cases) | `main =>` (full NT matrix) |
-| `race_begin_tasks.pi` | phase-2 **race block forms** (8 cases) | `main =>` (full NT matrix) |
-| `par_begin_tasks.pi` | phase-3 **par block forms** (9 cases) | `main =>` (full NT matrix) |
+| <a href="semantics.pi" target="_blank" rel="noopener noreferrer">semantics.pi</a> | two-way test of the **phase-0** family | `main()` |
+| <a href="demo.pi" target="_blank" rel="noopener noreferrer">demo.pi</a> | runnable tour of the phase-0 family | `main()` |
+| <a href="pvm_tasks.pi" target="_blank" rel="noopener noreferrer">pvm_tasks.pi</a> | `par_run(NT,Tasks)` contract battery (5 cases) | `main([C, NT])` |
+| <a href="pvm_dyn_tasks.pi" target="_blank" rel="noopener noreferrer">pvm_dyn_tasks.pi</a> | `par_run_dyn` vs fixed `par_run` vs serial (6 cases) | `main([C, NT])` |
+| <a href="pvm_race.pi" target="_blank" rel="noopener noreferrer">pvm_race.pi</a> | raw **mode-1** portfolio substrate (`pvm_fork`/`pvm_delegate`/`pvm_report`/`pvm_collect` + `race_clause`) | `main([C, NT])` |
+| <a href="race_pvm_tasks.pi" target="_blank" rel="noopener noreferrer">race_pvm_tasks.pi</a> | first-wins mode-2 race family vs serial (13 cases) | `main =>` (full NT matrix) |
+| <a href="race_begin_tasks.pi" target="_blank" rel="noopener noreferrer">race_begin_tasks.pi</a> | phase-2 **race block forms** (8 cases) | `main =>` (full NT matrix) |
+| <a href="par_begin_tasks.pi" target="_blank" rel="noopener noreferrer">par_begin_tasks.pi</a> | phase-3 **par block forms** (9 cases) | `main =>` (full NT matrix) |
 | `queens_count{,2,_multi}.pi` | n-queens counting on `par_run(NT,Tasks)` | `main([N, NT])` |
 | `ramsey_m2{,_cp}.pi` | (K,K)-Ramsey counting on `par_run` / `par_run_dyn` (SAT / CP) | `main =>` + env |
-| `parblock_env.pi` | shared helper for the ramsey files: `from_env(Name, Def) = V` (the int value of `$Name`, else `Def`) | module |
+| <a href="parblock_env.pi" target="_blank" rel="noopener noreferrer">parblock_env.pi</a> | shared helper for the ramsey files: `from_env(Name, Def) = V` (the int value of `$Name`, else `Def`) | module |
 
 `ramsey_m2` knobs come from the environment: `DYN=1` selects
 `par_run_dyn` (shared pool, cursor-claimed), `RESET` (default `1`)
@@ -48,8 +48,8 @@ at every task boundary — `RESET=0` opts out, after which only one
 count per process is sound (`NT = T`); `NT`, `K`, `N`, `T`, `M`, `O`
 as shown by its header.
 
-Probes (bug reproducers, not API demos): `bugf_probe.pi`
-(SAT Bug F zero-count poisoning), `cp_posting_probe.pi`
+Probes (bug reproducers, not API demos): <a href="bugf_probe.pi" target="_blank" rel="noopener noreferrer">bugf_probe.pi</a>
+(SAT Bug F zero-count poisoning), <a href="cp_posting_probe.pi" target="_blank" rel="noopener noreferrer">cp_posting_probe.pi</a>
 (CP constraint-posting Shapes A/B/C; drive a shape with
 `emu/picat -path lib2 <file> -g pA()`).
 
@@ -65,20 +65,20 @@ self-contained legal-move generator).
 
 | file | API | problem (self-contained) |
 |---|---|---|
-| `par_run_primes.pi` | `par_run(NT, Tasks)` | prime count in disjoint ranges `[1..10]..[31..40]` → `[4,4,2,2]`, sum = π(40) = 12 |
-| `par_run_queens.pi` | `par_run(NT, Tasks)` | N-Queens: per-first-column counts `[4,8,16,18,18,16,8,4]`, sum = A000170(8) = 92 |
-| `par_run_perft.pi` | `par_run(NT, Tasks)` | PERFT from the chess start position: 20 first-move subtrees (each perft(3)), sum = perft(4) = 197281 |
-| `race_perfect.pi` | `race_res(NT, F, Xs)` | smallest perfect number > 496 among candidates → 8128 (OEIS A000396) |
-| `map_par_totient.pi` | `map_par(NT, F, Xs)` | Euler totient φ(1..16) → `[1,1,2,2,4,2,6,4,6,4,10,4,12,6,8,8]` |
-| `par_run_collatz.pi` | `map_par(NT, F, Xs)` | Collatz stopping times stt(1..N) (A006577) + serial argmax → the record-holder (A059877); flexible `main([NT, N])` to scale the range (e.g. N = 1000000 → n = 837799, stt = 524) |
-| `map_race_mersenne.pi` | `map_race(NT, Fs, Xs)` | is `2^P-1` prime? trial-division vs Lucas-Lehmer, `P ∈ [3,5,7,11,13,19,31]` |
-| `par_any_twinprime.pi` | `par_any(NT, P, Xs)` | first twin-prime pair in `[1000..1030]` → (1019, 1021) |
-| `par_all_primegap.pi` | `par_all(NT, P, Xs)` | the 23↔29 prime gap: interior `[24..28]` composite (`ok`), 29 closes it (`[fail,29]`) |
-| `effect_twinprime.pi` | `effect1(F, A)` | report each twin pair in `[1..200]` once across two passes → 15 (not 30) |
-| `detach_primecount.pi` | `detach1(F, A)` / `collect` | deferred π(100000) = 9592 vs foreground π(100) = 25 |
-| `race_block_perfect.pi` | `race_begin` / `race_cl` / `race_end` | 3 solvers (Mersenne / σ-scan / sequence) for the next perfect > 496 → 8128 |
-| `par_block_counts.pi` | `par_begin` / `par_cl` / `par_end` | π(100), twin pairs ≤ 100, perfect numbers ≤ 100 → `[25, 8, 2]` |
-| `par_run_dyn_primes.pi` | `par_run_dyn(NT, Tasks)` | uneven prime counts `[1..50000]` + three lights → `[5133, 25, 46, 62]` |
+| <a href="par_run_primes.pi" target="_blank" rel="noopener noreferrer">par_run_primes.pi</a> | `par_run(NT, Tasks)` | prime count in disjoint ranges `[1..10]..[31..40]` → `[4,4,2,2]`, sum = π(40) = 12 |
+| <a href="par_run_queens.pi" target="_blank" rel="noopener noreferrer">par_run_queens.pi</a> | `par_run(NT, Tasks)` | N-Queens: per-first-column counts `[4,8,16,18,18,16,8,4]`, sum = A000170(8) = 92 |
+| <a href="par_run_perft.pi" target="_blank" rel="noopener noreferrer">par_run_perft.pi</a> | `par_run(NT, Tasks)` | PERFT from the chess start position: 20 first-move subtrees (each perft(3)), sum = perft(4) = 197281 |
+| <a href="race_perfect.pi" target="_blank" rel="noopener noreferrer">race_perfect.pi</a> | `race_res(NT, F, Xs)` | smallest perfect number > 496 among candidates → 8128 (OEIS A000396) |
+| <a href="map_par_totient.pi" target="_blank" rel="noopener noreferrer">map_par_totient.pi</a> | `map_par(NT, F, Xs)` | Euler totient φ(1..16) → `[1,1,2,2,4,2,6,4,6,4,10,4,12,6,8,8]` |
+| <a href="par_run_collatz.pi" target="_blank" rel="noopener noreferrer">par_run_collatz.pi</a> | `map_par(NT, F, Xs)` | Collatz stopping times stt(1..N) (A006577) + serial argmax → the record-holder (A059877); flexible `main([NT, N])` to scale the range (e.g. N = 1000000 → n = 837799, stt = 524) |
+| <a href="map_race_mersenne.pi" target="_blank" rel="noopener noreferrer">map_race_mersenne.pi</a> | `map_race(NT, Fs, Xs)` | is `2^P-1` prime? trial-division vs Lucas-Lehmer, `P ∈ [3,5,7,11,13,19,31]` |
+| <a href="par_any_twinprime.pi" target="_blank" rel="noopener noreferrer">par_any_twinprime.pi</a> | `par_any(NT, P, Xs)` | first twin-prime pair in `[1000..1030]` → (1019, 1021) |
+| <a href="par_all_primegap.pi" target="_blank" rel="noopener noreferrer">par_all_primegap.pi</a> | `par_all(NT, P, Xs)` | the 23↔29 prime gap: interior `[24..28]` composite (`ok`), 29 closes it (`[fail,29]`) |
+| <a href="effect_twinprime.pi" target="_blank" rel="noopener noreferrer">effect_twinprime.pi</a> | `effect1(F, A)` | report each twin pair in `[1..200]` once across two passes → 15 (not 30) |
+| <a href="detach_primecount.pi" target="_blank" rel="noopener noreferrer">detach_primecount.pi</a> | `detach1(F, A)` / `collect` | deferred π(100000) = 9592 vs foreground π(100) = 25 |
+| <a href="race_block_perfect.pi" target="_blank" rel="noopener noreferrer">race_block_perfect.pi</a> | `race_begin` / `race_cl` / `race_end` | 3 solvers (Mersenne / σ-scan / sequence) for the next perfect > 496 → 8128 |
+| <a href="par_block_counts.pi" target="_blank" rel="noopener noreferrer">par_block_counts.pi</a> | `par_begin` / `par_cl` / `par_end` | π(100), twin pairs ≤ 100, perfect numbers ≤ 100 → `[25, 8, 2]` |
+| <a href="par_run_dyn_primes.pi" target="_blank" rel="noopener noreferrer">par_run_dyn_primes.pi</a> | `par_run_dyn(NT, Tasks)` | uneven prime counts `[1..50000]` + three lights → `[5133, 25, 46, 62]` |
 
 ---
 
@@ -109,7 +109,7 @@ candidates are total-or-throw by language semantics.
 Same names as `parblock`, plus a leading `NT` (pool size). `NT = 0`
 falls back to the phase-0 serial combinator. The **satext rule** is the
 validation contract for the race family, named for the first-wins
-satext SAT-solver portfolio in `emu/satext.c`, which has the same
+satext SAT-solver portfolio in <a href="../../../emu/satext.c" target="_blank" rel="noopener noreferrer">emu/satext.c</a>, which has the same
 shape: candidates race and the first decisive answer wins, so a winner
 is a *model* — validate the reported value against the winner's
 contract and **never assert which candidate won** (a scheduling
@@ -160,7 +160,7 @@ race_begin(NT),
 race_end(R).                     % R = [won, I, V]
 ```
 
-See `race_begin_tasks.pi` for root-win / child-win /
+See <a href="race_begin_tasks.pi" target="_blank" rel="noopener noreferrer">race_begin_tasks.pi</a> for root-win / child-win /
 grandchild-tail-win schedules, throw-dropping, all-throw, the one-arg
 form, and the misuse-raises case across `NT ∈ {0,1,2,4}`.
 
@@ -199,7 +199,7 @@ par_end(Rs).                    % Rs = [Va, Vb]  in index order
 > serialization made it a no-op for parallelism, so it shipped no
 > benefit and was removed to keep the engine lean.)
 
-See `par_begin_tasks.pi` for exact-value, staggered (index-order-not
+See <a href="par_begin_tasks.pi" target="_blank" rel="noopener noreferrer">par_begin_tasks.pi</a> for exact-value, staggered (index-order-not
 completion-order), three-clause, thrower / all-throw (first-thrower-in
 index order), single, genuine-completion (8-queens), empty, and
 misuse-raises cases across `NT ∈ {0,1,2,4}`.

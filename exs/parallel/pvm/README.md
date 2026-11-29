@@ -1,16 +1,16 @@
 # PVM examples — achieved accelerations and run commands
 
-fork-based OR-parallel CP search (`parsearch` branch; `emu/parvm.c`): a
+fork-based OR-parallel CP search (`parsearch` branch; <a href="../../../emu/parvm.c" target="_blank" rel="noopener noreferrer">emu/parvm.c</a>): a
 Picat program wraps its existing CP search in the `bp.pvm_*` builtins
 (`fork / delegate / worker_id / chunk / claim / report / collect /
 solution`) and the facility distributes the search over up to 4096
 fork()-ed copy-on-write workers. The only inter-process state is one
 POSIX shared-memory block plus `waitpid` — see
-`../README.md` for the protocol reference.
+<a href="../README.md" target="_blank" rel="noopener noreferrer">../README.md</a> for the protocol reference.
 
 ## Running
 
-From the repository root (a `parsearch` build, `emu/picat`):
+From the repository root (a `parsearch` build, <a href="../../../emu/picat" target="_blank" rel="noopener noreferrer">emu/picat</a>):
 
 ```sh
 export PICATPATH=$PWD/lib2
@@ -101,7 +101,7 @@ tell: every failing run has a worker whose value-walk count is zero
 result above — the first round "proving" the all-zero model optimal.
 Changes inserted:
 
-- **searched-coverage check** (`emu/parvm.c`): a mode-1/3 worker that
+- **searched-coverage check** (<a href="../../../emu/parvm.c" target="_blank" rel="noopener noreferrer">emu/parvm.c</a>): a mode-1/3 worker that
   exits `pvm_collect` (or the sub-search scope exit) having searched
   **no value** now fails the session the same way a crashed worker
   does (`pvm_shm->bad`, loud `run_time_error` at the root's collect)
@@ -109,7 +109,7 @@ Changes inserted:
 - **`pvm_slot_rearm` preserves a live child's slot record** (the
   tombstone already did; the rearm wiped it — the same
   live-worker-coverage class);
-- `backpack_pvm.pi` **retries a refused round** on a fresh session
+- <a href="backpack_pvm.pi" target="_blank" rel="noopener noreferrer">backpack_pvm.pi</a> **retries a refused round** on a fresh session
   (up to 3x; every session is self-contained — a fresh fork plus a
   fresh shared block, so a retry is always sound) and prints
   `session refused (coverage guard), retry N`.
@@ -147,7 +147,7 @@ through four stages, each found by tracing a failing run:
    a worker whose scope-exit successor decision read a **stale slot
    record** while a live child still covered values nobody else
    walked — exiting 0 orphaned the child and the (a) waiter resolved
-   "exhausted" on the lie. Cure in `emu/parvm.c`: the decision now
+   "exhausted" on the lie. Cure in <a href="../../../emu/parvm.c" target="_blank" rel="noopener noreferrer">emu/parvm.c</a>: the decision now
    **cross-checks the worker's own spawn list** — a live child with
    no done record is **handed off to** (a recovery, not a refusal);
    more than one such child, or a live unreported child at a healthy
@@ -242,17 +242,17 @@ picat exs/parallel/pvm/term_report.pi
 
 | file | interface | meaning |
 |---|---|---|
-| `queens_first.pi` | args `[N] [NT] [MODE] [C] [PIN]` (defaults `10 0 3 1 0`) | N board size; NT worker budget (0 = serial); MODE 1 = C=1 OR split, 3 = value chunks; C chunk size (mode 3); PIN fixes Q[1] (0 = free) |
-| `queens_count.pi` | args `[N] [NT]` (defaults 10, serial) | all-results count over the N values of Q[1]; sweet spot NT = N |
-| `queens_count2.pi` | args `[N] [NT]` (defaults 10, serial) | count over the joint value Q[1]+N(Q[2]−1) in 1..N·N; up to N·N workers useful |
-| `ramsey_pvm.pi` | env `K= N= T=` (defaults 3, 6, 0=serial) | mode-3 first solution of the (K,K)-Ramsey graph on N vertices; SAT prints + root-verifies the graph, UNSAT proves R(K,K) ≤ N |
-| `ramsey_m2.pi` | env `K= N= T= M= O= DYN=` (defaults 3, 6/N-for-K=3, 0, 0, 0, 0) | mode-2 joint partition of the first M edge variables; static: T = 2^M workers, one 2^M-bit pattern each (window O+1..O+T, O ≥ 0); dynamic (DYN=1): T workers claim all 2^M patterns (window O+1..O+2^M) from the shared `pvm_claim` cursor; each claim is a self-contained slice solve with a `sat.reset_store()` at the claim boundary (the Bug F cure — a fresh instance right after a genuine zero count without the reset collapses to 0; on this engine the fresh-instance claim is also faster than the old build-once/replay-claim shape); every reported leaf must arrive (length check) and every worker must be alive at collection |
-| `backpack_pvm.pi` | env `N= NT=` (defaults 20, 0=serial `$max`) | mode-4 B&B: each iteration a re-armed mode-1 session racing `model + P #>= B+1`; first reporter lifts the bound by value; the exhausting session proves optimality; the root (one SAT solve per round + the retrieval solve, same process) calls `sat.reset_store()` at each round boundary and before the retrieval solve (Bug F discipline, no effect on the verified optima) |
-| `backpack_band.pi` | env `N= NT=` (defaults 20, 0) | mode-4 variant: each lift round is one re-armed mode-2 session (`pvm_fork_lb`) partitioning B+1..U into NT value bands; an all-empty round proves B optimal; NT=1 degenerates to `backpack_pvm`'s loop |
-| `term_report.pi` | none | worker reports a nested mixed ground term (ints/atoms/bool/float/bigint/lists/compounds/array); root re-materializes and verifies field by field |
+| <a href="queens_first.pi" target="_blank" rel="noopener noreferrer">queens_first.pi</a> | args `[N] [NT] [MODE] [C] [PIN]` (defaults `10 0 3 1 0`) | N board size; NT worker budget (0 = serial); MODE 1 = C=1 OR split, 3 = value chunks; C chunk size (mode 3); PIN fixes Q[1] (0 = free) |
+| <a href="queens_count.pi" target="_blank" rel="noopener noreferrer">queens_count.pi</a> | args `[N] [NT]` (defaults 10, serial) | all-results count over the N values of Q[1]; sweet spot NT = N |
+| <a href="queens_count2.pi" target="_blank" rel="noopener noreferrer">queens_count2.pi</a> | args `[N] [NT]` (defaults 10, serial) | count over the joint value Q[1]+N(Q[2]−1) in 1..N·N; up to N·N workers useful |
+| <a href="ramsey_pvm.pi" target="_blank" rel="noopener noreferrer">ramsey_pvm.pi</a> | env `K= N= T=` (defaults 3, 6, 0=serial) | mode-3 first solution of the (K,K)-Ramsey graph on N vertices; SAT prints + root-verifies the graph, UNSAT proves R(K,K) ≤ N |
+| <a href="ramsey_m2.pi" target="_blank" rel="noopener noreferrer">ramsey_m2.pi</a> | env `K= N= T= M= O= DYN=` (defaults 3, 6/N-for-K=3, 0, 0, 0, 0) | mode-2 joint partition of the first M edge variables; static: T = 2^M workers, one 2^M-bit pattern each (window O+1..O+T, O ≥ 0); dynamic (DYN=1): T workers claim all 2^M patterns (window O+1..O+2^M) from the shared `pvm_claim` cursor; each claim is a self-contained slice solve with a `sat.reset_store()` at the claim boundary (the Bug F cure — a fresh instance right after a genuine zero count without the reset collapses to 0; on this engine the fresh-instance claim is also faster than the old build-once/replay-claim shape); every reported leaf must arrive (length check) and every worker must be alive at collection |
+| <a href="backpack_pvm.pi" target="_blank" rel="noopener noreferrer">backpack_pvm.pi</a> | env `N= NT=` (defaults 20, 0=serial `$max`) | mode-4 B&B: each iteration a re-armed mode-1 session racing `model + P #>= B+1`; first reporter lifts the bound by value; the exhausting session proves optimality; the root (one SAT solve per round + the retrieval solve, same process) calls `sat.reset_store()` at each round boundary and before the retrieval solve (Bug F discipline, no effect on the verified optima) |
+| <a href="backpack_band.pi" target="_blank" rel="noopener noreferrer">backpack_band.pi</a> | env `N= NT=` (defaults 20, 0) | mode-4 variant: each lift round is one re-armed mode-2 session (`pvm_fork_lb`) partitioning B+1..U into NT value bands; an all-empty round proves B optimal; NT=1 degenerates to `backpack_pvm`'s loop |
+| <a href="term_report.pi" target="_blank" rel="noopener noreferrer">term_report.pi</a> | none | worker reports a nested mixed ground term (ints/atoms/bool/float/bigint/lists/compounds/array); root re-materializes and verifies field by field |
 
 Every negative verdict above runs on a live session: `pvm_collect`
 refuses the result (hard `run_time_error`) if any worker died, so an
 "UNSAT" / "optimal" line is trusted only when every worker reported.
 The table above is the validation matrix (worked examples + the
-capability checks in `term_report.pi`).
+capability checks in <a href="term_report.pi" target="_blank" rel="noopener noreferrer">term_report.pi</a>).
