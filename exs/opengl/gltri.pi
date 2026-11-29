@@ -28,7 +28,13 @@
 %%     by 1000) -- both plain-integer entry points,
 %%   * GLX visual/attribute lists are little-endian int arrays in
 %%     explicit byte buffers (buf_alloc/buf_poke), and handles read
-%%     back from out-buffers byte by byte (peek_le).
+%%     back from out-buffers byte by byte (peek_le),
+%%   * the window is created with the CHOSEN visual via
+%%     XCreateWindow + XCreateColormap (a window on the root's visual
+%%     does not match the context's visual and glXMakeCurrent fails on
+%%     real drivers), and every handle (Dpy, Vis, Ctx, Win, the
+%%     MakeCurrent result) is checked with a clear error instead of
+%%     marching on into a segmentation fault.
 %%
 %% The FFI is native-only: this demo does not run in the webasm build.
 
@@ -54,30 +60,73 @@ serve(W, H) =>
     so_open("libGL.so", GL),
     so_open("libc.so.6", C),
 
-    % the X display, root window, and the GLX visual
+    % the X display and root window
     so_sym(X11, "XOpenDisplay", FOpen),
     so_call(ptr, FOpen, [$p(0)], Dpy),
+    ( Dpy = 0 ->
+          println("gltri: XOpenDisplay failed -- no X server (DISPLAY unset, or Wayland without XWayland?)"),
+          fail
+    ; true ),
     so_sym(X11, "XDefaultRootWindow", FRoot),
     so_call(ptr, FRoot, [$p(Dpy)], RootWin),
+
+    % the GLX visual
     VisAttrs = int_attrs([glx_rgba(), 1, glx_doublebuffer(), 1,
                           glx_red_size(), 8, glx_green_size(), 8,
                           glx_blue_size(), 8, 0]),
     so_sym(GL, "glXChooseVisual", FChooseVisual),
     so_call(ptr, FChooseVisual, [$p(Dpy), $i(0), $p(VisAttrs)], Vis),
+    ( Vis = 0 ->
+          println("gltri: glXChooseVisual returned NULL -- no matching visual"),
+          fail
+    ; true ),
 
-    % the compatibility context and the window
+    % the compatibility context
     so_sym(GL, "glXCreateContext", FCreateContext),
     so_call(ptr, FCreateContext, [$p(Dpy), $p(Vis), $p(0), $i(1)], Ctx),
-    so_sym(X11, "XCreateSimpleWindow", FCreateWindow),
+    ( Ctx = 0 ->
+          println("gltri: glXCreateContext returned NULL"),
+          fail
+    ; true ),
+
+    % the window, created with the CHOSEN visual (not the root's): a
+    % window on the root's visual does not match the context's visual
+    % and glXMakeCurrent fails on real drivers (llvmpipe/Xvfb happens
+    % to forgive it).  XVisualInfo: the Visual* at offset 0, the depth
+    % int at offset 20; XSetWindowAttributes: background_pixmap(0),
+    % background_pixel(8), border_pixmap(16), border_pixel(24), the
+    % packed int fields bit_gravity(32), win_gravity(36),
+    % backing_store(40), backing_planes(48), backing_pixel(56),
+    % override_redirect(64), save_under(68), event_mask(80),
+    % do_not_propagate_mask(88), colormap(96), cursor(104) -- so the
+    % colormap is at 96 (buf_alloc zeroes the rest); XCreateWindow
+    % takes 12 arguments -- the FFI's maximum.
+    Visual = peek_le(Vis, 8),
+    Depth = peek_le(Vis + 20, 4),
+    so_sym(X11, "XCreateColormap", FColormap),
+    so_call(ptr, FColormap, [$p(Dpy), $p(RootWin), $p(Visual), $i(0)], Cmap),
+    buf_alloc(120, AttrsBuf),
+    poke_le(AttrsBuf + 24, 0, 8),
+    poke_le(AttrsBuf + 96, Cmap, 8),
+    so_sym(X11, "XCreateWindow", FCreateWindow),
     so_call(ptr, FCreateWindow,
             [$p(Dpy), $p(RootWin), $i(0), $i(0), $i(W), $i(H),
-             $i(0), $p(0), $p(0)], Win),
+             $i(0), $i(Depth), $i(1), $p(Visual), $i(0x200A), $p(AttrsBuf)],
+            Win),
+    ( Win = 0 ->
+          println("gltri: XCreateWindow failed"),
+          fail
+    ; true ),
     so_sym(X11, "XMapWindow", FMapWindow),
     so_call(void, FMapWindow, [$p(Dpy), $p(Win)], _),
     so_sym(X11, "XSync", FSync),
     so_call(void, FSync, [$p(Dpy), $i(0)], _),
     so_sym(GL, "glXMakeCurrent", FMakeCurrent),
-    so_call(int, FMakeCurrent, [$p(Dpy), $p(Win), $p(Ctx)], _),
+    so_call(int, FMakeCurrent, [$p(Dpy), $p(Win), $p(Ctx)], Mc),
+    ( Mc != 1 ->
+          println(to_fstring("gltri: glXMakeCurrent failed (rc %w)", Mc)),
+          fail
+    ; true ),
 
     % the drawing calls: plain-integer entry points only
     % (glColor3ub takes 3 ints 0..255, glVertex2i 2 ints; with no
@@ -132,6 +181,14 @@ serve(W, H) =>
                 [$i(0), $i(Y), $i(W), $i(1),
                  $i(gl_rgb()), $i(gl_unsigned_byte()), $p(Dst)], _)
     end,
+
+    % make the render VISIBLE: the drawing went into the BACK buffer
+    % (the visual is double-buffered), which is what glReadPixels read
+    % above -- the window displays the FRONT buffer, so without
+    % glXSwapBuffers the window stays black while the PPM looks fine
+    so_sym(GL, "glXSwapBuffers", FSwap),
+    so_call(void, FSwap, [$p(Dpy), $p(Win)], _),
+
     Hdr = to_fstring("P6\n%w %w\n255\n", W, H),
     so_sym(C, "fopen", FFopen),
     so_sym(C, "fwrite", FFwrite),
@@ -143,8 +200,14 @@ serve(W, H) =>
     println(to_fstring("gltri: %wx%w written to gltri.ppm (GL %s)",
                        W, H, Version)),
 
+    % keep the window up for 5 seconds so the render is visible on a
+    % real screen (the window is mapped; closing the display destroys
+    % it), then close
+    so_sym(C, "usleep", FUsleep),
+    so_call(void, FUsleep, [$i(5000000)], _),
+
     % cleanup
-    buf_free(VisAttrs), buf_free(PxB),
+    buf_free(VisAttrs), buf_free(AttrsBuf), buf_free(PxB),
     so_close(C), so_close(GL), so_close(X11).
 
 % a little-endian int attribute list (Xlib ints are 4 bytes)
@@ -154,13 +217,21 @@ int_attrs(KVs) = Ptr =>
     buf_alloc(length(Bytes), Ptr),
     buf_poke(Ptr, Bytes).
 
+% an N-byte little-endian integer into a byte buffer
+poke_le(Ptr, V, N) =>
+    buf_poke(Ptr, [(V >> (8*I)) /\ 255 : I in 0..N-1]).
+
 % an N-byte little-endian integer out of a byte buffer
+% (the list accumulator is a SEPARATE function: a function call in an
+% expression context commits to the first matching clause, so a
+% recursive call that must hit the list clauses cannot share the name
+% with this pointer clause)
 peek_le(Ptr, N) = V =>
     buf_peek(Ptr, N, Bytes),
-    peek_le(Bytes, 0) = V.
+    le_val(Bytes, 0) = V.
 
-peek_le([], _) = 0 => true.
-peek_le([B|Rest], I) = B * 256**I + peek_le(Rest, I + 1) => true.
+le_val([], _) = 0 => true.
+le_val([B|Rest], I) = B * 256**I + le_val(Rest, I + 1) => true.
 
 % a NUL-terminated char* out of the FFI pointer (peek 64, cut at NUL)
 peek_cstr(Ptr) = S =>

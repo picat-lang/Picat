@@ -262,7 +262,7 @@ int c_so_call(void)
     DEREF(lst);
     while (ISLIST(lst)) {
         BPLONG e = FOLLOW((BPLONG_PTR)UNTAGGED_ADDR(lst));
-        if (n >= GENERIC_MAX_ARGS) return BP_FALSE;
+        if (n > GENERIC_MAX_ARGS) return BP_FALSE;
         tmps[n] = NULL; isd[n] = 0;
         if (generic_functor_is(e, "i", 1) || generic_functor_is(e, "u", 1) ||
             generic_functor_is(e, "p", 1)) {

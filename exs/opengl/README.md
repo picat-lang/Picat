@@ -55,17 +55,25 @@ Or simply run the check script, which wraps the same command:
    `[GLX_RGBA(4), 1, GLX_DOUBLEBUFFER(5), 1, GLX_RED_SIZE(8), 8,
    GLX_GREEN_SIZE(9), 8, GLX_BLUE_SIZE(10), 8, 0]` -- note these GLX
    constants are *small* integers (unlike the `0x`-style GL enums).
-4. `glXCreateContext` (direct rendering), `XCreateSimpleWindow`
-   (9 arguments -- the reason the FFI supports up to 12),
-   `XMapWindow`, `XSync`, and `glXMakeCurrent`.
+4. `glXCreateContext` (direct rendering), then the window, created
+   with the **chosen visual** via `XCreateColormap` + `XCreateWindow`
+   (the `XSetWindowAttributes` colormap at offset 96) -- a window on
+   the root's visual does not match the context's visual and
+   `glXMakeCurrent` fails on real drivers (llvmpipe/Xvfb happens to
+   forgive it, a real NVIDIA/GPU display does not).  Every handle
+   (`Dpy`, `Vis`, `Ctx`, `Win`, the `glXMakeCurrent` result) is
+   checked with a clear error instead of marching on into a
+   segmentation fault.  `XMapWindow`, `XSync`, `glXMakeCurrent`.
 5. Draw with plain-integer entry points only: `glViewport`,
    `glGetString(GL_VERSION)`, `glClear`, and two `glBegin(GL_TRIANGLES)`
    blocks -- a covering background triangle in dark blue and the
    gradient triangle (per-vertex colors red, green, blue).
 6. Read the pixels back row by row with `glReadPixels` (rows read
-   bottom-up and stored top-down), write the PPM with
-   `fopen`/`fwrite`/`fclose` from libc, print one summary line, and
-   clean up (`buf_free`, `so_close`).
+   bottom-up and stored top-down), make the render visible with
+   `glXSwapBuffers`, write the PPM with `fopen`/`fwrite`/`fclose`
+   from libc, print one summary line, keep the window up for
+   **5 seconds** (libc `usleep`), and clean up (`buf_free`,
+   `so_close`).
 
 ## Quirks that shaped this demo
 
@@ -76,6 +84,37 @@ are the reason some choices look unusual:
   no-op (a glvnd dispatch quirk); through GLX it draws. EGL would also
   work for modern (shader-based) rendering, but this demo sticks to
   the user's requirement: full desktop OpenGL via GLX.
+- **The drawing goes into the BACK buffer -- `glXSwapBuffers` is what
+  makes it visible.** The visual is double-buffered (`GLX_DOUBLEBUFFER`):
+  `glBegin`/`glEnd` render into the back buffer, which is what
+  `glReadPixels` reads (so the PPM is correct), but the window
+  displays the FRONT buffer -- without `glXSwapBuffers(dpy, win)` the
+  window stays black while the PPM looks fine. The demo swaps after
+  the read (the back-buffer content is undefined after a swap, so the
+  read must come first).
+- **The 12-argument call is the FFI's maximum, inclusive.**
+  `XCreateWindow` takes 12 arguments; the FFI's arg-count check
+  originally read `n >= MAX_ARGS`, which silently rejected exactly the
+  12-argument call (the effective maximum was 11).  The check is now
+  `n > MAX_ARGS`, so 12 arguments work.
+- **A function call in an expression context commits to the first
+  matching clause.**  The demo's `peek_le` originally mixed the
+  pointer clause and the list clauses under one name; the recursive
+  list call matched the pointer clause first (committed),
+  `buf_peek(list)` failed, and the list clauses were never reached --
+  a silent failure.  The list accumulator is now a separate function
+  (`le_val`), which is the general Picat lesson: a recursive call that
+  must hit different clauses cannot rely on clause order from an
+  expression context.
+- **Wayland: works under XWayland, not on pure Wayland.** The demo is
+  X11/GLX by design. On a Wayland desktop with XWayland (the X11
+  compatibility layer GNOME/KDE/Sway ship by default) it runs
+  unchanged: XWayland *is* an X server, `DISPLAY` points at it and
+  Mesa provides GLX there. On a pure-Wayland setup (no XWayland)
+  `XOpenDisplay` fails and there is no GLX — the Wayland-native path
+  would be EGL, which this demo deliberately does not use. Either way
+  no visible display is needed: under `xvfb-run` it works headless
+  (what `test/opengl_check.sh` does).
 - **Integer vertex coordinates are NDC.** With no matrix transform,
   `glVertex2i` coordinates are used directly as normalized device
   coordinates in `[-1,1]`, so the triangles use values like -1, 0, 1,
