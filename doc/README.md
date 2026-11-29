@@ -21,6 +21,7 @@ The upstream Picat User Guide lives at
 | guide | feature |
 |---|---|
 | [api_index.md](api_index.md) | the alphabetical index of every new call (start here to look one up) |
+| <a href="gog.md" target="_blank" rel="noopener noreferrer">gog.md</a> | Charts: the renderer-agnostic `surface` contract and the `gog` mini grammar of graphics with the CP-solved axis label layout |
 | <a href="satext.md" target="_blank" rel="noopener noreferrer">satext.md</a> | External SAT solvers and the first-wins racing portfolio (`solve` served by kissat, CaDiCaL, CryptoMiniSat, ...; solvers raced on one CNF) |
 | <a href="webasm.md" target="_blank" rel="noopener noreferrer">webasm.md</a> | Picat in a browser — the wasm32/emscripten build and the editor/terminal web page |
 | <a href="parblock.md" target="_blank" rel="noopener noreferrer">parblock.md</a> | Structured concurrency: `parblock`/`parblock_pvm`/`parblock_pvm_dyn` over the fork()-based PVM substrate |
@@ -45,7 +46,8 @@ The upstream Picat User Guide lives at
   <a href="../exs/parallel/README.md" target="_blank" rel="noopener noreferrer">exs/parallel/README.md</a> and
   <a href="../exs/parallel/pvm/README.md" target="_blank" rel="noopener noreferrer">exs/parallel/pvm/README.md</a>.
 - **Release tooling** — <a href="../tools/make_release_tgz.sh" target="_blank" rel="noopener noreferrer">tools/make_release_tgz.sh</a> cuts the
-  self-contained, statically linked linux64 package in `releases/`
+  self-contained, dynamically linked linux64 package (glibc >= 2.38 +
+  libstdc++) in `releases/`
   (one package, always current) and verifies it; <a href="../tools/picat-run" target="_blank" rel="noopener noreferrer">tools/picat-run</a> is
   the executable-script wrapper (<a href="scripts.md" target="_blank" rel="noopener noreferrer">scripts.md</a>).
 - **`lib_by_llm/`** — small LLM-generated graph predicates (`mst`,

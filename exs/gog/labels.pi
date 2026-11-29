@@ -1,0 +1,31 @@
+%% labels.pi -- the CP label layout showcase with lib2/gog.pi.
+%%
+%% Long axis labels that do not fit side by side: inside gog.pi the
+%% constraint solver picks an orientation per label (horizontal or
+%% rotated by 90 degrees) so that no two labels overlap and the number
+%% of rotated labels is minimal.  With these 8 long names the solver
+%% alternates horizontal/rotated (4 rotations is the minimum: every
+%% pair of horizontal labels would overlap at this spacing).
+%%
+%% Run from the repo root with PICATPATH including lib2:
+%%
+%%     PICATPATH=lib2 emu/picat exs/gog/labels.pi
+%%
+%% -> labels.ppm (a P6 PPM image).
+
+import gog.
+import surface.
+
+main =>
+    Spec = new_map([
+        geom  = bar,
+        data  = [("temperature-sensor-a", 12), ("temperature-sensor-b", 19),
+                 ("pressure-gauge-x", 3), ("pressure-gauge-y", 8),
+                 ("humidity-meter-1", 14), ("humidity-meter-2", 11),
+                 ("flow-rate-alpha", 22), ("flow-rate-beta", 7)],
+        title = "Sensor readings",
+        xlab  = "Sensor", ylab = "Value",
+        fill  = col_steel()
+    ]),
+    gog_render(Spec, "labels.ppm"),
+    println("labels: labels.ppm written").

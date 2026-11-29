@@ -1,0 +1,36 @@
+%% lines.pi -- line, point and area geoms with lib2/gog.pi.
+%%
+%% Three charts from the same synthetic series: a line plot with
+%% markers, a point cloud, and a filled area.  The x data is numeric,
+%% so the ticks are nice values (steps of 1, 2 or 5 x 10^k).
+%%
+%% Run from the repo root with PICATPATH including lib2:
+%%
+%%     PICATPATH=lib2 emu/picat exs/gog/lines.pi
+%%
+%% -> line.ppm, point.ppm, area.ppm (P6 PPM images).
+
+import gog.
+import surface.
+
+main =>
+    Data = [(1, 20), (2, 34), (3, 28), (4, 45), (5, 51), (6, 47), (7, 62)],
+    gog_render(new_map([geom = line,
+                        data = Data,
+                        title = "Series",
+                        xlab = "t", ylab = "v",
+                        fill = col_steel()]),
+               "line.ppm"),
+    gog_render(new_map([geom = point,
+                        data = Data,
+                        title = "Points",
+                        xlab = "t", ylab = "v",
+                        fill = col_orange()]),
+               "point.ppm"),
+    gog_render(new_map([geom = area,
+                        data = Data,
+                        title = "Area",
+                        xlab = "t", ylab = "v",
+                        fill = col_green()]),
+               "area.ppm"),
+    println("lines: line.ppm, point.ppm, area.ppm written").

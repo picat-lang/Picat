@@ -1,0 +1,150 @@
+/*
+ * Copyright (C) 2026, the Picat experimental contributors.
+ *
+ * surface_gl.pi -- show a surface (lib2/surface.pi) in a GLX window.
+ *
+ * Native only (the FFI is not in the webasm build; there the same
+ * surface matrix goes to a browser canvas instead).  The GLX sequence
+ * is the one proven by exs/opengl/gltri.pi: the window is created with
+ * the CHOSEN visual (XCreateColormap + XCreateWindow, the
+ * XSetWindowAttributes colormap at offset 96), every handle is checked,
+ * and glXSwapBuffers makes the render visible (the back buffer holds
+ * the frame, the window shows the front).
+ *
+ * Main predicates:
+ *
+ *   surface_show(S)          -- hold the window for 5 seconds
+ *   surface_show(S, Ms)      -- hold it for Ms milliseconds
+ *
+ * The surface's pixel matrix is converted once (rows reversed to
+ * GL's bottom-up order, 3 bytes per pixel, GL_UNPACK_ALIGNMENT = 1)
+ * and drawn with glRasterPos2i(-1, -1) + glDrawPixels.
+ */
+
+module surface_gl.
+
+import surface.
+import so.
+import util.
+
+surface_show(S) => surface_show(S, 5000).
+
+surface_show(S, Ms) =>
+    W = surface_width(S), H = surface_height(S),
+    so_open("libX11.so.6", X11),
+    so_open("libGL.so", GL),
+    so_open("libc.so.6", C),
+
+    % the X display
+    so_sym(X11, "XOpenDisplay", FOpen),
+    so_call(ptr, FOpen, [$p(0)], Dpy),
+    ( Dpy = 0 ->
+          println("surface_gl: XOpenDisplay failed -- no X display (DISPLAY unset, or Wayland without XWayland?)"),
+          fail
+    ; true ),
+
+    % the GLX visual: RGBA, double-buffered, 8 bits per channel
+    VisAttrs = int_attrs([4, 1, 5, 1, 8, 8, 9, 8, 11, 8, 0]),
+    so_sym(GL, "glXChooseVisual", FChooseVisual),
+    so_call(ptr, FChooseVisual, [$p(Dpy), $i(0), $p(VisAttrs)], Vis),
+    ( Vis = 0 ->
+          println("surface_gl: glXChooseVisual returned NULL"),
+          fail
+    ; true ),
+    so_sym(X11, "XDefaultRootWindow", FRoot),
+    so_call(ptr, FRoot, [$p(Dpy)], RootWin),
+
+    % the compatibility context
+    so_sym(GL, "glXCreateContext", FCreateContext),
+    so_call(ptr, FCreateContext, [$p(Dpy), $p(Vis), $p(0), $i(1)], Ctx),
+    ( Ctx = 0 ->
+          println("surface_gl: glXCreateContext returned NULL"),
+          fail
+    ; true ),
+
+    % the window with the CHOSEN visual (a window on the root's visual
+    % does not match the context and glXMakeCurrent fails on real
+    % drivers).  XVisualInfo: the Visual* at offset 0, the depth int at
+    % offset 20; XSetWindowAttributes: the colormap at offset 96 (after
+    % the packed int fields); XCreateWindow takes 12 arguments -- the
+    % FFI's maximum.
+    Visual = peek_le(Vis, 8),
+    Depth = peek_le(Vis + 20, 4),
+    so_sym(X11, "XCreateColormap", FColormap),
+    so_call(ptr, FColormap, [$p(Dpy), $p(RootWin), $p(Visual), $i(0)], Cmap),
+    buf_alloc(120, AttrsBuf),
+    poke_le(AttrsBuf + 24, 0, 8),
+    poke_le(AttrsBuf + 96, Cmap, 8),
+    so_sym(X11, "XCreateWindow", FCreateWindow),
+    so_call(ptr, FCreateWindow,
+            [$p(Dpy), $p(RootWin), $i(0), $i(0), $i(W), $i(H),
+             $i(0), $i(Depth), $i(1), $p(Visual), $i(0x200A), $p(AttrsBuf)],
+            Win),
+    ( Win = 0 ->
+          println("surface_gl: XCreateWindow failed"),
+          fail
+    ; true ),
+    so_sym(X11, "XMapWindow", FMapWindow),
+    so_call(void, FMapWindow, [$p(Dpy), $p(Win)], _),
+    so_sym(X11, "XSync", FSync),
+    so_call(void, FSync, [$p(Dpy), $i(0)], _),
+    so_sym(GL, "glXMakeCurrent", FMakeCurrent),
+    so_call(int, FMakeCurrent, [$p(Dpy), $p(Win), $p(Ctx)], Mc),
+    ( Mc != 1 ->
+          println(to_fstring("surface_gl: glXMakeCurrent failed (rc %w)", Mc)),
+          fail
+    ; true ),
+
+    % the pixels: rows reversed to GL's bottom-up order, 3 bytes per
+    % pixel; glRasterPos2i(-1, -1) puts the raster position at the
+    % window's bottom-left (object space, identity matrices)
+    Bytes = [B : Y in H - 1..-1..0, X in 0..W - 1,
+             P = surface_px_get(S, X, Y), B in [r_of(P), g_of(P), b_of(P)]],
+    buf_alloc(3 * W * H, Buf),
+    buf_poke(Buf, Bytes),
+    so_sym(GL, "glPixelStorei", FPixelStorei),
+    so_call(void, FPixelStorei, [$i(0x0CF5), $i(1)], _),
+    so_sym(GL, "glRasterPos2i", FRasterPos),
+    so_call(void, FRasterPos, [$i(-1), $i(-1)], _),
+    so_sym(GL, "glDrawPixels", FDrawPixels),
+    so_call(void, FDrawPixels,
+            [$i(W), $i(H), $i(0x1907), $i(0x1401), $p(Buf)], _),
+    so_sym(GL, "glFinish", FFinish),
+    so_call(void, FFinish, [], _),
+
+    % make it visible: the drawing went into the back buffer, the
+    % window displays the front buffer
+    so_sym(GL, "glXSwapBuffers", FSwap),
+    so_call(void, FSwap, [$p(Dpy), $p(Win)], _),
+
+    % the hold: Ms is precomputed because a $-structure does NOT
+    % evaluate plain arithmetic in its arguments ($i(Ms * 1000) would
+    % build the unevaluated term and the FFI would reject it)
+    Us = Ms * 1000,
+    so_sym(C, "usleep", FUsleep),
+    so_call(void, FUsleep, [$i(Us)], _),
+
+    buf_free(VisAttrs),
+    buf_free(AttrsBuf),
+    buf_free(Buf),
+    so_close(C), so_close(GL), so_close(X11).
+
+% an N-byte little-endian integer attribute list (Xlib ints are 4 bytes)
+int_attrs(KVs) = Ptr =>
+    Bytes = flatten([[X /\ 255, (X >> 8) /\ 255,
+                      (X >> 16) /\ 255, (X >> 24) /\ 255] : X in KVs]),
+    buf_alloc(length(Bytes), Ptr),
+    buf_poke(Ptr, Bytes).
+
+% an N-byte little-endian integer into a byte buffer
+poke_le(Ptr, V, N) =>
+    buf_poke(Ptr, [(V >> (8 * I)) /\ 255 : I in 0..N - 1]).
+
+% an N-byte little-endian integer out of a byte buffer (the proven
+% gltri helper: peek N bytes, fold them little-endian)
+peek_le(Ptr, N) = V =>
+    buf_peek(Ptr, N, Bytes),
+    le_val(Bytes, 0) = V.
+
+le_val([], _) = 0 => true.
+le_val([B | Rest], I) = B * 256 ** I + le_val(Rest, I + 1) => true.

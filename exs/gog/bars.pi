@@ -1,0 +1,30 @@
+%% bars.pi -- a bar chart with lib2/gog.pi (the mini grammar of
+%% graphics over lib2/surface.pi).
+%%
+%% The spec is a Picat map: geom, data (a list of rows), the x/y field
+%% indices, title/axis labels, and the fill (a fixed color here).  The
+%% x tick labels are laid out by the CP solver inside gog.pi: each
+%% label is either horizontal or rotated by 90 degrees, no two labels
+%% overlap, and the number of rotated labels is minimised.
+%%
+%% Run from the repo root with PICATPATH including lib2:
+%%
+%%     PICATPATH=lib2 emu/picat exs/gog/bars.pi
+%%
+%% -> bars.ppm (a P6 PPM image; convert to PNG:  convert bars.ppm
+%%    bars.png).
+
+import gog.
+import surface.
+
+main =>
+    Spec = new_map([
+        geom  = bar,
+        data  = [(january, 12), (february, 19), (march, 3), (april, 8),
+                 (may, 14), (june, 11), (july, 22), (august, 7)],
+        title = "Monthly values",
+        xlab  = "Month", ylab = "Value",
+        fill  = col_steel()
+    ]),
+    gog_render(Spec, "bars.ppm"),
+    println("bars: bars.ppm written").

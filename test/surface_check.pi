@@ -1,0 +1,47 @@
+/*
+ * surface_check.pi -- the lib2/surface.pi primitive check: draw a
+ * sample image and probe the pixels back through the surface API.
+ *
+ * Run from the repo root:
+ *
+ *     PICATPATH=lib2 emu/picat test/surface_check.pi
+ *
+ * Prints "ok:" / "FAIL:" per probe; the shell wrapper
+ * test/surface_check.sh fails on any FAIL.
+ */
+
+import surface.
+
+main =>
+    S = surface_new(100, 60),
+    surface_line(S, 5, 5, 90, 40, col_red()),
+    surface_fill_rect(S, 10, 45, 20, 10, col_steel()),
+    surface_rect(S, 35, 45, 15, 10, col_black()),
+    surface_fill_circle(S, 60, 50, 6, col_green()),
+    surface_fill_poly(S, [75, 95, 85], [45, 45, 58], col_orange()),
+    surface_text(S, 5, 2, "Hello World 42!", col_black()),
+    surface_text(S, 99, 2, "R", col_blue(), 1, "tr"),
+    surface_text_rot90(S, 98, 12, "Y-axis", col_dgray()),
+    chk(surface_px_get(S, 47, 22) == col_red(), "line"),
+    chk(surface_px_get(S, 10, 50) == col_steel(), "fill rect"),
+    chk(surface_px_get(S, 35, 45) == col_black(), "rect border"),
+    chk(surface_px_get(S, 60, 50) == col_green(), "circle"),
+    chk(surface_px_get(S, 85, 50) == col_orange(), "poly"),
+    chk(surface_text_width(S, "Hello World 42!") == 89, "text width"),
+    chk(surface_px_get(S, 0, 0) == col_white(), "corner"),
+    chk(surface_px_get(S, 95, 2) == col_blue(), "tr text"),
+    chk(surface_px_get(S, 98, 12) == col_dgray(), "rot90"),
+    chk(surface_px_get(S, 50, 60) == col_white(), "clip out"),
+    % the sub-view shares the pixels and translates the coordinates
+    Sub = surface_sub(S, 10, 45, 20, 10),
+    chk(surface_px_get(Sub, 0, 5) == col_steel(), "sub view"),
+    chk(surface_width(Sub) == 20, "sub width"),
+    chk(surface_height(Sub) == 10, "sub height"),
+    % the PPM bytes: P6 header fields and the byte count
+    Chk = surface_bytes(S),
+    println(to_fstring("bytes: %w", Chk.length)),
+    chk(Chk.length == 100 * 60 * 3, "bytes count").
+
+chk(T, What) =>
+    (T -> println(to_fstring("ok: %s", What))
+    ;      println(to_fstring("FAIL: %s", What))).

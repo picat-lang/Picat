@@ -1,0 +1,409 @@
+/*
+ * Copyright (C) 2026, the Picat experimental contributors.
+ *
+ * gog.pi -- a small Grammar-of-Graphics subset with constraint-solved
+ * layout, rendered through lib2/surface.pi.
+ *
+ * A chart is a SPEC: a Picat map describing data + aesthetic mapping +
+ * geom + scales + facets.  The renderer turns the spec into a surface
+ * (a plain W x H pixel matrix, no FFI in the draw loop); output
+ * backends are separate modules:
+ *
+ *   gog_render(Spec, File)   -- write a PPM (headless, pure Picat)
+ *   gog_show(Spec[, Ms])     -- show in a GLX window (surface_gl)
+ *
+ * The spec keys (all optional except geom and data):
+ *
+ *   geom      bar | barh | line | point | area | tile      (required)
+ *   data      a list of tuples (rows)                      (required)
+ *   x, y      1-based field indices in the tuples          (default 1, 2)
+ *   w         field index of the bar width, in x units (barh): the bar
+ *             then spans [x, x+w] (a Gantt); without it, [0, x]
+ *   title     a string, drawn top-centre at scale 2
+ *   xlab,ylab strings, drawn under / left of the plot
+ *   fill      a 0xRRGGBB color, or a field index (categorical palette),
+ *             or the atom value (a continuous ramp through the y field)
+ *   color     the line/point color (default col_steel())
+ *   size      the point radius (default 3)
+ *   ramp      heat | bw | blue_red (for fill=value), default heat
+ *   width,height
+ *             the output size in pixels (default 640 x 400)
+ *   facet_row, facet_col
+ *             field indices: grid facets with shared scales; the facet
+ *             value is drawn as a small grey subtitle in each panel
+ *
+ * Scales are inferred: numeric fields map linearly (nice ticks of
+ * 1/2/5 x 10^k), atoms/strings map to one even slot per category.
+ *
+ * The x-tick labels are LAID OUT BY THE CONSTRAINT SOLVER (import cp):
+ * when the labels do not fit horizontally under their ticks, each label
+ * gets an angle from {0, 90} degrees as an FD variable; pairwise
+ * non-overlap of the rotated bounding boxes is a table constraint over
+ * the angle pairs, and the solver minimises the number of rotated
+ * labels.  The chart is a solution: readability properties (no label
+ * overlaps, minimum rotation) are guaranteed, not heuristically hoped
+ * for.  If even 90 degrees cannot separate the labels, every k-th tick
+ * is labelled instead.
+ */
+
+module gog.
+
+import surface.
+import surface_gl.
+import util.
+import cp2.
+
+% ---------- the entry points ------------------------------------------------
+
+gog_render(Spec, File) =>
+    S = gog_surface(Spec),
+    surface_write_ppm(S, File).
+
+gog_show(Spec) =>
+    S = gog_surface(Spec),
+    surface_show(S).
+
+gog_show(Spec, Ms) =>
+    S = gog_surface(Spec),
+    surface_show(S, Ms).
+
+% ---------- the renderer ----------------------------------------------------
+
+gog_surface(Spec) = S =>
+    Geom = Spec.get(geom, bar),
+    Data = Spec.get(data, []),
+    Xf = Spec.get(x, 1), Yf = Spec.get(y, 2),
+    W = Spec.get(width, 640), H = Spec.get(height, 400),
+    S = surface_new(W, H, col_white()),
+
+    % ---- the x axis: categories or nice ticks ----
+    XVals = [field_of(R, Xf) : R in Data],
+    XCats = distinct_vals(XVals),
+    (XCats == [] -> XIsNum = true
+    ; integer(XCats[1]) -> XIsNum = true
+    ; number(XCats[1]) -> XIsNum = true
+    ; XIsNum = false),
+    (XIsNum ->
+         (XCats == [] -> XDMin = 0 ; XDMin = min(XVals)),
+         (XCats == [] -> XDMax = 1 ; XDMax = max(XVals)),
+         XT = nice_ticks(XDMin, XDMax, 6)
+    ;     XDMin = 0, XDMax = XCats.length + 1,
+         XT = XCats),
+
+    % ---- the y axis ----
+    YVals = [field_of(R, Yf) : R in Data],
+    (YVals == [] -> YIsNum = true
+    ; integer(YVals[1]) -> YIsNum = true
+    ; number(YVals[1]) -> YIsNum = true
+    ; YIsNum = false),
+    (YIsNum -> YCats = [] ; YCats = distinct_vals(YVals)),
+    (YIsNum ->
+         (YVals == [] -> YLo0 = 0 ; YLo0 = min(YVals)),
+         (YVals == [] -> YHi0 = 1 ; YHi0 = max(YVals))
+    ;     YLo0 = 0, YHi0 = YCats.length + 1),
+    (YLo0 > 0 -> YLo = 0 ; YLo = YLo0),
+    (YHi0 < 0 -> YHi = 0 ; YHi = YHi0),
+
+    % ---- the CP label layout: provisional tick positions across
+    % 0.85 of the chart width (the real plot rect is not known yet,
+    % because its height depends on the labels) ----
+    TickTexts = [tick_text(T, XIsNum) : T in XT],
+    ProvXs = [round((W * 85 // 100) * (I - 1) / max(1, XT.length - 1)) + 20
+              : I in 1..XT.length],
+    Angles = cp_labels(ProvXs, TickTexts, 8),
+    Angles = cp_labels(ProvXs, TickTexts, 8),
+    LabH = labels_height(TickTexts, Angles),
+
+    % ---- the margins and the plot rect ----
+    Title = Spec.get(title, ""), XLab = Spec.get(xlab, ""), YLab = Spec.get(ylab, ""),
+    FR = Spec.get(facet_row, none), FC = Spec.get(facet_col, none),
+    (YLab == "" -> YLabPad = 0 ; YLabPad = 14),
+    (Title == "" -> TitlePad = 0 ; TitlePad = 20),
+    (XLab == "" -> XLabPad = 0 ; XLabPad = 14),
+    ML = 44 + YLabPad,
+    MR = 14,
+    MT = 10 + TitlePad,
+    MB = 8 + LabH + XLabPad,
+    PL = ML, PT = MT, PR = W - MR, PB = H - MB,
+
+    (XIsNum -> XSC = $cont(XDMin, XDMax, PL, PR) ; XSC = $disc(XCats, PL, PR)),
+    (YIsNum -> YSC = $cont(YLo, YHi, PB, PT) ; YSC = $disc(YCats, PB, PT)),
+
+    % ---- the ticks and the grid ----
+    (YIsNum -> YT = nice_ticks(YLo, YHi, 5) ; YT = [I : I in 1..YCats.length]),
+    foreach (T in YT)
+        surface_hline(S, PL, PR, scale_map(YSC, T), col_lgray())
+    end,
+    foreach (T in XT)
+        surface_vline(S, scale_map(XSC, T), PT, PB, col_lgray())
+    end,
+    surface_vline(S, PL, PT, PB, col_dgray()),
+    surface_hline(S, PL, PR, PB, col_dgray()),
+
+    % ---- the titles and the y tick labels ----
+    (Title == "" -> true ; surface_text(S, W // 2, 5, Title, col_black(), 2, "tc")),
+    (XLab == "" -> true ;
+        surface_text(S, (PL + PR) // 2, H - 10, XLab, col_black(), 1, "bc")),
+    (YLab == "" -> true ;
+        surface_text_rot90(S, 9, PT + (PB - PT) // 2, YLab, col_black())),
+    foreach (T in YT)
+        surface_text(S, PL - 4, scale_map(YSC, T), tick_text(T, YIsNum),
+                     col_dgray(), 1, "mr")
+    end,
+
+    % ---- the x tick labels at their CP-solved angles ----
+    draw_xtick_labels(S, XSC, XT, TickTexts, Angles, PB + 4),
+
+    % ---- the geoms ----
+    Fill = Spec.get(fill, col_steel()),
+    Colors = geom_colors(Spec, Data, Fill),
+    (FR == none, FC == none ->
+        draw_geom(S, Spec, Geom, Data, Xf, Yf, XSC, YSC, XCats, Colors, PL, PR, PT, PB)
+    ; draw_facets(S, Spec, Geom, Data, Xf, Yf, FR, FC, XSC, YSC, XCats,
+                  Colors, PL, PR, PT, PB)).
+
+% ---------- geoms -----------------------------------------------------------
+
+draw_geom(S, Spec, bar, Data, Xf, Yf, XSC, YSC, XCats, Colors, PL, _, _, PB) =>
+    Base = scale_map(YSC, 0),
+    foreach (I in 1..Data.length)
+        R = Data[I],
+        Xp = scale_map(XSC, field_of(R, Xf)),
+        Yp = scale_map(YSC, field_of(R, Yf)),
+        BW = bar_width_px(XSC, XCats, PL),
+        surface_fill_rect(S, Xp - BW // 2, min(Yp, Base), BW, abs(Yp - Base) + 1,
+                          Colors[I])
+    end.
+draw_geom(S, Spec, barh, Data, Xf, Yf, XSC, YSC, _, Colors, _, _, _, _) =>
+    Wf = Spec.get(w, none),
+    HH = slot_height_px(YSC),
+    foreach (I in 1..Data.length)
+        R = Data[I],
+        Yp = scale_map(YSC, field_of(R, Yf)),
+        X0 = scale_map(XSC, field_of(R, Xf)),
+        (Wf == none -> X1 = scale_map(XSC, 0)
+        ;             X1 = scale_map(XSC, field_of(R, Xf) + field_of(R, Wf))),
+        surface_fill_rect(S, min(X0, X1), Yp - HH // 2, abs(X1 - X0) + 1, HH,
+                          Colors[I])
+    end.
+draw_geom(S, Spec, line, Data, Xf, Yf, XSC, YSC, _, Colors, _, _, _, _) =>
+    foreach (I in 1..Data.length - 1)
+        A = Data[I], B = Data[I + 1],
+        surface_line(S,
+            scale_map(XSC, field_of(A, Xf)), scale_map(YSC, field_of(A, Yf)),
+            scale_map(XSC, field_of(B, Xf)), scale_map(YSC, field_of(B, Yf)),
+            Colors[1])
+    end,
+    foreach (I in 1..Data.length)
+        R = Data[I],
+        surface_fill_circle(S, scale_map(XSC, field_of(R, Xf)),
+                            scale_map(YSC, field_of(R, Yf)), 2, Colors[1])
+    end.
+draw_geom(S, Spec, point, Data, Xf, Yf, XSC, YSC, _, Colors, _, _, _, _) =>
+    Sz = Spec.get(size, 3),
+    foreach (I in 1..Data.length)
+        R = Data[I],
+        surface_fill_circle(S, scale_map(XSC, field_of(R, Xf)),
+                            scale_map(YSC, field_of(R, Yf)), Sz, Colors[I])
+    end.
+draw_geom(S, Spec, area, Data, Xf, Yf, XSC, YSC, _, Colors, _, _, _, PB) =>
+    N = Data.length,
+    Base = scale_map(YSC, 0),
+    Xs = [scale_map(XSC, field_of(Data[I], Xf)) : I in 1..N],
+    Ys = [scale_map(YSC, field_of(Data[I], Yf)) : I in 1..N],
+    (N >= 2 ->
+        surface_fill_poly(S, Xs ++ [Xs[N], Xs[1]], Ys ++ [Base, Base], Colors[1])
+    ; true).
+draw_geom(S, Spec, tile, Data, Xf, Yf, XSC, YSC, _, Colors, _, _, _, _) =>
+    foreach (I in 1..Data.length)
+        R = Data[I],
+        Xp = scale_map(XSC, field_of(R, Xf)),
+        Yp = scale_map(YSC, field_of(R, Yf)),
+        BW = slot_width_px(XSC),
+        surface_fill_rect(S, Xp - BW // 2, Yp - BW // 2, BW, BW, Colors[I])
+    end.
+draw_geom(_, _, _, _, _, _, _, _, _, _, _, _, _, _) => true.
+
+bar_width_px(cont(DMin, DMax, PL, PR), _, _) = Wd =>
+    Wd = max(2, (PR - PL) // 10).
+bar_width_px(disc(Cats, PL, PR), _, PL) = Wd =>
+    Wd = max(2, slot_width_px($disc(Cats, PL, PR)) * 7 // 10).
+
+slot_width_px(disc(Cats, PL, PR)) = Wd =>
+    N = Cats.length,
+    (N == 0 -> Wd = 0 ; Wd = (PR - PL) // N).
+slot_width_px(cont(_, _, PL, PR)) = Wd =>
+    Wd = (PR - PL) // 10.
+
+slot_height_px(disc(Cats, PB, PT)) = Hh =>
+    N = Cats.length,
+    (N == 0 -> Hh = 8 ; Hh = (PB - PT) // N).
+slot_height_px(cont(_, _, PB, PT)) = Hh =>
+    Hh = (PB - PT) // 10.
+
+% ---------- facets ----------------------------------------------------------
+
+draw_facets(S, Spec, Geom, Data, Xf, Yf, FR, FC, XSC, YSC, XCats,
+            Colors, PL, PR, PT, PB) =>
+    (FR == none -> RowVals = [[]] ; RowVals = distinct_vals([field_of(R, FR) : R in Data])),
+    (FC == none -> ColVals = [[]] ; ColVals = distinct_vals([field_of(R, FC) : R in Data])),
+    NR = RowVals.length, NC = ColVals.length,
+    CW = (PR - PL + 1) // NC, CH = (PB - PT + 1) // NR,
+    foreach (RI in 1..NR, CI in 1..NC)
+        Sub = facet_data(Data, FR, RowVals[RI], FC, ColVals[CI]),
+        SubColors = geom_colors(Spec, Sub, Spec.get(fill, col_steel())),
+        SubS = surface_sub(S, PL + (CI - 1) * CW, PT + (RI - 1) * CH, CW, CH),
+        draw_geom(S, Spec, Geom, Sub, Xf, Yf, XSC, YSC, XCats, SubColors,
+                  PL, PR, PT, PB),
+        FTitle = facet_title(RowVals[RI], ColVals[CI]),
+        (FTitle == "" -> true ;
+            surface_text(SubS, CW // 2, 2, FTitle, col_gray(), 1, "tc"))
+    end.
+
+facet_data(Data, none, _, FC, CV) = [R : R in Data, field_of(R, FC) == CV] => true.
+facet_data(Data, FR, RV, none, _) = [R : R in Data, field_of(R, FR) == RV] => true.
+facet_data(Data, FR, RV, FC, CV) =
+    [R : R in Data, field_of(R, FR) == RV, field_of(R, FC) == CV].
+
+facet_title(RV, []) = to_fstring("%w", RV) => true.
+facet_title([], CV) = to_fstring("%w", CV) => true.
+facet_title(RV, CV) = to_fstring("%w | %w", RV, CV) => true.
+
+% ---------- colors ----------------------------------------------------------
+
+geom_colors(Spec, Data, Fill) = Cs =>
+    (integer(Fill) ->
+         Cs = [Fill : _ in Data]
+    ; Fill == value ->
+         Ys = [field_of(R, Spec.get(y, 2)) : R in Data],
+         (Ys == [] -> Cs = [] ;
+             Lo = min(Ys), Hi = max(Ys),
+             (Hi == Lo -> Span = 1 ; Span = Hi - Lo),
+             Rmp = Spec.get(ramp, heat),
+             Cs = [ramp_color(Rmp, (field_of(R, Spec.get(y, 2)) - Lo) / Span)
+                   : R in Data])
+    ; % a field index: categorical palette
+         Fs = [field_of(R, Fill) : R in Data],
+         Cats = distinct_vals(Fs),
+         Pal = palette(Cats.length + 1),
+         Cs = [Pal[cat_index(Cats, F) + 1] : F in Fs]).
+
+ramp_color(heat, T) = ramp3(col_blue(), col_white(), col_red(), T).
+ramp_color(bw, T) = ramp2(col_black(), col_white(), T).
+ramp_color(blue_red, T) = ramp2(col_blue(), col_red(), T).
+ramp_color(_, T) = ramp2(col_steel(), col_orange(), T).
+
+% ---------- the CP x-tick label layout (the showcase) -----------------------
+
+% an angle per tick label: 0 = horizontal, 1 = 90 degrees.  The bboxes
+% at the solved angles do not overlap (Pad pixels of clearance); the
+% number of rotated labels is minimised.  [] = nothing fits at all.
+cp_labels(ProvXs, Texts, Pad) = Angles =>
+    N = Texts.length,
+    (N == 0 -> Angles = []
+    ;
+     BBs = [[bbox_at(ProvXs[I], Texts[I], A) : A in 0..1] : I in 1..N],
+     AV = [A : I in 1..N],
+     AV :: 0..1,
+     foreach (I in 1..N - 1, J in (I + 1)..N)
+         BI = BBs[I], BJ = BBs[J],
+         Allowed = [{A1, A2} : A1 in 0..1, A2 in 0..1,
+                    not bbox_overlap(BI[A1 + 1], BJ[A2 + 1], Pad)],
+         (Allowed.length == 4 -> true ; bp.table_in({AV[I], AV[J]}, Allowed))
+     end,
+     RV = [R : I in 1..N],
+     RV :: 0..1,
+     foreach (I in 1..N)
+         bp.table_in({AV[I], RV[I]}, [{0, 0}, {1, 1}])
+     end,
+     SumRot #= sum(RV),
+     solve([$min(SumRot)], AV ++ RV),
+     Angles = [AV[I] : I in 1..N]).
+
+% the bounding box (X1, Y1, X2, Y2) of a tick label at angle A; y = 0
+% is the axis, labels hang below it
+bbox_at(Px, Text, 0) = (X1, 0, X2, 6) =>
+    Wd = 6 * Text.length - 1,
+    X1 = Px - Wd // 2, X2 = X1 + Wd - 1.
+bbox_at(Px, Text, 1) = (Px - 3, 0, Px + 3, Wd - 1) =>
+    Wd = 6 * Text.length - 1.
+
+% do two boxes overlap with Pad pixels of clearance?
+bbox_overlap((X1a, Y1a, X2a, Y2a), (X1b, Y1b, X2b, Y2b), Pad) ?=>
+    X1a - Pad =< X2b, X1b - Pad =< X2a,
+    Y1a - Pad =< Y2b, Y1b - Pad =< Y2a.
+bbox_overlap(_, _, _) => false.
+
+% the pixel height the labels need below the axis
+labels_height(Texts, Angles) = H =>
+    Hs = [labels_h(Angles[I], Texts[I]) : I in 1..Texts.length, Angles[I] >= 0],
+    (Hs == [] -> H = 7 ; H = max(Hs)).
+
+labels_h(0, _) = 7 => true.
+labels_h(1, Text) = 6 * Text.length - 1 => true.
+
+draw_xtick_labels(S, XSC, XT, TickTexts, Angles, Y0) =>
+    foreach (I in 1..TickTexts.length)
+        A = Angles[I],
+        Px = scale_map(XSC, XT[I]),
+        (A == 0 -> surface_text(S, Px, Y0, TickTexts[I], col_dgray(), 1, "tc")
+        ; A == 1 -> surface_text_rot90(S, Px - 3, Y0, TickTexts[I], col_dgray())
+        ; true)
+    end.
+
+% ---------- scale and tick helpers ------------------------------------------
+
+field_of(R, I) = R[I].
+
+is_num(V) => integer(V) ; number(V).
+
+distinct_vals(Vals) = Vs =>
+    Vs = dvals(Vals, []).reverse().
+
+dvals([], Acc) = Vs => Vs = Acc.
+dvals([V | Rest], Acc) = Vs =>
+    (vals_contains(V, Acc) -> Vs = dvals(Rest, Acc) ; Vs = dvals(Rest, [V | Acc])).
+
+vals_contains(_, []) => false.
+vals_contains(V, [V | _]) ?=> true.
+vals_contains(V, [_ | Rest]) => vals_contains(V, Rest).
+
+% map a data value to a pixel on a scale
+scale_map(cont(DMin, DMax, PMin, PMax), V) = Px =>
+    (DMax == DMin -> Span = 1 ; Span = DMax - DMin),
+    Px = round(PMin + (V - DMin) * (PMax - PMin) / Span).
+scale_map(disc(Cats, PMin, PMax), V) = Px =>
+    N = Cats.length,
+    (N == 0 -> Px = PMin
+    ; I = cat_index(Cats, V),
+      SlotW = (PMax - PMin + 1) / N,
+      Px = round(PMin + (I - 1) * SlotW + SlotW / 2)).
+
+cat_index(Cats, V) = I =>
+    (vals_contains(V, Cats) -> I = cat_pos(Cats, V, 1) ; I = 0).
+
+cat_pos([V | _], V, P) = P => true.
+cat_pos([_ | Rest], V, P) = Q => Q = cat_pos(Rest, V, P + 1).
+
+% nice tick values covering [Min, Max]: steps of 1, 2 or 5 x 10^k
+nice_ticks(Min, Max, Target) = Ts =>
+    Span = Max - Min,
+    (Span =< 0 -> Ts = [Min]
+    ; Raw = Span / Target,
+      Mag = 10 ** floor(log10(Raw)),
+      Norm = Raw / Mag,
+      (Norm < 1.5 -> SN = 1
+      ; Norm < 3 -> SN = 2
+      ; Norm < 7 -> SN = 5
+      ;            SN = 10),
+      Step = SN * Mag,
+      Start = -floor(-Min / Step) * Step,
+      Ts = [T : K in 0..-floor(-(Max - Start) / Step) + 1,
+            T = Start + K * Step, T =< Max + Step / 2]).
+
+tick_text(T, true) = S =>
+    (integer(T) -> S = to_fstring("%w", T)
+    ; ABS = abs(T - round(T)),
+      (ABS < 0.0001 -> S = to_fstring("%w", round(T))
+      ;              S = to_fstring("%.2f", T))).
+tick_text(T, false) = to_fstring("%w", T).

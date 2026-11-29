@@ -1,0 +1,35 @@
+%% sweep.pi -- a parameter sweep as a facet grid of tile heatmaps with
+%% lib2/gog.pi.
+%%
+%% The data records a synthetic 2-parameter sweep: rows are the tuples
+%% {Solver, Size, Time} with Solver in {b, d} (two indexers) and Size
+%% in {8, 16, 24}.  Rows with more than 2 fields must be Picat tuples
+%% (curly braces): the gog code indexes the rows R[I] by field.  facet_row = 1 splits the rows by solver (one panel
+%% per indexer); fill = value colors every tile by its time through
+%% the heat ramp (blue = fast, red = slow).  This is the charts-of-
+%% constraint-models use case: the result of a parameter sweep over a
+%% solved model, drawn as a small multiples grid.
+%%
+%% Run from the repo root with PICATPATH including lib2:
+%%
+%%     PICATPATH=lib2 emu/picat exs/gog/sweep.pi
+%%
+%% -> sweep.ppm (a P6 PPM image).
+
+import gog.
+import surface.
+
+main =>
+    Data = [{b, 8, 3}, {b, 16, 9}, {b, 24, 21},
+            {d, 8, 4}, {d, 16, 14}, {d, 24, 33}],
+    Spec = new_map([
+        geom      = tile,
+        data      = Data,
+        title     = "Sweep: time (ms) by indexer and size",
+        x         = 2, y = 3,
+        xlab      = "size", ylab = "time (ms)",
+        fill      = value,
+        facet_row = 1
+    ]),
+    gog_render(Spec, "sweep.ppm"),
+    println("sweep: sweep.ppm written").

@@ -1,0 +1,392 @@
+/*
+ * Copyright (C) 2026, the Picat experimental contributors.
+ *
+ * surface.pi -- a renderer-agnostic drawing-surface contract.
+ *
+ * A surface is a W x H pixel matrix of 24-bit RGB colors (0xRRGGBB
+ * integers).  All drawing goes into the matrix with pure Picat
+ * (no FFI in the draw loop); renderers convert the matrix at output
+ * time.  The contract is deliberately free of OpenGL, X11 and C
+ * pointers so the SAME code renders to a PPM file (surface_write_ppm),
+ * to a GLX window (surface_gl: surface_show), or to a browser canvas
+ * (the webasm build can convert the same matrix into ImageData).
+ *
+ * Surfaces:
+ *
+ *   surface_new(W, H) = S            -- white background
+ *   surface_new(W, H, Bg) = S
+ *   surface_width(S) = W, surface_height(S) = H
+ *   surface_sub(S, X, Y, W, H) = S2  -- clipped sub-view (facets):
+ *                                      drawing translates by (X, Y)
+ *                                      and clips to the sub-rect
+ *
+ * Primitives (all coordinates are 0-based integers, x to the right,
+ * y DOWNWARD as in PPM and a browser canvas; everything is clipped):
+ *
+ *   surface_px(S, X, Y, C)          -- set one pixel
+ *   surface_px_get(S, X, Y) = C
+ *   surface_hline(S, X1, X2, Y, C), surface_vline(S, X, Y1, Y2, C)
+ *   surface_line(S, X1, Y1, X2, Y2, C)      -- Bresenham
+ *   surface_rect(S, X, Y, W, H, C)          -- outline
+ *   surface_fill_rect(S, X, Y, W, H, C)
+ *   surface_circle(S, CX, CY, R, C)         -- outline
+ *   surface_fill_circle(S, CX, CY, R, C)
+ *   surface_polygon(S, Xs, Ys, C)           -- outline
+ *   surface_fill_poly(S, Xs, Ys, C)         -- scanline even-odd fill
+ *
+ * Text: an embedded 5x7 bitmap font (printable ASCII 32..126),
+ * integer-scale pixel replication, anchored:
+ *
+ *   surface_text(S, X, Y, Str, C)           -- top-left, scale 1
+ *   surface_text(S, X, Y, Str, C, Scale, Anchor)
+ *       -- Anchor in {tl,tc,tr,ml,mc,mr,bl,bc,br}
+ *   surface_text_rot90(S, X, Y, Str, C)     -- 90 degrees clockwise
+ *                                           -- (reads downward), scale 1
+ *   surface_text_width(S, Str) = W          -- scale 1, one char = 6 px
+ *   surface_text_height(S) = 7
+ *
+ * Colors (24-bit 0xRRGGBB):
+ *
+ *   rgb(R, G, B) = C,  r_of/g_of/b_of(C) = channel
+ *   named colors: col_black() .. col_orange()
+ *   ramp2(C1, C2, T) = C             -- linear interpolation, T in 0..1
+ *   ramp3(C1, C2, C3, T) = C         -- two-segment ramp (heatmaps)
+ *   palette(N) = [C1, .., CN]        -- categorical, cycles after 8
+ *
+ * Output backends (separate modules):
+ *   surface_write_ppm(S, File)       -- here, pure Picat
+ *   surface_show(S[, Ms])            -- surface_gl (GLX window)
+ */
+
+module surface.
+
+import io.
+
+% ---------- creation and geometry ------------------------------------------
+
+surface_new(W, H) = surface_new(W, H, col_white()).
+
+surface_new(W, H, Bg) = S =>
+    Pix = new_array(H, W),
+    foreach (Y in 1..H, X in 1..W) Pix[Y, X] := Bg end,
+    S = $srf(W, H, Pix, 0, 0, 0, 0, W - 1, H - 1).
+
+surface_width(srf(W, _, _, _, _, _, _, _, _)) = W.
+surface_height(srf(_, H, _, _, _, _, _, _, _)) = H.
+
+% a clipped sub-view: the pixel matrix is shared, drawing translates
+% by (X, Y) and clips to the sub-rect intersected with the parent clip
+surface_sub(srf(W, H, Pix, Ox, Oy, Cx1, Cy1, Cx2, Cy2), X, Y, SW, SH) = S2 =>
+    NX1 = max(Cx1, X + Ox), NY1 = max(Cy1, Y + Oy),
+    NX2 = min(Cx2, X + Ox + SW - 1), NY2 = min(Cy2, Y + Oy + SH - 1),
+    S2 = $srf(SW, SH, Pix, X + Ox, Y + Oy, NX1, NY1, NX2, NY2).
+
+% ---------- pixels and primitives ------------------------------------------
+
+surface_px(srf(_, _, Pix, Ox, Oy, Cx1, Cy1, Cx2, Cy2), X, Y, C) =>
+    TX = X + Ox, TY = Y + Oy,
+    (TX >= Cx1, TX =< Cx2, TY >= Cy1, TY =< Cy2) ->
+        Pix[TY + 1, TX + 1] := C
+    ; true.
+
+surface_px_get(srf(_, _, Pix, Ox, Oy, Cx1, Cy1, Cx2, Cy2), X, Y) = C =>
+    TX = X + Ox, TY = Y + Oy,
+    (TX >= Cx1, TX =< Cx2, TY >= Cy1, TY =< Cy2,
+     TX >= 0, TX < Pix[1].length, TY >= 0, TY < Pix.length) ->
+        C = Pix[TY + 1, TX + 1]
+    ; C = col_white().
+
+surface_hline(S, X1, X2, Y, C) =>
+    if X1 =< X2 then foreach (X in X1..X2) surface_px(S, X, Y, C) end
+    else            foreach (X in X2..X1) surface_px(S, X, Y, C) end end.
+
+surface_vline(S, X, Y1, Y2, C) =>
+    if Y1 =< Y2 then foreach (Y in Y1..Y2) surface_px(S, X, Y, C) end
+    else            foreach (Y in Y2..Y1) surface_px(S, X, Y, C) end end.
+
+surface_line(S, X1, Y1, X2, Y2, C) =>
+    (abs(X2 - X1) >= abs(Y2 - Y1)) ->
+        N = abs(X2 - X1),
+        (X2 >= X1 -> SX = 1 ; SX = -1),
+        foreach (I in 0..N)
+            surface_px(S, X1 + SX * I, round(Y1 + (Y2 - Y1) * I / N), C)
+        end
+    ;   N = abs(Y2 - Y1),
+        (Y2 >= Y1 -> SY = 1 ; SY = -1),
+        foreach (I in 0..N)
+            surface_px(S, round(X1 + (X2 - X1) * I / N), Y1 + SY * I, C)
+        end.
+
+surface_rect(S, X, Y, W, H, C) =>
+    surface_hline(S, X, X + W - 1, Y, C),
+    surface_hline(S, X, X + W - 1, Y + H - 1, C),
+    surface_vline(S, X, Y, Y + H - 1, C),
+    surface_vline(S, X + W - 1, Y, Y + H - 1, C).
+
+surface_fill_rect(S, X, Y, W, H, C) =>
+    foreach (Y2 in Y..Y + H - 1) surface_hline(S, X, X + W - 1, Y2, C) end.
+
+surface_circle(S, CX, CY, R, C) =>
+    foreach (DY in -R..R)
+        DX = floor(sqrt(R * R - DY * DY)),
+        surface_px(S, CX - DX, CY + DY, C),
+        surface_px(S, CX + DX, CY + DY, C)
+    end,
+    foreach (DX in -R..R)
+        DY = floor(sqrt(R * R - DX * DX)),
+        surface_px(S, CX + DX, CY - DY, C),
+        surface_px(S, CX + DX, CY + DY, C)
+    end.
+
+surface_fill_circle(S, CX, CY, R, C) =>
+    foreach (DY in -R..R)
+        DX = floor(sqrt(R * R - DY * DY)),
+        surface_hline(S, CX - DX, CX + DX, CY + DY, C)
+    end.
+
+surface_polygon(S, Xs, Ys, C) =>
+    N = Xs.length,
+    foreach (I in 1..N - 1)
+        surface_line(S, Xs[I], Ys[I], Xs[I + 1], Ys[I + 1], C)
+    end,
+    surface_line(S, Xs[N], Ys[N], Xs[1], Ys[1], C).
+
+% scanline even-odd fill: for each scanline, fill between sorted
+% edge crossings in pairs; horizontal edges never cross a scanline
+surface_fill_poly(S, Xs, Ys, C) =>
+    YMin = min(Ys), YMax = max(Ys),
+    foreach (Y in YMin..YMax)
+        Xs3 = sort(poly_crossings(Xs, Ys, Y)),
+        fill_pairs(S, Xs3, Y, C)
+    end.
+
+poly_crossings(Xs, Ys, Y) =
+    [X : (X1, Y1, X2, Y2) in poly_edges(Xs, Ys),
+     Y1 =\= Y2, min(Y1, Y2) =< Y, Y < max(Y1, Y2),
+     X = ((X2 - X1) * (Y - Y1)) // (Y2 - Y1) + X1].
+
+% the polygon's edges, including the closing edge back to the first vertex
+poly_edges(Xs, Ys) =
+    [(Xs[I], Ys[I], Xs[I mod Xs.length + 1], Ys[I mod Xs.length + 1])
+     : I in 1..Xs.length].
+
+fill_pairs(S, [Xa, Xb | Rest], Y, C) ?=>
+    surface_hline(S, Xa, Xb, Y, C),
+    fill_pairs(S, Rest, Y, C).
+fill_pairs(_, [], _, _) => true.
+
+% ---------- text ------------------------------------------------------------
+
+surface_text_width(srf(_, _, _, _, _, _, _, _, _), Str) = W =>
+    (Str.length == 0 -> W = 0 ; W = 6 * Str.length - 1).
+
+surface_text_height(_) = 7.
+
+surface_text(S, X, Y, Str, C) => surface_text(S, X, Y, Str, C, 1, "tl").
+
+surface_text(S, X, Y, Str, C, Scale, Anchor) =>
+    W = surface_text_width(S, Str), H = 7 * Scale,
+    (Anchor[2] == 'l' -> NX = X
+    ; Anchor[2] == 'c' -> NX = X - W // 2
+    ;                    NX = X - W + 1),          % 'r'
+    (Anchor[1] == 't' -> NY = Y
+    ; Anchor[1] == 'm' -> NY = Y - H // 2
+    ;                    NY = Y - H + 1),          % 'b'
+    foreach (I in 1..Str.length)
+        Glyph = font_glyph(ord(Str[I])),
+        foreach (R in 0..6)
+            ROW = Glyph[R + 1],
+            foreach (Col in 0..4)
+                (ROW >> (4 - Col)) /\ 1 == 1 ->
+                    surface_fill_rect(S, NX + 6 * Scale * (I - 1) + Scale * Col,
+                                      NY + Scale * R, Scale, Scale, C)
+                ; true
+            end
+        end
+    end.
+
+% 90 degrees clockwise (reads downward), scale 1
+surface_text_rot90(S, X, Y, Str, C) =>
+    foreach (I in 1..Str.length)
+        Glyph = font_glyph(ord(Str[I])),
+        foreach (R in 0..6)
+            ROW = Glyph[R + 1],
+            foreach (Col in 0..4)
+                (ROW >> (4 - Col)) /\ 1 == 1 ->
+                    surface_px(S, X + R, Y + 6 * (I - 1) + (4 - Col), C)
+                ; true
+            end
+        end
+    end.
+
+% ---------- colors ----------------------------------------------------------
+
+rgb(R, G, B) = (R /\ 255) * 65536 + (G /\ 255) * 256 + (B /\ 255).
+r_of(C) = (C >> 16) /\ 255.
+g_of(C) = (C >> 8) /\ 255.
+b_of(C) = C /\ 255.
+
+col_black()   = rgb(0, 0, 0).
+col_white()   = rgb(255, 255, 255).
+col_red()     = rgb(204, 0, 0).
+col_green()   = rgb(0, 136, 0).
+col_blue()    = rgb(0, 68, 170).
+col_yellow()  = rgb(238, 204, 0).
+col_cyan()    = rgb(0, 170, 204).
+col_magenta() = rgb(204, 0, 170).
+col_gray()    = rgb(128, 128, 128).
+col_lgray()   = rgb(216, 216, 216).
+col_dgray()   = rgb(64, 64, 64).
+col_steel()   = rgb(70, 120, 180).
+col_orange()  = rgb(230, 130, 30).
+col_purple()  = rgb(120, 60, 160).
+col_teal()    = rgb(0, 150, 140).
+col_brown()   = rgb(150, 100, 60).
+
+% linear interpolation between two colors, T in 0..1
+ramp2(C1, C2, T) = C =>
+    T2 = min(1.0, max(0.0, T)),
+    C = rgb(round(r_of(C1) + (r_of(C2) - r_of(C1)) * T2),
+            round(g_of(C1) + (g_of(C2) - g_of(C1)) * T2),
+            round(b_of(C1) + (b_of(C2) - b_of(C1)) * T2)).
+
+% two-segment ramp (e.g. heatmaps): low -> mid -> high
+ramp3(C1, C2, C3, T) = C =>
+    T2 = min(1.0, max(0.0, T)),
+    (T2 < 0.5 -> C = ramp2(C1, C2, T2 * 2.0)
+    ;           C = ramp2(C2, C3, (T2 - 0.5) * 2.0)).
+
+% a categorical palette; cycles after 8 colors
+palette(N) = [palette_c((I - 1) mod 8) : I in 1..N].
+palette_c(0) = col_steel().
+palette_c(1) = col_orange().
+palette_c(2) = col_teal().
+palette_c(3) = col_purple().
+palette_c(4) = col_red().
+palette_c(5) = col_green().
+palette_c(6) = col_brown().
+palette_c(7) = col_dgray().
+
+% ---------- output: PPM (P6, binary) ----------------------------------------
+
+% a list of W*H*3 bytes, rows top-down, RGB -- the same bytes a browser
+% canvas ImageData would hold (sans alpha)
+surface_bytes(srf(W, H, Pix, _, _, _, _, _, _)) = Bytes =>
+    Bytes = [b_of_row(Pix, Y, W) : Y in 1..H].flatten().
+b_of_row(Pix, Y, W) = [C : X in 1..W, P = Pix[Y, X], C in [r_of(P), g_of(P), b_of(P)]].
+
+surface_write_ppm(S, File) =>
+    W = surface_width(S), H = surface_height(S),
+    Fd = open(File, write),
+    Hdr = to_fstring("P6\n%w %w\n255\n", W, H),
+    write_byte(Fd, [ord(C) : C in Hdr]),
+    write_byte(Fd, surface_bytes(S)),
+    close(Fd).
+
+% ---------- the 5x7 bitmap font (printable ASCII 32..126) -------------------
+% each glyph is 7 rows of 5 bits, bit 4 = the leftmost pixel; the table
+% predicate is tabled so the map literal is built only once
+
+font_glyph(C) = G => font_glyph_(C, G).
+
+table (+, -)
+font_glyph_(C, G) => G = font_table().get(C, font_table().get(63)).   % '?' fallback
+
+font_table() = T =>
+    T = new_map([
+        (32) = [0,0,0,0,0,0,0],
+        (33) = [4,4,4,4,4,0,4],
+        (34) = [10,10,10,0,0,0,0],
+        (35) = [10,10,31,10,31,10,10],
+        (36) = [4,15,20,14,5,30,4],
+        (37) = [24,25,2,4,8,19,3],
+        (38) = [12,18,20,8,21,18,13],
+        (39) = [4,4,8,0,0,0,0],
+        (40) = [2,4,8,8,8,4,2],
+        (41) = [8,4,2,2,2,4,8],
+        (42) = [0,4,21,14,21,4,0],
+        (43) = [0,4,4,31,4,4,0],
+        (44) = [0,0,0,0,12,4,8],
+        (45) = [0,0,0,14,0,0,0],
+        (46) = [0,0,0,0,0,12,12],
+        (47) = [1,1,2,4,8,16,16],
+        (48) = [14,17,19,21,25,17,14],
+        (49) = [4,12,4,4,4,4,14],
+        (50) = [14,17,1,2,4,8,31],
+        (51) = [31,2,4,2,1,17,14],
+        (52) = [2,6,10,18,31,2,2],
+        (53) = [31,16,30,1,1,17,14],
+        (54) = [6,8,16,30,17,17,14],
+        (55) = [31,1,2,4,8,8,8],
+        (56) = [14,17,17,14,17,17,14],
+        (57) = [14,17,17,15,1,2,12],
+        (58) = [0,12,12,0,12,12,0],
+        (59) = [0,12,12,0,12,4,8],
+        (60) = [2,4,8,16,8,4,2],
+        (61) = [0,0,14,0,14,0,0],
+        (62) = [8,4,2,1,2,4,8],
+        (63) = [14,17,1,2,4,0,4],
+        (64) = [14,17,23,21,23,16,14],
+        (65) = [4,10,17,17,31,17,17],
+        (66) = [30,17,17,30,17,17,30],
+        (67) = [14,17,16,16,16,17,14],
+        (68) = [28,18,17,17,17,18,28],
+        (69) = [31,16,16,30,16,16,31],
+        (70) = [31,16,16,30,16,16,16],
+        (71) = [14,17,16,23,17,17,15],
+        (72) = [17,17,17,31,17,17,17],
+        (73) = [14,4,4,4,4,4,14],
+        (74) = [7,2,2,2,2,18,12],
+        (75) = [17,18,20,24,20,18,17],
+        (76) = [16,16,16,16,16,16,31],
+        (77) = [17,27,21,21,17,17,17],
+        (78) = [17,17,25,21,19,17,17],
+        (79) = [14,17,17,17,17,17,14],
+        (80) = [30,17,17,30,16,16,16],
+        (81) = [14,17,17,17,21,18,13],
+        (82) = [30,17,17,30,20,18,17],
+        (83) = [15,16,16,14,1,1,30],
+        (84) = [31,4,4,4,4,4,4],
+        (85) = [17,17,17,17,17,17,14],
+        (86) = [17,17,17,17,17,10,4],
+        (87) = [17,17,17,21,21,21,10],
+        (88) = [17,17,10,4,10,17,17],
+        (89) = [17,17,10,4,4,4,4],
+        (90) = [31,1,2,4,8,16,31],
+        (91) = [14,8,8,8,8,8,14],
+        (92) = [16,16,8,4,2,1,1],
+        (93) = [14,2,2,2,2,2,14],
+        (94) = [4,10,17,0,0,0,0],
+        (95) = [0,0,0,0,0,0,31],
+        (96) = [8,4,2,0,0,0,0],
+        (97) = [0,0,14,1,15,17,15],
+        (98) = [16,16,30,17,17,17,30],
+        (99) = [0,0,15,16,16,16,15],
+        (100) = [1,1,15,17,17,17,15],
+        (101) = [0,0,14,17,31,16,14],
+        (102) = [6,8,16,30,16,16,16],
+        (103) = [0,15,17,17,15,1,14],
+        (104) = [16,16,30,17,17,17,17],
+        (105) = [4,0,12,4,4,4,14],
+        (106) = [2,0,6,2,2,18,12],
+        (107) = [16,16,18,20,24,20,18],
+        (108) = [12,4,4,4,4,4,14],
+        (109) = [0,0,26,21,21,21,21],
+        (110) = [0,0,30,17,17,17,17],
+        (111) = [0,0,14,17,17,17,14],
+        (112) = [0,0,30,17,17,30,16],
+        (113) = [0,0,15,17,17,15,1],
+        (114) = [0,0,29,18,16,16,16],
+        (115) = [0,0,15,16,14,1,30],
+        (116) = [8,8,30,8,8,8,6],
+        (117) = [0,0,17,17,17,19,13],
+        (118) = [0,0,17,17,17,10,4],
+        (119) = [0,0,17,17,21,21,10],
+        (120) = [0,0,17,10,4,10,17],
+        (121) = [0,0,17,17,15,1,14],
+        (122) = [0,0,31,2,4,8,31],
+        (123) = [6,8,8,16,8,8,6],
+        (124) = [4,4,4,4,4,4,4],
+        (125) = [12,2,2,1,2,2,12],
+        (126) = [0,8,21,2,0,0,0]
+    ]).
