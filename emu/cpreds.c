@@ -837,6 +837,11 @@ void aux_term_2_string_term(BPLONG term)
               {if (ISINT(term)) {
                       sprintf(buf, "%d", (int)INTVAL(term));
                       append_str_to_solution_bag(buf, strlen(buf), 0);
+                  } else if (term == nil_sym) {
+                      /* [] is the empty string AND an atom (nil_sym,
+                         name "[]"); write it unquoted or every
+                         term_to_string turns it into '[]' */
+                      append_str_to_solution_bag("[]", 2, 0);
                   } else {
                       sym_ptr = GET_ATM_SYM_REC(term);
                       append_str_to_solution_bag(GET_NAME(sym_ptr), GET_LENGTH(sym_ptr), 1);

@@ -3415,6 +3415,12 @@ int b_NAME0_cf(BPLONG op1, BPLONG op2)  /* op2 is made to be the string of the n
     register BPLONG_PTR top;
 
     DEREF(op1);
+    /* [] is the EMPTY STRING and in BP it is also an ATOM (nil_sym,
+       name "[]"); its codes are [], not the codes of the term
+       representation "[ ]" */
+    if (op1 == nil_sym) {
+        return unify(op2, nil_sym);
+    }
     if (ISATOM(op1)) {
         psc_ptr = GET_ATM_SYM_REC(op1);
         name = GET_NAME(psc_ptr);
@@ -3676,6 +3682,12 @@ int pp_str_to_c_str(BPLONG lst, char *buf, BPLONG buf_size) {
     }
     buf[0] = '\0';
     DEREF(lst);
+    /* [] is the EMPTY STRING and in BP it is also an ATOM (nil_sym, name
+       "[]"); it must be handled before the atom case or every formatter
+       turns the empty string into its term representation "[]" */
+    if (lst == nil_sym) {
+        return BP_TRUE;
+    }
     if (ISATOM(lst)) {
         atom = GET_ATM_SYM_REC(lst);
         used = GET_LENGTH(atom);
