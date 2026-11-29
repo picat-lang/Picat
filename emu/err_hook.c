@@ -822,6 +822,15 @@ static void err_report_singletons(const char *path)
         for (i = 0; clean[i] != '\0'; i++) {
             int start, tlen, k, found = 0;
             if (!((clean[i] >= 'A' && clean[i] <= 'Z') || clean[i] == '_')) continue;
+            /* a token starts here only at a word boundary: an uppercase
+               letter inside a word (the tail of a hex literal like
+               0x30A2, or a mixed-case name) is not a variable start */
+            if (i > 0 &&
+                ((clean[i-1] >= 'A' && clean[i-1] <= 'Z') ||
+                 (clean[i-1] >= 'a' && clean[i-1] <= 'z') ||
+                 (clean[i-1] >= '0' && clean[i-1] <= '9') ||
+                 clean[i-1] == '_'))
+                continue;
             start = i;
             while ((clean[i] >= 'a' && clean[i] <= 'z') ||
                    (clean[i] >= 'A' && clean[i] <= 'Z') ||

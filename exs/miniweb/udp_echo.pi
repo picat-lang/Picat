@@ -1,0 +1,50 @@
+%% udp_echo.pi -- UDP echo over lib2/sock.pi (emu/generic.c): the
+%% server echoes each datagram back (upper-cased); the client sends
+%% one string and prints the reply.
+%%
+%% Run from the repo root with PICATPATH including lib2:
+%%
+%%     PICATPATH=.:./lib2 emu/picat exs/miniweb/udp_echo.pi server [Port]
+%%     PICATPATH=.:./lib2 emu/picat exs/miniweb/udp_echo.pi client Port Msg...
+%%
+%% e.g. (two terminals, or the check script test/miniweb_check.sh):
+%%
+%%     PICATPATH=.:./lib2 emu/picat exs/miniweb/udp_echo.pi server 8908 &
+%%     PICATPATH=.:./lib2 emu/picat exs/miniweb/udp_echo.pi client 8908 hello world
+%%     -> HELLO WORLD
+%%
+%% Strings are lists of single-character atoms: the received bytes
+%% (int codes) become a string with [chr(C) : C in Bytes], and the
+%% standard to_uppercase/to_integer/to_fstring built-ins do the rest.
+
+module udp_echo.
+
+import sock.
+import util.
+
+main => usage.
+main(["server", P|_]) => serve(to_integer(P)).
+main(["server"|_]) => serve(8908).
+main(["client", P|Msgs]) =>
+    client(to_integer(P), join(Msgs, " ")).
+main(_) => usage.
+
+usage =>
+    println("usage: udp_echo.pi server [Port] | client Port Msg...").
+
+serve(Port) =>
+    sock_socket(af_inet(), sock_dgram(), Ufd),
+    sock_bind(Ufd, ipv4("0.0.0.0"), Port),
+    println(to_fstring("udp_echo: listening on 0.0.0.0:%w", Port)),
+    repeat,
+        sock_recvfrom(Ufd, 4096, Data, Addr, CPort, _N),
+        Upper = to_uppercase([chr(C) : C in Data]),
+        sock_sendto(Ufd, to_codes(Upper), Addr, CPort, _S),
+        fail.
+
+client(Port, Msg) =>
+    sock_socket(af_inet(), sock_dgram(), Ufd),
+    sock_sendto(Ufd, to_codes(Msg), ipv4("127.0.0.1"), Port, _S),
+    sock_recvfrom(Ufd, 4096, Data, _Addr, _CPort, _N),
+    println([chr(C) : C in Data]),   % codes -> printable chars
+    sock_close(Ufd).

@@ -31,7 +31,7 @@
  *   b(Bytes) -- a byte buffer pointer (codes or text; NUL not added)
  *   d(D)  -- a C double (all-double calls only in this version)
  * so_call's Ret is void, int, ptr or double; Res unifies with the
- * return value (void gives true).  At most 8 arguments; mixed
+ * return value (void gives true).  At most 12 arguments; mixed
  * int/double argument lists are not supported in this version.
  */
 

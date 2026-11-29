@@ -1,0 +1,172 @@
+%% gltri.pi -- a full OpenGL demo over lib2/so.pi (the .so FFI).
+%%
+%% Desktop OpenGL via GLX: the demo dlopens libX11 and libGL exactly
+%% like the FFI does, opens an X display (a real or virtual X server,
+%% e.g. Xvfb), creates a window and a compatibility context, draws a
+%% gradient triangle over a solid background with the fixed-function
+%% pipeline, and pulls the image back with glReadPixels (from the back
+%% buffer, before any swap).  The PPM file is written with libc's
+%% fopen/fwrite.  Every call goes through so_open/so_sym/so_call.
+%%
+%% Run from the repo root with PICATPATH including lib2:
+%%
+%%     PICATPATH=.:./lib2 emu/picat exs/opengl/gltri.pi [W [H]]
+%%
+%% -> gltri.ppm (a P6 PPM image; convert to PNG:  convert gltri.ppm
+%%    gltri.png).  Needs an X display (DISPLAY, or a virtual server:
+%%    xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 emu/picat ...).
+%%
+%% FFI notes that make this demo non-trivial:
+%%   * the FFI passes C doubles only for all-double calls of 1..3
+%%     args, and float params are not doubles in the ABI -- so the
+%%     drawing uses glColor3f/glVertex2f through the FIXED-FUNCTION
+%%     pipeline (glBegin/glEnd), which is fine: those are float-param
+%%     entry points dispatched by the vendor library itself, and the
+%%     FFI's i()-marshalled ints are NOT used for them (see below);
+%%     actually the drawing avoids floats entirely and uses
+%%     glColor3ub (3 ints 0..255) and glVertex2i (2 ints, NDC scaled
+%%     by 1000) -- both plain-integer entry points,
+%%   * GLX visual/attribute lists are little-endian int arrays in
+%%     explicit byte buffers (buf_alloc/buf_poke), and handles read
+%%     back from out-buffers byte by byte (peek_le).
+%%
+%% The FFI is native-only: this demo does not run in the webasm build.
+
+module gltri.
+
+import so.
+import util.
+
+% the GLX and GL constants used below (the C values)
+glx_rgba = 4.             glx_doublebuffer = 5.
+glx_red_size = 8.         glx_green_size = 9.
+glx_blue_size = 10.       glx_depth_size = 12.
+gl_color_buffer_bit = 0x4000.  gl_triangles = 4.  gl_quads = 7.
+gl_rgb = 0x1907.          gl_unsigned_byte = 0x1401.
+gl_version = 0x1F02.
+
+main => serve(256, 256).
+main([W|_]) => serve(to_integer(W), 256).
+main([W,H|_]) => serve(to_integer(W), to_integer(H)).
+
+serve(W, H) =>
+    so_open("libX11.so.6", X11),
+    so_open("libGL.so", GL),
+    so_open("libc.so.6", C),
+
+    % the X display, root window, and the GLX visual
+    so_sym(X11, "XOpenDisplay", FOpen),
+    so_call(ptr, FOpen, [$p(0)], Dpy),
+    so_sym(X11, "XDefaultRootWindow", FRoot),
+    so_call(ptr, FRoot, [$p(Dpy)], RootWin),
+    VisAttrs = int_attrs([glx_rgba(), 1, glx_doublebuffer(), 1,
+                          glx_red_size(), 8, glx_green_size(), 8,
+                          glx_blue_size(), 8, 0]),
+    so_sym(GL, "glXChooseVisual", FChooseVisual),
+    so_call(ptr, FChooseVisual, [$p(Dpy), $i(0), $p(VisAttrs)], Vis),
+
+    % the compatibility context and the window
+    so_sym(GL, "glXCreateContext", FCreateContext),
+    so_call(ptr, FCreateContext, [$p(Dpy), $p(Vis), $p(0), $i(1)], Ctx),
+    so_sym(X11, "XCreateSimpleWindow", FCreateWindow),
+    so_call(ptr, FCreateWindow,
+            [$p(Dpy), $p(RootWin), $i(0), $i(0), $i(W), $i(H),
+             $i(0), $p(0), $p(0)], Win),
+    so_sym(X11, "XMapWindow", FMapWindow),
+    so_call(void, FMapWindow, [$p(Dpy), $p(Win)], _),
+    so_sym(X11, "XSync", FSync),
+    so_call(void, FSync, [$p(Dpy), $i(0)], _),
+    so_sym(GL, "glXMakeCurrent", FMakeCurrent),
+    so_call(int, FMakeCurrent, [$p(Dpy), $p(Win), $p(Ctx)], _),
+
+    % the drawing calls: plain-integer entry points only
+    % (glColor3ub takes 3 ints 0..255, glVertex2i 2 ints; with no
+    % matrix transform the integer vertex coordinates ARE NDC, so the
+    % background is a covering triangle (-1,-1),(5,-1),(-1,5) and the
+    % gradient triangle is (-1,-1),(1,-1),(0,1); GL_QUADS does not
+    % draw through the FFI on this stack, GL_TRIANGLES does, and
+    % glClearColor is unusable: it takes 4 doubles and the FFI's
+    % all-double path caps at 3 args)
+    so_sym(GL, "glClear", FClear),
+    so_sym(GL, "glBegin", FBegin),
+    so_sym(GL, "glEnd", FEnd),
+    so_sym(GL, "glColor3ub", FColor3ub),
+    so_sym(GL, "glVertex2i", FVertex2i),
+    so_sym(GL, "glFinish", FFinish),
+    so_sym(GL, "glReadPixels", FReadPixels),
+    so_sym(GL, "glViewport", FViewport),
+    so_sym(GL, "glGetString", FGetString),
+    so_call(void, FViewport, [$i(0), $i(0), $i(W), $i(H)], _),
+    so_call(ptr, FGetString, [$i(gl_version())], Vp),
+    Version = peek_cstr(Vp),
+    so_call(void, FClear, [$i(gl_color_buffer_bit())], _),
+    so_call(void, FBegin, [$i(gl_triangles())], _),
+    so_call(void, FColor3ub, [$i(25), $i(51), $i(102)], _),
+    so_call(void, FVertex2i, [$i(-1), $i(-1)], _),
+    so_call(void, FVertex2i, [$i(5), $i(-1)], _),
+    so_call(void, FVertex2i, [$i(-1), $i(5)], _),
+    so_call(void, FEnd, [], _),
+    so_call(void, FBegin, [$i(gl_triangles())], _),
+    so_call(void, FColor3ub, [$i(255), $i(0), $i(0)], _),
+    so_call(void, FVertex2i, [$i(-1), $i(-1)], _),
+    so_call(void, FColor3ub, [$i(0), $i(255), $i(0)], _),
+    so_call(void, FVertex2i, [$i(1), $i(-1)], _),
+    so_call(void, FColor3ub, [$i(0), $i(0), $i(255)], _),
+    so_call(void, FVertex2i, [$i(0), $i(1)], _),
+    so_call(void, FEnd, [], _),
+    so_call(void, FFinish, [], _),
+
+    % the image back into a byte buffer, PPM via libc; the pixels are
+    % read row by row from the top down because glReadPixels returns
+    % rows bottom-up (GL origin = bottom-left) while PPM wants them
+    % top-down (the byte size is precomputed: a $-structure does NOT
+    % evaluate plain arithmetic in its arguments -- $i(W*H*3) would
+    % build the unevaluated term i(256*256*3) and the FFI would
+    % reject it)
+    Sz = W*H*3,
+    RowSz = W*3,
+    buf_alloc(Sz, PxB),
+    foreach (Y in H-1..-1..0)
+        Dst = PxB + (H-1-Y)*RowSz,
+        so_call(int, FReadPixels,
+                [$i(0), $i(Y), $i(W), $i(1),
+                 $i(gl_rgb()), $i(gl_unsigned_byte()), $p(Dst)], _)
+    end,
+    Hdr = to_fstring("P6\n%w %w\n255\n", W, H),
+    so_sym(C, "fopen", FFopen),
+    so_sym(C, "fwrite", FFwrite),
+    so_sym(C, "fclose", FFclose),
+    so_call(ptr, FFopen, [$s("gltri.ppm"), $s("wb")], Fp),
+    so_call(int, FFwrite, [$s(Hdr), $i(Hdr.length), $i(1), $p(Fp)], _),
+    so_call(int, FFwrite, [$p(PxB), $i(Sz), $i(1), $p(Fp)], _),
+    so_call(int, FFclose, [$p(Fp)], _),
+    println(to_fstring("gltri: %wx%w written to gltri.ppm (GL %s)",
+                       W, H, Version)),
+
+    % cleanup
+    buf_free(VisAttrs), buf_free(PxB),
+    so_close(C), so_close(GL), so_close(X11).
+
+% a little-endian int attribute list (Xlib ints are 4 bytes)
+int_attrs(KVs) = Ptr =>
+    Bytes = flatten([[X /\ 255, (X >> 8) /\ 255,
+                      (X >> 16) /\ 255, (X >> 24) /\ 255] : X in KVs]),
+    buf_alloc(length(Bytes), Ptr),
+    buf_poke(Ptr, Bytes).
+
+% an N-byte little-endian integer out of a byte buffer
+peek_le(Ptr, N) = V =>
+    buf_peek(Ptr, N, Bytes),
+    peek_le(Bytes, 0) = V.
+
+peek_le([], _) = 0 => true.
+peek_le([B|Rest], I) = B * 256**I + peek_le(Rest, I + 1) => true.
+
+% a NUL-terminated char* out of the FFI pointer (peek 64, cut at NUL)
+peek_cstr(Ptr) = S =>
+    buf_peek(Ptr, 64, Bytes),
+    Cs = take_until_zero(Bytes),
+    S = [chr(B) : B in Cs].
+
+take_until_zero([0|_]) = [] => true.
+take_until_zero([B|Rest]) = [B|take_until_zero(Rest)] => true.

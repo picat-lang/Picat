@@ -1,0 +1,151 @@
+%% miniweb.pi -- a tiny HTTP server over lib2/sock.pi (emu/generic.c).
+%% GET /queens?n=N answers the N-queens board as HTML (solved by the
+%% cp library); &fmt=json answers the solution as a JSON object
+%% (jsonx.pi).  Every other path answers 404.
+%%
+%% Run from the repo root with PICATPATH including lib2:
+%%
+%%     PICATPATH=.:./lib2 emu/picat exs/miniweb/miniweb.pi [Port]
+%%
+%% then (default port 8907):
+%%
+%%     curl 'http://127.0.0.1:8907/queens?n=8'
+%%     curl 'http://127.0.0.1:8907/queens?n=8&fmt=json'
+%%     curl 'http://127.0.0.1:8907/queens?n=3'          % no solution
+%%     curl 'http://127.0.0.1:8907/nope'                % 404
+%%
+%% The server is one accept loop: repeat, sock_accept, handle, fail.
+%% Each connection is read (until the header block ends), routed, and
+%% answered with a Content-Length header and Connection: close.
+%%
+%% Strings are lists of single-character atoms, so the request is
+%% parsed with the standard list/string built-ins: util's split and
+%% join, append as the prefix/contains test, cond as the conditional
+%% expression, and to_integer/to_fstring for the numbers.
+
+module miniweb.
+
+import sock.
+import jsonx.
+import cp.
+import util.
+
+main => serve(8907).
+main([P|_]) => serve(to_integer(P)).
+
+serve(Port) =>
+    sock_socket(af_inet(), sock_stream(), Sfd),
+    sock_setopt_int(Sfd, sol_socket(), so_reuseaddr(), 1),
+    sock_bind(Sfd, ipv4("127.0.0.1"), Port),
+    sock_listen(Sfd, 16),
+    println(to_fstring("miniweb: listening on 127.0.0.1:%w " ++
+                       "(try http://127.0.0.1:%w/queens?n=8)", Port, Port)),
+    repeat,
+        sock_accept(Sfd, Cfd),
+        catch(handle_conn(Cfd), E, println(E)),
+        sock_close(Cfd),
+        fail.
+
+handle_conn(Cfd) =>
+    read_request(Cfd, "", Req),
+    [Line|_] = split(Req, "\r\n"),
+    [Method, Path|_] = split(Line, " "),
+    if (Method == "GET") then
+        route(Cfd, Path)
+    else
+        send_resp(Cfd, "405 Method Not Allowed", "text/html",
+                  "<html><body><p>GET only</p></body></html>")
+    end.
+
+% read until the header block ends (the empty line), the peer closes,
+% or 16 KB; the received bytes (int codes) become a string
+read_request(Cfd, Acc, Req), split(Acc, "\r\n\r\n").length >= 2 => Req = Acc.
+read_request(Cfd, Acc, Req), Acc.length > 16384 => Req = Acc.
+read_request(Cfd, Acc, Req) =>
+    sock_recv(Cfd, 8192, Chunk, N),
+    Acc2 = Acc ++ [chr(C) : C in Chunk],
+    if (N == 0) then
+        Req = Acc2
+    else
+        read_request(Cfd, Acc2, Req)
+    end.
+
+route(Cfd, Path) =>
+    Qs = split(Path, "?"),
+    if (Qs = [P, Q|_], append("/queens", _, P)) then
+        serve_queens(Cfd, split(Q, "&"))
+    else
+        if (append("/queens", _, Path)) then
+            serve_queens(Cfd, [])
+        else
+            send_resp(Cfd, "404 Not Found", "text/html",
+                      "<html><body><h1>404</h1><p>try /queens?n=8</p></body></html>")
+        end
+    end.
+
+serve_queens(Cfd, Pairs) =>
+    if (param_value(Pairs, "n") = "") then
+        N = 8
+    else
+        N = to_integer(param_value(Pairs, "n"))
+    end,
+    FmtJson = cond(param_value(Pairs, "fmt") == "json", true, false),
+    if (integer(N), N >= 1, N =< 100) then
+        if (queens(N, Qs)) then
+            if (FmtJson) then
+                send_resp(Cfd, "200 OK", "application/json", json_body(N, Qs))
+            else
+                send_resp(Cfd, "200 OK", "text/html", html_body(N, Qs))
+            end
+        else
+            send_resp(Cfd, "200 OK", "text/html",
+                      to_fstring("<html><body><p>no solution for N=%w</p></body></html>", N))
+        end
+    else
+        send_resp(Cfd, "400 Bad Request", "text/html",
+                  "<html><body><p>n must be an integer 1..100</p></body></html>")
+    end.
+
+% the value of ?key= in a list of "k=v" pairs, "" when absent
+param_value(Pairs, Key) = V =>
+    Vs = [V0 : P in Pairs, [K, V0|_] = split(P, "="), K == Key],
+    if (Vs = [V0|_]) then
+        V = V0
+    else
+        V = ""
+    end.
+
+% N queens (the exs/cp/queens.pi model); fails when N has no solution
+queens(N, Qs) =>
+    Qs = new_array(N),
+    Qs :: 1..N,
+    foreach (I in 1..N-1, J in I+1..N)
+        Qs[I] #!= Qs[J],
+        abs(Qs[I]-Qs[J]) #!= J-I
+    end,
+    solve([ff], Qs).
+
+% ---- answers ---------------------------------------------------------
+
+html_body(N, Qs) = Body =>
+    Rows = [row_from(1, N, Qs[I]) : I in 1..N],
+    Board = join(Rows, "\n"),
+    Sol = [Q : Q in Qs],
+    Body = "<html><head><title>N-queens</title></head><body>\n" ++
+           "<h1>N-queens, N=" ++ N.to_string ++ "</h1>\n" ++
+           "<pre>\n" ++ Board ++ "\n</pre>\n" ++
+           "<p>solution: " ++ Sol.to_string ++ "</p>\n</body></html>\n".
+
+row_from(J, N, Q) = join([cond(J2 == Q, "Q", ".") : J2 in 1..N], "").
+
+json_body(N, Qs) = Body =>
+    M = new_map(),
+    M.put(n, N),
+    M.put(solution, [Q : Q in Qs]),
+    Body = json_emit(M).
+
+send_resp(Cfd, Status, CType, Body) =>
+    Head = to_fstring("HTTP/1.1 %w\r\nContent-Type: %w\r\n" ++
+                      "Content-Length: %w\r\nConnection: close\r\n\r\n",
+                      Status, CType, Body.length),
+    sock_send(Cfd, to_codes(Head ++ Body), _Sent).

@@ -43,7 +43,7 @@
 #include <netinet/in.h>
 #include <arpa/inet.h>
 
-#define GENERIC_MAX_ARGS 8
+#define GENERIC_MAX_ARGS 12
 
 /* does the struct term e have the functor name/arity? */
 static int generic_functor_is(BPLONG e, const char *name, int arity)
@@ -303,6 +303,10 @@ int c_so_call(void)
         case 6: r = (unsigned long)(long)((long (*)(unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long))f)(a[0], a[1], a[2], a[3], a[4], a[5]); break;
         case 7: r = (unsigned long)(long)((long (*)(unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long))f)(a[0], a[1], a[2], a[3], a[4], a[5], a[6]); break;
         case 8: r = (unsigned long)(long)((long (*)(unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long))f)(a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7]); break;
+        case 9: r = (unsigned long)(long)((long (*)(unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long))f)(a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7], a[8]); break;
+        case 10: r = (unsigned long)(long)((long (*)(unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long))f)(a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7], a[8], a[9]); break;
+        case 11: r = (unsigned long)(long)((long (*)(unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long))f)(a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7], a[8], a[9], a[10]); break;
+        case 12: r = (unsigned long)(long)((long (*)(unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long))f)(a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7], a[8], a[9], a[10], a[11]); break;
         default: return BP_FALSE;
         }
         rd = 0.0;

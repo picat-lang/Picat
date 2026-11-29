@@ -4,7 +4,7 @@ This branch (`experimental`) adds features on top of `main` (currently
 4.0). Each area
 has its own README where noted.
 
-[Download the Picat experimental version for Linux](https://github.com/picat-lang/Picat/raw/refs/heads/experimental/releases/picat-experimental-linux64-7b70080.tgz)
+[Download the Picat experimental version for Linux](https://github.com/picat-lang/Picat/raw/refs/heads/experimental/releases/picat-experimental-linux64-88d1f58.tgz)
 (a self-contained, statically linked tgz; see below for what it adds.
 The `releases/` directory keeps exactly ONE package, always cut from
 the current state of the branch by `tools/make_release_tgz.sh` —
