@@ -79,9 +79,10 @@ main =>
 ```
 
 The byte-buffer primitives (`buf_alloc(N, P)`, `buf_poke(P, Bytes)`,
-`buf_peek(P, N, Bytes)`, `buf_free(P)`, and `peek_cstr(P)`,
-`peek_le(P, N)` for reading C strings and little-endian words) round
-out the FFI.
+`buf_peek(P, N, Bytes)`, `buf_free(P)`) round out the FFI; reading a
+NUL-terminated C string out of a buffer is a few lines of Picat on top
+of `buf_peek` (the OpenGL demo in
+<a href="../exs/opengl/gltri.pi" target="_blank" rel="noopener noreferrer">exs/opengl/gltri.pi</a> defines such a helper).
 
 ### FFI quirks that shape real programs
 
