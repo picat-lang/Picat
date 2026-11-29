@@ -4,13 +4,13 @@ The `experimental` branch adds a structured-concurrency construct
 family for Picat: **`parblock`** (the sequential semantics), **`parblock_pvm`**
 (the fork()-ed workers backend) and **`parblock_pvm_dyn`** (the dynamic
 work-sharing backend), built on a parallel virtual machine — the
-**PVM** — implemented in `emu/par.c` and `emu/parvm.c`.
+**PVM** — implemented in <a href="../emu/par.c" target="_blank" rel="noopener noreferrer">emu/par.c</a> and <a href="../emu/parvm.c" target="_blank" rel="noopener noreferrer">emu/parvm.c</a>.
 
 This guide gives the API and the contracts. The complete example sets
 and the measured acceleration matrix are in
-[exs/parallel/README.md](../exs/parallel/README.md),
-[exs/parallel/parblock/README.md](../exs/parallel/parblock/README.md) and
-[exs/parallel/pvm/README.md](../exs/parallel/pvm/README.md).
+<a href="../exs/parallel/README.md" target="_blank" rel="noopener noreferrer">exs/parallel/README.md</a>,
+<a href="../exs/parallel/parblock/README.md" target="_blank" rel="noopener noreferrer">exs/parallel/parblock/README.md</a> and
+<a href="../exs/parallel/pvm/README.md" target="_blank" rel="noopener noreferrer">exs/parallel/pvm/README.md</a>.
 
 ## Definitions
 
@@ -25,7 +25,7 @@ and the measured acceleration matrix are in
   worker processes whose only inter-process state is one POSIX
   shared-memory block; up to **4096** workers per session. Terms cross
   the process boundary as flat, address-free word buffers (the codec
-  in `emu/parvm.c`).
+  in <a href="../emu/parvm.c" target="_blank" rel="noopener noreferrer">emu/parvm.c</a>).
 - **Contract** — the behavior the asynchronous backends must honour
   for each combinator (result order, exception propagation,
   at-most-once effects). Every contract is validated by two-way test
@@ -135,17 +135,17 @@ races, `bp.pvm_delegate(On)`, `bp.pvm_worker_id(I)`,
 `bp.pvm_collect(R)`, `bp.pvm_solution(S)`). The complete builtin
 reference table — session arming, modes 1/2/3, report-by-value
 semantics, the completion-marker protocol — is in
-[exs/parallel/README.md](../exs/parallel/README.md) ("Builtin
+<a href="../exs/parallel/README.md" target="_blank" rel="noopener noreferrer">exs/parallel/README.md</a> ("Builtin
 reference"). On single-engine targets (`PAR_THREADS = 0`, e.g. the
 webasm build) the same names run a serial fallback.
 
 ## Data-parallel thread layer (`pp`)
 
-The related module [lib2/pp.pi](../lib2/pp.pi) gives a functional front
+The related module <a href="../lib2/pp.pi" target="_blank" rel="noopener noreferrer">lib2/pp.pi</a> gives a functional front
 end (`psum`, `pprod`, `pmin`, `pmax`, `pscan`, `pscale`, `pfib`) over
-the C data-parallel engine (`lib2/par`) and real-OS threads
-(`lib2/thread`), with sequential Picat reference implementations for
+the C data-parallel engine (<a href="../lib2/par.pi" target="_blank" rel="noopener noreferrer">lib2/par</a>) and real-OS threads
+(<a href="../lib2/thread.pi" target="_blank" rel="noopener noreferrer">lib2/thread</a>), with sequential Picat reference implementations for
 baseline timing. All reduce/scan arithmetic is 64-bit two's-complement
 mod 2^64; large results are returned as exact bigints. Examples:
-`exs/parallel/par_reduce.pi`, `exs/parallel/par_scan_fib.pi`,
-`exs/parallel/threads_fork_join.pi`, `exs/parallel/threads_mutex_race.pi`.
+<a href="../exs/parallel/par_reduce.pi" target="_blank" rel="noopener noreferrer">exs/parallel/par_reduce.pi</a>, <a href="../exs/parallel/par_scan_fib.pi" target="_blank" rel="noopener noreferrer">exs/parallel/par_scan_fib.pi</a>,
+<a href="../exs/parallel/threads_fork_join.pi" target="_blank" rel="noopener noreferrer">exs/parallel/threads_fork_join.pi</a>, <a href="../exs/parallel/threads_mutex_race.pi" target="_blank" rel="noopener noreferrer">exs/parallel/threads_mutex_race.pi</a>.

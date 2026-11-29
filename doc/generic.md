@@ -1,7 +1,7 @@
 # Generic building blocks — the FFI, sockets, processes, and the `lib2` modules
 
 The native binary of the `experimental` branch carries a small generic
-primitive layer, `emu/generic.c` (compiled with `-DGENERIC`), with
+primitive layer, <a href="../emu/generic.c" target="_blank" rel="noopener noreferrer">emu/generic.c</a> (compiled with `-DGENERIC`), with
 Picat modules over it in `lib2/`:
 
 - **`so.pi`** — the dynamic-library foreign-function interface (FFI);
@@ -11,11 +11,11 @@ Picat modules over it in `lib2/`:
 - the **pure-Picat** modules `bits.pi`, `jsonx.pi` (JSON parse/emit),
   `csvx.pi`, `logx.pi`, `testx.pi` (a small test framework).
 
-**The module-by-module API reference is `lib2/README.md`:**
-[lib2/README.md](../lib2/README.md). Complete examples: the tiny HTTP
+**The module-by-module API reference is <a href="../lib2/README.md" target="_blank" rel="noopener noreferrer">lib2/README.md</a>:**
+<a href="../lib2/README.md" target="_blank" rel="noopener noreferrer">lib2/README.md</a>. Complete examples: the tiny HTTP
 server and UDP echo pair in
-[exs/miniweb/README.md](../exs/miniweb/README.md), and an OpenGL demo
-over the FFI in [exs/opengl/README.md](../exs/opengl/README.md).
+<a href="../exs/miniweb/README.md" target="_blank" rel="noopener noreferrer">exs/miniweb/README.md</a>, and an OpenGL demo
+over the FFI in <a href="../exs/opengl/README.md" target="_blank" rel="noopener noreferrer">exs/opengl/README.md</a>.
 This page is the guide: what the layer is, how to call it, the
 marshalling language, and the quirks that shape real programs.
 
@@ -31,7 +31,7 @@ marshalling language, and the quirks that shape real programs.
   interchangeable with a socket.
 - **pure-Picat module** — needs no C support: works on every build,
   including the browser/wasm build.
-- **native-only module** — needs `emu/generic.c` in the binary: works
+- **native-only module** — needs <a href="../emu/generic.c" target="_blank" rel="noopener noreferrer">emu/generic.c</a> in the binary: works
   on the native build only, not on wasm.
 
 ## The FFI (`so.pi`)
@@ -132,8 +132,8 @@ main =>
 
 The complete tiny HTTP server (`GET /queens?n=N` answers the board as
 HTML or the solution as JSON) and the UDP echo pair are in
-[exs/miniweb/](../exs/miniweb/README.md), with the check script
-`test/miniweb_check.sh`.
+<a href="../exs/miniweb/README.md" target="_blank" rel="noopener noreferrer">exs/miniweb/</a>, with the check script
+<a href="../test/miniweb_check.sh" target="_blank" rel="noopener noreferrer">test/miniweb_check.sh</a>.
 
 ## Child processes (`proc.pi`), clocks (`timex.pi`)
 
@@ -157,7 +157,8 @@ Work on every build, including the browser/wasm build:
   (`json_emit(Term) = Text`), with whitespace tolerance and the
   number forms (`1e3`, `1.5e-3`, ...);
 - **`csvx.pi`** — CSV parse (`csv_parse(Text) = Rows`) and emit
-  (`csv_emit(Rows) = Text`) with quoting rules;- **`logx.pi`** — leveled logging with one-line format:
+  (`csv_emit(Rows) = Text`) with quoting rules;
+- **`logx.pi`** — leveled logging with one-line format:
   `log_info(Msg)`, `log_warn(Msg)`, `log_error(Msg)`;
 - **`testx.pi`** — a small test framework: `test_start(Name)`,
   `test_ok(Cond, Label)`, `test_eq(Got, Want, Label)`,
@@ -170,7 +171,7 @@ Work on every build, including the browser/wasm build:
   including `lib2`.
 - The pure-Picat modules (`bits`, `jsonx`, `csvx`, `logx`, `testx`)
   work on any build, including wasm — see
-  [webasm.md](webasm.md) for the wasm preloading.
+  <a href="webasm.md" target="_blank" rel="noopener noreferrer">webasm.md</a> for the wasm preloading.
 - `test/generic_check.sh [--native DIR] [--wasm]` validates the whole
   layer: the FFI over libcrypto, UDP echo through `sock_select`,
   spawn/wait over pipes, JSON/CSV round trips, and the pure-Picat
@@ -178,7 +179,7 @@ Work on every build, including the browser/wasm build:
 
 ## A nontrivial example over the FFI
 
-[exs/opengl/](../exs/opengl/README.md) renders a gradient triangle
+<a href="../exs/opengl/README.md" target="_blank" rel="noopener noreferrer">exs/opengl/</a> renders a gradient triangle
 with full desktop OpenGL (GLX) called through the FFI and writes a
 PPM image — the guide there documents every FFI quirk the demo hit
 (integer NDC vertices, `GL_QUADS` vs `GL_TRIANGLES`, the 3-double

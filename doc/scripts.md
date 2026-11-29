@@ -1,7 +1,7 @@
-# Executable Picat scripts — `tools/picat-run`
+# Executable Picat scripts — <a href="../tools/picat-run" target="_blank" rel="noopener noreferrer">tools/picat-run</a>
 
 The `experimental` branch adds a small POSIX shell wrapper,
-`tools/picat-run`, that starts a Picat program like a Python or shell
+<a href="../tools/picat-run" target="_blank" rel="noopener noreferrer">tools/picat-run</a>, that starts a Picat program like a Python or shell
 script:
 
 ```
@@ -17,7 +17,7 @@ with a first line such as
 and without any change to Picat's parser.
 
 **The detailed guide is the tool's document:**
-[tools/picat-run.md](../tools/picat-run.md) — why `#!/usr/bin/env
+<a href="../tools/picat-run.md" target="_blank" rel="noopener noreferrer">tools/picat-run.md</a> — why `#!/usr/bin/env
 picat` does not work, how the wrapper works, installation, tests, and
 what it does not do. This page is the summary.
 
@@ -26,7 +26,7 @@ what it does not do. This page is the summary.
 Two independent obstacles, both verified with the release binary:
 
 1. **The parser rejects the `#!` line** — it reads `#!` as the start of
-   an operator such as `#!=` (`emu/token.c`); unlike `%`, a `#!` line
+   an operator such as `#!=` (<a href="../emu/token.c" target="_blank" rel="noopener noreferrer">emu/token.c</a>); unlike `%`, a `#!` line
    is not a comment.
 2. **Picat only loads files named `*.pi`** — an extensionless script,
    `/dev/stdin`, or a process substitution all fail with
@@ -54,5 +54,5 @@ cp tools/picat-run /usr/local/bin/        # or another PATH directory
 sh tools/test_picat_run.sh                # the wrapper's test suite
 ```
 
-`tools/test_picat_run.sh` covers the `#!` handling, the argument
+<a href="../tools/test_picat_run.sh" target="_blank" rel="noopener noreferrer">tools/test_picat_run.sh</a> covers the `#!` handling, the argument
 forwarding, the `PICATPATH` setup, and the failure cases.

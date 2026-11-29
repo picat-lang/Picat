@@ -11,7 +11,7 @@ usual plus a static lint — without ever running the program.
 
 ## What the lint reports
 
-The lint is implemented in `emu/err_hook.c` (compiled with the binary)
+The lint is implemented in <a href="../emu/err_hook.c" target="_blank" rel="noopener noreferrer">emu/err_hook.c</a> (compiled with the binary)
 and runs at exit after the compile. It reports:
 
 - **compiler errors** — as usual, with the exit code nonzero;
@@ -59,15 +59,15 @@ warnings only, never failing) on every normal compile — a plain
 
 ## Related tools
 
-- `lsp/picat_syntax_check.py` (see
-  [syntax_checker.md](syntax_checker.md)) — the standalone,
+- <a href="../lsp/picat_syntax_check.py" target="_blank" rel="noopener noreferrer">lsp/picat_syntax_check.py</a> (see
+  <a href="syntax_checker.md" target="_blank" rel="noopener noreferrer">syntax_checker.md</a>) — the standalone,
   position-accurate *lexical* checker; no Picat binary needed. The
   lint and the lexical checker overlap on brackets/keywords
   deliberately: the lint sees the full language, the lexical checker
   points at exact line:column.
 - The lint's did-you-mean suggestions: at runtime, an undefined
   procedure prints the nearest defined predicate by Levenshtein
-  distance (also `emu/err_hook.c`).
+  distance (also <a href="../emu/err_hook.c" target="_blank" rel="noopener noreferrer">emu/err_hook.c</a>).
 - `PICAT_NO_ERRHOOK=1` skips the stderr-capture and the exit lint
   entirely (for embedding the interpreter where stderr must stay
   live).

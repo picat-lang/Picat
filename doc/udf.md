@@ -2,13 +2,13 @@
 
 The built-in solvers (`cp`, `sat`, `mip`, `smt`) do not support calling
 *your own* functions inside constraint expressions. The `experimental`
-branch adds the `udf` module ([lib2/udf.pi](../lib2/udf.pi)) that makes
+branch adds the `udf` module (<a href="../lib2/udf.pi" target="_blank" rel="noopener noreferrer">lib2/udf.pi</a>) that makes
 this possible, plus one small *operator file* per solver so you can use
 normal constraint notation, and lambda-valued function bodies.
 
 **This feature is very experimental and the syntax is not yet ideal** —
 see the caveats. The formal documentation also lives in
-[doc/udf.tex](udf.tex).
+<a href="udf.tex" target="_blank" rel="noopener noreferrer">doc/udf.tex</a>.
 
 ## Definitions
 
@@ -30,17 +30,17 @@ see the caveats. The formal documentation also lives in
 Because the solvers' own `#=`, `#>=`, ... treat expressions as terms,
 they cannot expand a user function. The feature therefore ships one
 operator file per solver —
-[exs/cp/udf_ops.pi](../exs/cp/udf_ops.pi) (`cp`; also in
-[lib2/udf_ops.pi](../lib2/udf_ops.pi)),
-[exs/sat/udf_ops_sat.pi](../exs/sat/udf_ops_sat.pi),
-[exs/mip/udf_ops_mip.pi](../exs/mip/udf_ops_mip.pi),
-[exs/smt/udf_ops_smt.pi](../exs/smt/udf_ops_smt.pi) —
+<a href="../exs/cp/udf_ops.pi" target="_blank" rel="noopener noreferrer">exs/cp/udf_ops.pi</a> (`cp`; also in
+<a href="../lib2/udf_ops.pi" target="_blank" rel="noopener noreferrer">lib2/udf_ops.pi</a>),
+<a href="../exs/sat/udf_ops_sat.pi" target="_blank" rel="noopener noreferrer">exs/sat/udf_ops_sat.pi</a>,
+<a href="../exs/mip/udf_ops_mip.pi" target="_blank" rel="noopener noreferrer">exs/mip/udf_ops_mip.pi</a>,
+<a href="../exs/smt/udf_ops_smt.pi" target="_blank" rel="noopener noreferrer">exs/smt/udf_ops_smt.pi</a> —
 that you `include` in your own module: it redefines `#=`, `#!=`, `#<`,
 `#=<`, `#<=`, `#>`, `#>=` (and the Boolean `#~ #/\ #^ #\/ #=> #<=>`)
 to first expand the user functions and then delegate back to the
 solver.
 
-Tiny example (`cp`; this is [exs/cp/udf_test.pi](../exs/cp/udf_test.pi),
+Tiny example (`cp`; this is <a href="../exs/cp/udf_test.pi" target="_blank" rel="noopener noreferrer">exs/cp/udf_test.pi</a>,
 verified: prints `5` then `6`):
 
 ```picat
@@ -132,29 +132,29 @@ plus:
   `udf` constraints.
 
 `cp2` and `sat2` also **include** the reified-globals modules — see
-[reified_globals.md](reified_globals.md) — so importing them gives the
+<a href="reified_globals.md" target="_blank" rel="noopener noreferrer">reified_globals.md</a> — so importing them gives the
 reified global constraints too.
 
 ## Function composition (`fp`)
 
-Related, in the same area: `import fp.` ([lib2/fp.pi](../lib2/fp.pi))
+Related, in the same area: `import fp.` (<a href="../lib2/fp.pi" target="_blank" rel="noopener noreferrer">lib2/fp.pi</a>)
 gives `comp(F, G, X) = F(G(X))` over Picat function-terms; used as a
 value, `$comp(F, G)` *is* the composite function — see
-[fp.md](fp.md).
+<a href="fp.md" target="_blank" rel="noopener noreferrer">fp.md</a>.
 
 ## Examples
 
 | file | what it shows |
 |---|---|
-| [exs/cp/udf_test.pi](../exs/cp/udf_test.pi) | the minimal `cp` example (above) |
-| [exs/cp/udf_functions.pi](../exs/cp/udf_functions.pi) | several user functions in `cp` constraints |
-| [exs/cp/udf_ops_schedule.pi](../exs/cp/udf_ops_schedule.pi) | a scheduling model with udf constraints |
-| [exs/sat/udf_functions.pi](../exs/sat/udf_functions.pi), [exs/mip/udf_functions.pi](../exs/mip/udf_functions.pi), [exs/smt/udf_functions.pi](../exs/smt/udf_functions.pi) | the same machinery against the other solvers (each with its own operator file in the same folder) |
-| [exs/fp/udf_lambda.pi](../exs/fp/udf_lambda.pi) | the lambda extension as a constraint body |
+| <a href="../exs/cp/udf_test.pi" target="_blank" rel="noopener noreferrer">exs/cp/udf_test.pi</a> | the minimal `cp` example (above) |
+| <a href="../exs/cp/udf_functions.pi" target="_blank" rel="noopener noreferrer">exs/cp/udf_functions.pi</a> | several user functions in `cp` constraints |
+| <a href="../exs/cp/udf_ops_schedule.pi" target="_blank" rel="noopener noreferrer">exs/cp/udf_ops_schedule.pi</a> | a scheduling model with udf constraints |
+| <a href="../exs/sat/udf_functions.pi" target="_blank" rel="noopener noreferrer">exs/sat/udf_functions.pi</a>, <a href="../exs/mip/udf_functions.pi" target="_blank" rel="noopener noreferrer">exs/mip/udf_functions.pi</a>, <a href="../exs/smt/udf_functions.pi" target="_blank" rel="noopener noreferrer">exs/smt/udf_functions.pi</a> | the same machinery against the other solvers (each with its own operator file in the same folder) |
+| <a href="../exs/fp/udf_lambda.pi" target="_blank" rel="noopener noreferrer">exs/fp/udf_lambda.pi</a> | the lambda extension as a constraint body |
 
 ## Test
 
-`test/udf_check.sh` — 23 `cp` checks plus generated `sat`/`mip`/`smt`
+<a href="../test/udf_check.sh" target="_blank" rel="noopener noreferrer">test/udf_check.sh</a> — 23 `cp` checks plus generated `sat`/`mip`/`smt`
 variants of the constraint checks, so the machinery is verified against
 all four solvers.
 

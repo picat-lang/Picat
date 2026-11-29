@@ -1,13 +1,13 @@
 # Function values, lambdas, composition — the `fp` module
 
-The `fp` module ([lib2/fp.pi](../lib2/fp.pi)) brings functional
+The `fp` module (<a href="../lib2/fp.pi" target="_blank" rel="noopener noreferrer">lib2/fp.pi</a>) brings functional
 programming constructs to Picat with **no compiler changes**: first-class
 function values, anonymous functions (lambdas) with closures and
 recursion, function composition and pipelines — built entirely on
 Picat's own function-terms.
 
 **The detailed guide is the example-folder README:**
-[exs/fp/README.md](../exs/fp/README.md) — it explains function-terms,
+<a href="../exs/fp/README.md" target="_blank" rel="noopener noreferrer">exs/fp/README.md</a> — it explains function-terms,
 how to build a lambda, the body language, every helper (`collect`,
 `cond`, `truth`, `filterf`, `selfapply`), closures, recursion, error
 terms, and compares the same program in Picat 4.0's native
@@ -72,10 +72,10 @@ PICATPATH=.:./lib2 emu/picat exs/fp/elegant.pi
 
 | file | what it shows |
 |---|---|
-| [exs/fp/elegant.pi](../exs/fp/elegant.pi) | Newton's method, a derivative operator, an integral, and a pipeline — all as anonymous functions |
-| [exs/fp/elegant_native.pi](../exs/fp/elegant_native.pi) | the same program in Picat 4.0's NATIVE anonymous-function syntax (no `fp` import; notes on the closures-cannot-be-self-applied limit) |
-| [exs/fp/udf_lambda.pi](../exs/fp/udf_lambda.pi) | the same lambda construct as the body of a user-defined function in constraints ([udf.md](udf.md)) |
+| <a href="../exs/fp/elegant.pi" target="_blank" rel="noopener noreferrer">exs/fp/elegant.pi</a> | Newton's method, a derivative operator, an integral, and a pipeline — all as anonymous functions |
+| <a href="../exs/fp/elegant_native.pi" target="_blank" rel="noopener noreferrer">exs/fp/elegant_native.pi</a> | the same program in Picat 4.0's NATIVE anonymous-function syntax (no `fp` import; notes on the closures-cannot-be-self-applied limit) |
+| <a href="../exs/fp/udf_lambda.pi" target="_blank" rel="noopener noreferrer">exs/fp/udf_lambda.pi</a> | the same lambda construct as the body of a user-defined function in constraints (<a href="udf.md" target="_blank" rel="noopener noreferrer">udf.md</a>) |
 
 ## Test
 
-`test/fp_check.sh` validates the module.
+<a href="../test/fp_check.sh" target="_blank" rel="noopener noreferrer">test/fp_check.sh</a> validates the module.

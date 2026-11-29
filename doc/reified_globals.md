@@ -61,8 +61,8 @@ global_reif.` fails at runtime with `Undefined procedure: :: /2`.
 Two working usages:
 
 1. **Through the solver twins** — `import cp2.` or `import sat2.`
-   ([cp2](../lib2/cp2.pi)/[sat2](../lib2/sat2.pi) include both
-   files; see [udf.md](udf.md)):
+   (<a href="../lib2/cp2.pi" target="_blank" rel="noopener noreferrer">cp2</a>/<a href="../lib2/sat2.pi" target="_blank" rel="noopener noreferrer">sat2</a> include both
+   files; see <a href="udf.md" target="_blank" rel="noopener noreferrer">udf.md</a>):
 
    ```picat
    import cp2.
@@ -96,7 +96,7 @@ ground arguments `B` is decided immediately; with dvar arguments and
 
 ## Test
 
-`test/reif_globals_check.sh` verifies the reified versions of
+<a href="../test/reif_globals_check.sh" target="_blank" rel="noopener noreferrer">test/reif_globals_check.sh</a> verifies the reified versions of
 `global_cardinality`, `assignment`, `neqs`, `notin`, `matrix_element`
 and `regular` against the un-reified constraints, on the `cp2` module,
 twice — with the fdn engine off and on (the reified globals build

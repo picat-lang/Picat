@@ -2,7 +2,7 @@
 
 `main` serves `solve`/`solve_all` with the built-in kissat solver,
 compiled into the binary. The `experimental` branch adds a **satext
-layer** (`emu/satext.c`) that can hand the same CNF to an *external*
+layer** (<a href="../emu/satext.c" target="_blank" rel="noopener noreferrer">emu/satext.c</a>) that can hand the same CNF to an *external*
 SAT solver — kissat, CaDiCaL, CryptoMiniSat, MiniSat, or any DIMACS or
 IPASIR solver — and, more generally, to a *portfolio* of solvers that
 are **raced** on the same formula, with the first decisive answer
@@ -39,9 +39,9 @@ unchanged.
 
 Three live surfaces select the solver for the standard `import sat`
 flow. (The `$solver(Spec)` option of `solve(Options, Vars)` is
-documented in [lib/sat.pi](../lib/sat.pi) but **inert in the current
+documented in <a href="../lib/sat.pi" target="_blank" rel="noopener noreferrer">lib/sat.pi</a> but **inert in the current
 build**: `import sat` loads the embedded copy of the standard library
-(`emu/picat_bc.h`), which predates the option, and a module named
+(<a href="../emu/picat_bc.h" target="_blank" rel="noopener noreferrer">emu/picat_bc.h</a>), which predates the option, and a module named
 `sat` on `PICATPATH` cannot override an embedded one. The two surfaces
 below reach the same C state without going through `sat.pi`, so they
 work today.)
@@ -131,7 +131,7 @@ ends the solve with **no external process forked at all** — easy
 formulas pay nothing; hard formulas (each solve longer than the
 window) still get the full portfolio. Measured on this branch: a
 618-solve loop goes from 71x to 6.7x slower than the plain built-in
-flow, and the geomean over [test/satext_speedup.sh](../test/satext_speedup.sh)
+flow, and the geomean over <a href="../test/satext_speedup.sh" target="_blank" rel="noopener noreferrer">test/satext_speedup.sh</a>
 from 1.30 to 0.88.
 
 ## Caveats
@@ -151,28 +151,28 @@ from 1.30 to 0.88.
 
 ## Worked examples
 
-`exs/satext/` holds end-to-end demos, runnable with
+<a href="../exs/satext/" target="_blank" rel="noopener noreferrer">exs/satext/</a> holds end-to-end demos, runnable with
 `PICATPATH=<picat>/lib2 picat exs/satext/<file>.pi` and at least one
 external solver on `PATH`:
 
 | file | what it shows |
 |---|---|
-| `satext_demo.pi` | the low-level `satext.solve/4` API end-to-end: SAT, UNSAT, a portfolio over kissat and CryptoMiniSat, `cnf_info`, a pigeon-hole UNSAT |
-| `builtin_race_demo.pi` | `builtin` inside a portfolio, with the grace head start |
-| `builtin_nofallback_pi.pi` | the no-fallback rule: an external selection that fails fails the solve |
-| `swap_demo.pi` | switching solvers between solves in one process |
-| `queens_ps.pi`, `ramsey_ps.pi`, `pigeonhole_ps.pi`, `backpack_ps.pi` | models driven through the satext layer |
-| `optim.pi` | optimization on top of repeated satext solves |
-| `bench_satext.sh` | the benchmark/speed comparison script |
+| <a href="../exs/satext/satext_demo.pi" target="_blank" rel="noopener noreferrer">satext_demo.pi</a> | the low-level `satext.solve/4` API end-to-end: SAT, UNSAT, a portfolio over kissat and CryptoMiniSat, `cnf_info`, a pigeon-hole UNSAT |
+| <a href="../exs/satext/builtin_race_demo.pi" target="_blank" rel="noopener noreferrer">builtin_race_demo.pi</a> | `builtin` inside a portfolio, with the grace head start |
+| <a href="../exs/satext/builtin_nofallback_pi.pi" target="_blank" rel="noopener noreferrer">builtin_nofallback_pi.pi</a> | the no-fallback rule: an external selection that fails fails the solve |
+| <a href="../exs/satext/swap_demo.pi" target="_blank" rel="noopener noreferrer">swap_demo.pi</a> | switching solvers between solves in one process |
+| <a href="../exs/satext/queens_ps.pi" target="_blank" rel="noopener noreferrer">queens_ps.pi</a>, <a href="../exs/satext/ramsey_ps.pi" target="_blank" rel="noopener noreferrer">ramsey_ps.pi</a>, <a href="../exs/satext/pigeonhole_ps.pi" target="_blank" rel="noopener noreferrer">pigeonhole_ps.pi</a>, <a href="../exs/satext/backpack_ps.pi" target="_blank" rel="noopener noreferrer">backpack_ps.pi</a> | models driven through the satext layer |
+| <a href="../exs/satext/optim.pi" target="_blank" rel="noopener noreferrer">optim.pi</a> | optimization on top of repeated satext solves |
+| <a href="../exs/satext/bench_satext.sh" target="_blank" rel="noopener noreferrer">bench_satext.sh</a> | the benchmark/speed comparison script |
 
-Verified on this tree: `satext_demo.pi` prints `ALL SAT EXT DEMO TESTS
+Verified on this tree: <a href="../exs/satext/satext_demo.pi" target="_blank" rel="noopener noreferrer">satext_demo.pi</a> prints `ALL SAT EXT DEMO TESTS
 PASSED` with kissat and CryptoMiniSat installed.
 
 ## Internals
 
-The layer lives in `emu/satext.c` (selection, protocol probing, the
-race, the budget) and `emu/satshim.c` (the file-descriptor handoff for
-large formulas); `emu/fetch_dimacs_sol.c` parses the model back. The
-Picat-side module is [lib2/satext.pi](../lib2/satext.pi); the solver
-selection comments in [lib/sat.pi](../lib/sat.pi) describe the (currently
+The layer lives in <a href="../emu/satext.c" target="_blank" rel="noopener noreferrer">emu/satext.c</a> (selection, protocol probing, the
+race, the budget) and <a href="../emu/satshim.c" target="_blank" rel="noopener noreferrer">emu/satshim.c</a> (the file-descriptor handoff for
+large formulas); <a href="../emu/fetch_dimacs_sol.c" target="_blank" rel="noopener noreferrer">emu/fetch_dimacs_sol.c</a> parses the model back. The
+Picat-side module is <a href="../lib2/satext.pi" target="_blank" rel="noopener noreferrer">lib2/satext.pi</a>; the solver
+selection comments in <a href="../lib/sat.pi" target="_blank" rel="noopener noreferrer">lib/sat.pi</a> describe the (currently
 inert) `$solver` option.

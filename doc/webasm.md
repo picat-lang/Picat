@@ -4,26 +4,26 @@ The `experimental` branch adds a **wasm32 (emscripten) build** of the
 Picat interpreter plus an editor-and-terminal web page: any Picat
 program runs in a browser tab, repeatedly, in one runtime. This guide
 summarizes the feature; the full build/run documentation is in
-[webasm/README.md](../webasm/README.md), and the performance harness in
-[webasm/headless/README.md](../webasm/headless/README.md).
+<a href="../webasm/README.md" target="_blank" rel="noopener noreferrer">webasm/README.md</a>, and the performance harness in
+<a href="../webasm/headless/README.md" target="_blank" rel="noopener noreferrer">webasm/headless/README.md</a>.
 
 ## What it is
 
-- `webasm/Makefile` — builds `dist/picat.js` + `dist/picat.wasm` (+
+- <a href="../webasm/Makefile" target="_blank" rel="noopener noreferrer">webasm/Makefile</a> — builds `dist/picat.js` + `dist/picat.wasm` (+
   `dist/picat.data`, the preloaded filesystem) with emscripten. The C
   sources are *copied* into `build/stage/`, the patches in
-  `webasm/patches/` are applied to that copy only — `emu/` is never
+  <a href="../webasm/patches/" target="_blank" rel="noopener noreferrer">webasm/patches/</a> are applied to that copy only — `emu/` is never
   modified by the wasm build.
-- `webasm/browser/index.html` — the page: a **split editor/terminal**.
+- <a href="../webasm/browser/index.html" target="_blank" rel="noopener noreferrer">webasm/browser/index.html</a> — the page: a **split editor/terminal**.
   The editor (left) holds the source and an arguments box; the
   terminal (right) runs the program. The example select (top right)
   loads one of **100 preloaded programs** into the editor. The toolbar
   also supports local file open/save, share links (base64url-encoded
   program in the URL) and a build-stamp badge (the commit id the
   `dist/` was built from, plus the base Picat release).
-- `webasm/browser_stub.c` — the small C stub the page drives (the
+- <a href="../webasm/browser_stub.c" target="_blank" rel="noopener noreferrer">webasm/browser_stub.c</a> — the small C stub the page drives (the
   REPL plumbing inside one runtime).
-- `webasm/headless/` — the same runtime under **node**: `run_pi.js`
+- <a href="../webasm/headless/" target="_blank" rel="noopener noreferrer">webasm/headless/</a> — the same runtime under **node**: `run_pi.js`
   runs a program file headlessly, `run_asp_pi.js` runs the ASP
   embedded flow, `compare.py` and the README carry the
   wasm-vs-native performance methodology and the full 100-example
@@ -39,7 +39,7 @@ summarizes the feature; the full build/run documentation is in
 | `mip`/`smt` | not (external binaries) |
 | `thread` (pthreads) | not |
 
-`import pb.` (pseudo-Boolean, see [pb.md](pb.md)) and the `lib2`
+`import pb.` (pseudo-Boolean, see <a href="pb.md" target="_blank" rel="noopener noreferrer">pb.md</a>) and the `lib2`
 pure-Picat modules (`bits`, `jsonx`, `csvx`, `logx`, `testx`) work;
 the native-only `lib2` modules (FFI, sockets, processes, clocks) do
 not.
@@ -56,13 +56,13 @@ the precompiled runtime libraries in `../lib2` from the normal native
 build (they are preloaded into the wasm filesystem at `/lib2`).
 Importing a `lib2` module from wasm code: `JSONX_PRELOADS` /
 `JSONX_PI_FILES` in the Makefile add modules to the preload list —
-details in [webasm/README.md](../webasm/README.md).
+details in <a href="../webasm/README.md" target="_blank" rel="noopener noreferrer">webasm/README.md</a>.
 
 ## Performance versus native
 
 Median of 3 runs, 384-core x86_64, 32-way parallel measurements; the
 full table and methodology in
-[webasm/headless/README.md](../webasm/headless/README.md):
+<a href="../webasm/headless/README.md" target="_blank" rel="noopener noreferrer">webasm/headless/README.md</a>:
 
 - overall, the geomean of (wasm run time)/(native wall time) is
   **1.06x** (median 1.19x) — small programs are at parity, because the
@@ -80,5 +80,5 @@ full table and methodology in
 
 The ASP transpiler's stage 2 (the generated program) runs on any Picat
 build, including the browser build, where `aspic_prep`'s `main` (fixed
-web-FS paths) is what the page stages — see [aspic.md](aspic.md) and
-[aspic/README.md](../aspic/README.md).
+web-FS paths) is what the page stages — see <a href="aspic.md" target="_blank" rel="noopener noreferrer">aspic.md</a> and
+<a href="../aspic/README.md" target="_blank" rel="noopener noreferrer">aspic/README.md</a>.
