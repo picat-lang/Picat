@@ -11,7 +11,7 @@ Modules and their sources: `parblock`, `parblock_pvm`,
 `parblock_pvm_dyn`, `par`, `thread`, `pp`, `pb`, `satext`, `udf`,
 `fp`, `so`, `sock`, `proc`, `timex`, `key`, `bits`, `jsonx`, `csvx`,
 `logx`, `testx`, `surface`, `surface_gl`, `gog`, `gl3d`, `anim2d`,
-`plot2d` in
+`plot2d`, `matshow` in
 [lib2/](../lib2/); `global_reif`, `global_reif_graph` in `lib2/` and `lib/`;
 the `bp.*` entries are C-level builtins of the interpreter (no source
 module — documented in the guides and the example-folder READMEs).
@@ -21,15 +21,16 @@ module — documented in the guides and the example-folder READMEs).
 | `acquire_mutex(M)` | thread | lock a mutex | [guide](parblock.md#data-parallel-thread-layer-pp) · [source](../lib2/thread.pi#L39) |
 | `af_inet()` / `af_inet6()` | sock | the 0-arity address-domain constants (2 / 10) | [guide](generic.md#networking-sockpi) · [source](../lib2/sock.pi#L32) |
 | `align_pos(Pos, Align, Pos1)` | bits | the pure-arithmetic alignment helper | [guide](generic.md#the-pure-picat-modules) · [source](../lib2/bits.pi#L31) |
-| `anim_add_sprite(Win, Cr, Cg, Cb, Kind) = Id` | anim2d | compile a unit display list (Kind = `disc` or `square`, the color baked in) | [guide](../exs/animation/README.md#the-anim2d-library-ballspi) · [source](../lib2/anim2d.pi) |
-| `anim_add_sprite(Win, Cr, Cg, Cb, 'poly', Verts) = Id` | anim2d | compile an arbitrary CONVEX unit-space polygon (a list of `[X, Y]` pairs, GL_POLYGON — the watch hands) | [guide](../exs/animation/README.md#the-watch-watchpi) · [source](../lib2/anim2d.pi) |
-| `anim_add_item(Win, Id, X, Y, S) = It` | anim2d | place one instance: a mutable map `id/x/y/s/a` in plain pixel coordinates (s = the radius in px, a = the rotation in degrees) | [guide](../exs/animation/README.md#the-anim2d-library-ballspi) · [source](../lib2/anim2d.pi) |
-| `anim_close(Win)` / `anim_open(W, H) = Win` | anim2d | the 2D animation window (depth test and lighting off, the matrices pinned to the identity) / teardown | [guide](../exs/animation/README.md#the-anim2d-library-ballspi) · [source](../lib2/anim2d.pi) |
-| `anim_draw(Win)` / `anim_show(Win)` | anim2d | clear + draw every instance in ADD order (the NDC conversion and the per-instance rotate matrix in the library) / swap + pace ~60 fps (counts the frame) | [guide](../exs/animation/README.md#the-anim2d-library-ballspi) · [source](../lib2/anim2d.pi) |
-| `anim_dump(Win, File)` / `anim_size(Win) = [W, H]` | anim2d | the frame as a P6 PPM (for tests) / the current pixel size (follows a resize) | [guide](../exs/animation/README.md#the-anim2d-library-ballspi) · [source](../lib2/anim2d.pi) |
-| `anim_fps(Win) = Fps` / `anim_fps_report(Win[, Name])` | anim2d | a live reading of the CURRENT fps (the rate since the last call) / the exit report, one line: `"Name: N frames in X s (Y fps)"` | [guide](../exs/animation/README.md#the-fps-facility) · [source](../lib2/anim2d.pi) |
-| `anim_poll(Win)` / `anim_quit(Win)` / `anim_take_events(Win) = Es` | anim2d | drain the X events (esc/q/close set the quit flag, clicks become events, a resize updates the size) / the quit flag / the clicks since the last call | [guide](../exs/animation/README.md#the-anim2d-library-ballspi) · [source](../lib2/anim2d.pi) |
-| `anim_seed()` | anim2d | seed the RNG from the wall clock so every launch starts a different scene | [guide](../exs/animation/README.md#the-anim2d-library-ballspi) · [source](../lib2/anim2d.pi) |
+| `anim_add_sprite(Win, Cr, Cg, Cb, Kind) = Id` | anim2d | compile a unit display list (Kind = `disc` or `square`, the color baked in) | [guide](anim2d.md) · [source](../lib2/anim2d.pi) |
+| `anim_add_sprite(Win, Cr, Cg, Cb, 'poly', Verts) = Id` | anim2d | compile an arbitrary CONVEX unit-space polygon (a list of `[X, Y]` pairs, GL_POLYGON — the watch hands) | [guide](anim2d.md) · [source](../lib2/anim2d.pi) |
+| `anim_add_item(Win, Id, X, Y, S) = It` | anim2d | place one instance: a mutable map `id/x/y/s/a` in plain pixel coordinates (s = the radius in px, a = the rotation in degrees) | [guide](anim2d.md) · [source](../lib2/anim2d.pi) |
+| `anim_close(Win)` / `anim_open(W, H) = Win` | anim2d | the 2D animation window (depth test and lighting off, the matrices pinned to the identity; the title defaults to `picat animation`) / teardown | [guide](anim2d.md) · [source](../lib2/anim2d.pi) |
+| `anim_open(W, H, Title) = Win` | anim2d | the same with an explicit window-manager title (`WM_NAME` via XStoreName — without a title a window manager shows "unnamed window") | [guide](anim2d.md) · [source](../lib2/anim2d.pi) |
+| `anim_draw(Win)` / `anim_show(Win)` | anim2d | clear + draw every instance in ADD order (the NDC conversion and the per-instance rotate matrix in the library) / swap + pace ~60 fps (counts the frame) | [guide](anim2d.md) · [source](../lib2/anim2d.pi) |
+| `anim_dump(Win, File)` / `anim_size(Win) = [W, H]` | anim2d | the frame as a P6 PPM (for tests) / the current pixel size (follows a resize) | [guide](anim2d.md) · [source](../lib2/anim2d.pi) |
+| `anim_fps(Win) = Fps` / `anim_fps_report(Win[, Name])` | anim2d | a live reading of the CURRENT fps (the rate since the last call) / the exit report, one line: `"Name: N frames in X s (Y fps)"` | [guide](anim2d.md) · [source](../lib2/anim2d.pi) |
+| `anim_poll(Win)` / `anim_quit(Win)` / `anim_take_events(Win) = Es` | anim2d | drain the X events (esc/q/close set the quit flag, clicks become events, a resize updates the size; every key press is recorded under `last_key`) / the quit flag / the clicks since the last call | [guide](anim2d.md) · [source](../lib2/anim2d.pi) |
+| `anim_seed()` | anim2d | seed the RNG from the wall clock so every launch starts a different scene | [guide](anim2d.md) · [source](../lib2/anim2d.pi) |
 | `bp.c_satext_last_status(St)` | builtin | how the last `solve` resolved: 1 SAT / 2 UNSAT / 0 unknown-or-abandoned | [guide](satext.md#selecting-a-solver) · [examples](../exs/satext/) |
 | `bp.c_satext_set_solver(Spec)` | builtin | select the external SAT solver / portfolio from code | [guide](satext.md#selecting-a-solver) · [examples](../exs/satext/) |
 | `bp.pvm_claim(Max, V)` | builtin | atomically claim the next value of a session's `1..Max` work set | [builtin reference](../exs/parallel/README.md) |
@@ -64,14 +65,15 @@ module — documented in the guides and the example-folder READMEs).
 | `filterf(P, L) = L2` | fp | filter for function values (P is applied as an expression) | [guide](fp.md#summary) · [source](../lib2/fp.pi#L118) |
 | `get_bits(Buf, Pos, NBits, V, Pos1)` | bits | read NBits at Pos (MSB-first, index from 0) | [guide](generic.md#the-pure-picat-modules) · [source](../lib2/bits.pi#L46) |
 | `get_byte(Buf, Pos, V)` | bits | read one byte | [guide](generic.md#the-pure-picat-modules) · [source](../lib2/bits.pi#L58) |
-| `gl3d_add_mesh(Win, Cr, Cg, Cb, Kind, Size) = Id` | gl3d | compile a display list (Kind = `sphere` or `wire_cube` at half size Size) | [guide](../exs/animation/README.md#the-gl3d-library-cubeballspi) · [source](../lib2/gl3d.pi) |
-| `gl3d_add_item(Win, Id, X, Y, Z) = It` | gl3d | place one instance: a mutable map `id/x/y/z/s` the application keeps and mutates | [guide](../exs/animation/README.md#the-gl3d-library-cubeballspi) · [source](../lib2/gl3d.pi) |
-| `gl3d_close(Win)` / `gl3d_open(W, H) = Win` | gl3d | the 3D window (depth-tested, one directional light from the camera, smooth shading, GL_COLOR_MATERIAL) / teardown | [guide](../exs/animation/README.md#the-gl3d-library-cubeballspi) · [source](../lib2/gl3d.pi) |
-| `gl3d_draw(Win)` / `gl3d_show(Win)` | gl3d | build the frustum + camera matrices in Picat (Picat-built, loaded with one glLoadMatrixd) and draw every instance / swap + pace ~60 fps (counts the frame) | [guide](../exs/animation/README.md#the-gl3d-library-cubeballspi) · [source](../lib2/gl3d.pi) |
-| `gl3d_dump(Win, File)` | gl3d | the frame as a P6 PPM (call between draw and show) | [guide](../exs/animation/README.md#the-gl3d-library-cubeballspi) · [source](../lib2/gl3d.pi) |
-| `gl3d_fps(Win) = Fps` / `gl3d_fps_report(Win[, Name])` | gl3d | a live reading of the CURRENT fps / the exit report, one line — the BASE of the fps facility, re-exported by anim2d and plot2d | [guide](../exs/animation/README.md#the-fps-facility) · [source](../lib2/gl3d.pi) |
-| `gl3d_poll(Win)` / `gl3d_quit(Win)` / `gl3d_take_events(Win) = Es` | gl3d | drain the X events (quit keys, mouse-drag camera orbit 0.5 deg/px, resize updates viewport + aspect, clicks) / the quit flag / the clicks | [guide](../exs/animation/README.md#the-gl3d-library-cubeballspi) · [source](../lib2/gl3d.pi) |
-| `gl3d_set_camera(Win, Yaw, Pitch, Dist)` | gl3d | orbit the camera (the Picat-built T·RotX·RotY matrix) | [guide](../exs/animation/README.md#the-gl3d-library-cubeballspi) · [source](../lib2/gl3d.pi) |
+| `gl3d_add_mesh(Win, Cr, Cg, Cb, Kind, Size) = Id` | gl3d | compile a display list (Kind = `sphere` or `wire_cube` at half size Size) | [guide](gl3d.md) · [source](../lib2/gl3d.pi) |
+| `gl3d_add_item(Win, Id, X, Y, Z) = It` | gl3d | place one instance: a mutable map `id/x/y/z/s` the application keeps and mutates | [guide](gl3d.md) · [source](../lib2/gl3d.pi) |
+| `gl3d_close(Win)` / `gl3d_open(W, H) = Win` | gl3d | the 3D window (depth-tested, one directional light from the camera, smooth shading, GL_COLOR_MATERIAL; the title defaults to `picat 3D`) / teardown | [guide](gl3d.md) · [source](../lib2/gl3d.pi) |
+| `gl3d_open(W, H, Title) = Win` | gl3d | the same with an explicit window-manager title (`WM_NAME` via XStoreName) | [guide](gl3d.md) · [source](../lib2/gl3d.pi) |
+| `gl3d_draw(Win)` / `gl3d_show(Win)` | gl3d | build the frustum + camera matrices in Picat (Picat-built, loaded with one glLoadMatrixd) and draw every instance / swap + pace ~60 fps (counts the frame) | [guide](gl3d.md) · [source](../lib2/gl3d.pi) |
+| `gl3d_dump(Win, File)` | gl3d | the frame as a P6 PPM (call between draw and show) | [guide](gl3d.md) · [source](../lib2/gl3d.pi) |
+| `gl3d_fps(Win) = Fps` / `gl3d_fps_report(Win[, Name])` | gl3d | a live reading of the CURRENT fps / the exit report, one line — the BASE of the fps facility, re-exported by anim2d and plot2d | [guide](gl3d.md) · [source](../lib2/gl3d.pi) |
+| `gl3d_poll(Win)` / `gl3d_quit(Win)` / `gl3d_take_events(Win) = Es` | gl3d | drain the X events (quit keys, mouse-drag camera orbit 0.5 deg/px, resize updates viewport + aspect, clicks; every key press is recorded under `last_key`) / the quit flag / the clicks | [guide](gl3d.md) · [source](../lib2/gl3d.pi) |
+| `gl3d_set_camera(Win, Yaw, Pitch, Dist)` | gl3d | orbit the camera (the Picat-built T·RotX·RotY matrix) | [guide](gl3d.md) · [source](../lib2/gl3d.pi) |
 | `gog_render(Spec, File)` / `gog_show(Spec[, Ms])` | gog | the chart entry points: a PPM file / a GLX window from a spec map | [guide](gog.md) · [source](../lib2/gog.pi#L58) |
 | `ipv4(Str) = Addr` | sock | dotted-quad string to a binary address | [guide](generic.md#networking-sockpi) · [source](../lib2/sock.pi#L60) |
 | `join(T)` | thread | wait for a thread | [guide](parblock.md#data-parallel-thread-layer-pp) · [source](../lib2/thread.pi#L34) |
@@ -81,6 +83,7 @@ module — documented in the guides and the example-folder READMEs).
 | `log_error(Msg)` / `log_info(Msg)` / `log_warn(Msg)` | logx | one `level time message` line each | [guide](generic.md#the-pure-picat-modules) · [source](../lib2/logx.pi#L19) |
 | `map_par(F, Xs) = Ys` | parblock | ordered parallel map | [guide](parblock.md#the-sequential-core-import-parblock) · [source](../lib2/parblock.pi#L94) |
 | `map_par(NT, F, Xs) = Ys` | parblock_pvm | the same over fork()-ed workers | [guide](parblock.md#the-pvm-backends-import-parblock_pvm) · [source](../lib2/parblock_pvm.pi#L250) |
+| `mat_close` / `mat_win() = Win` | matshow | destroy the matrix-shower window (a no-op if none) / the active window, or 0 (for tests and `anim_dump`) | [guide](matshow.md) · [source](../lib2/matshow.pi) |
 | `map_race(Fs, Xs) = Ys` | parblock | per element, the first F in Fs to terminate with a value wins | [guide](parblock.md#the-sequential-core-import-parblock) · [source](../lib2/parblock.pi#L99) |
 | `map_race(NT, Fs, Xs) = Ys` | parblock_pvm | the same over fork()-ed workers | [guide](parblock.md#the-pvm-backends-import-parblock_pvm) · [source](../lib2/parblock_pvm.pi#L337) |
 | `mono_ms(Ms)` | timex | the monotonic clock (never goes back) | [guide](generic.md#child-processes-procpi-clocks-timexpi) · [source](../lib2/timex.pi#L18) |
@@ -108,12 +111,12 @@ module — documented in the guides and the example-folder READMEs).
 | `p_sem(S)` / `v_sem(S)` | thread | semaphore P/V | [guide](parblock.md#data-parallel-thread-layer-pp) · [source](../lib2/thread.pi#L43) |
 | `pfib(N) = R` / `pfib_at(N) = F` | pp | the functional front end over `par` | [guide](parblock.md#data-parallel-thread-layer-pp) · [source](../lib2/pp.pi#L31) |
 | `pipe(Fs, X) = Y` | fp | n-ary pipeline, left-to-right | [guide](fp.md#summary) · [source](../lib2/fp.pi#L72) |
-| `plot_close(P)` / `plot_open(W, H) = P` | plot2d | a dynamic strip chart for very fast advancing time series / teardown | [guide](../exs/animation/README.md#the-plot2d-library-chirppi) · [source](../lib2/plot2d.pi) |
-| `plot_draw(P)` / `plot_show(P)` | plot2d | min/max-decimate the drawn window to at most two vertices per pixel column and draw (a GL line strip at width 1, a quad ribbon above) / swap + pace ~60 fps (counts the frame) | [guide](../exs/animation/README.md#the-plot2d-library-chirppi) · [source](../lib2/plot2d.pi) |
-| `plot_dump(P, File)` / `plot_push(P, V)` / `plot_size(P) = [W, H]` | plot2d | the frame as a PPM / add one sample (O(1), newest first; the buffer is decimated progressively so 'all' runs forever) / the pixel size | [guide](../exs/animation/README.md#the-plot2d-library-chirppi) · [source](../lib2/plot2d.pi) |
-| `plot_fps(P) = Fps` / `plot_fps_report(P[, Name])` | plot2d | a live fps reading / the exit report, one line | [guide](../exs/animation/README.md#the-fps-facility) · [source](../lib2/plot2d.pi) |
-| `plot_poll(P)` / `plot_quit(P)` | plot2d | drain the X events (esc/q/close set the quit flag) / the quit flag | [guide](../exs/animation/README.md#the-plot2d-library-chirppi) · [source](../lib2/plot2d.pi) |
-| `plot_set_color(P, Cr, Cg, Cb)` / `plot_set_last(P, N)` / `plot_set_mode(P, Mode)` / `plot_set_smooth(P, On)` / `plot_set_width(P, Px)` / `plot_set_ylim(P, Lo, Hi)` / `plot_set_yauto(P)` | plot2d | the customizations: the line color, the last-N window (default 1200), the display mode (`last` or `all`), GL_LINE_SMOOTH antialiasing, the line thickness (&gt; 1 = a Picat-built quad ribbon, glLineWidth is unusable), the pinned y range, back to auto y | [guide](../exs/animation/README.md#the-plot2d-library-chirppi) · [source](../lib2/plot2d.pi) |
+| `plot_close(P)` / `plot_open(W, H) = P` | plot2d | a dynamic strip chart for very fast advancing time series / teardown | [guide](plot2d.md) · [source](../lib2/plot2d.pi) |
+| `plot_draw(P)` / `plot_show(P)` | plot2d | min/max-decimate the drawn window to at most two vertices per pixel column and draw (a GL line strip at width 1, a quad ribbon above) / swap + pace ~60 fps (counts the frame) | [guide](plot2d.md) · [source](../lib2/plot2d.pi) |
+| `plot_dump(P, File)` / `plot_push(P, V)` / `plot_size(P) = [W, H]` | plot2d | the frame as a PPM / add one sample (O(1), newest first; the buffer is decimated progressively so 'all' runs forever) / the pixel size | [guide](plot2d.md) · [source](../lib2/plot2d.pi) |
+| `plot_fps(P) = Fps` / `plot_fps_report(P[, Name])` | plot2d | a live fps reading / the exit report, one line | [guide](plot2d.md) · [source](../lib2/plot2d.pi) |
+| `plot_poll(P)` / `plot_quit(P)` | plot2d | drain the X events (esc/q/close set the quit flag) / the quit flag | [guide](plot2d.md) · [source](../lib2/plot2d.pi) |
+| `plot_set_color(P, Cr, Cg, Cb)` / `plot_set_last(P, N)` / `plot_set_mode(P, Mode)` / `plot_set_smooth(P, On)` / `plot_set_width(P, Px)` / `plot_set_ylim(P, Lo, Hi)` / `plot_set_yauto(P)` | plot2d | the customizations: the line color, the last-N window (default 1200), the display mode (`last` or `all`), GL_LINE_SMOOTH antialiasing, the line thickness (&gt; 1 = a Picat-built quad ribbon, glLineWidth is unusable), the pinned y range, back to auto y | [guide](plot2d.md) · [source](../lib2/plot2d.pi) |
 | `proc_kill(Pid, Sig)` | proc | signal a child | [guide](generic.md#child-processes-procpi-clocks-timexpi) · [source](../lib2/proc.pi#L25) |
 | `proc_spawn(Cmd, Argv, Pid, InFd, OutFd)` | proc | start a child; the parent gets its stdin/stdout fds | [guide](generic.md#child-processes-procpi-clocks-timexpi) · [source](../lib2/proc.pi#L22) |
 | `proc_wait(Pid, Rc)` | proc | wait for a child, return the exit code | [guide](generic.md#child-processes-procpi-clocks-timexpi) · [source](../lib2/proc.pi#L24) |
@@ -131,6 +134,7 @@ module — documented in the guides and the example-folder READMEs).
 | `release_mutex(M)` | thread | unlock a mutex | [guide](parblock.md#data-parallel-thread-layer-pp) · [source](../lib2/thread.pi#L40) |
 | `result(T) = R` | thread | read a thread's result after join | [guide](parblock.md#data-parallel-thread-layer-pp) · [source](../lib2/thread.pi#L36) |
 | `selfapply(F, X[,Y[,Z]]) = ...` | fp | anonymous recursion: the lambda takes itself as its first parameter | [guide](fp.md#summary) · [fp README](../exs/fp/README.md) · [source](../lib2/fp.pi#L102) |
+| `show_matrix(M[, Opts])` | matshow | the one-call matrix shower: render any matrix (lists/arrays in any mix) as colored cells and return immediately; the next call overwrites; numeric cells on a proportional blue-white-red ramp, symbol cells on a palette cached across calls; the active anim window reused, else a 1024x1024 one | [guide](matshow.md) · [source](../lib2/matshow.pi) |
 | `sleep_ms(Ms)` / `usleep(Us)` | timex | the easy sleep (wall clock, ms / us) | [guide](generic.md#child-processes-procpi-clocks-timexpi) · [source](../lib2/timex.pi#L28) |
 | `so_call(Ret, Ptr, Args, R)` | so | call a C function through the marshalling type language | [guide](generic.md#the-ffi-sopi) · [source](../lib2/so.pi#L42) |
 | `so_close(H)` | so | unload a shared library | [guide](generic.md#the-ffi-sopi) · [source](../lib2/so.pi#L43) |
@@ -163,6 +167,7 @@ module — documented in the guides and the example-folder READMEs).
 | `truth(Goal) = B` | fp | the expression-to-goal bridge (any goal as a true/false expression) | [guide](fp.md#summary) · [source](../lib2/fp.pi#L112) |
 | `udf.define(Head, Body)` | udf | register a user function for use inside constraints | [guide](udf.md#the-api) |
 | `udf.evaluate(Term)` | udf | evaluate a `$`-quoted udf call outside a constraint | [guide](udf.md#the-api) |
+| `wait_key[, Ms]` | matshow | block until any key is pressed (esc/q also close-flag the window; the key is consumed); the 1-arg form gives up after Ms ms (Ms < 0 = forever) | [guide](matshow.md) · [source](../lib2/matshow.pi) |
 | `wall_ms() = T` | par | the wall clock (ms) | [guide](parblock.md#data-parallel-thread-layer-pp) · [source](../lib2/par.pi#L19) |
 | `write_dimacs(File, Clauses)` | satext | write a DIMACS CNF file | [guide](satext.md#selecting-a-solver) · [source](../lib2/satext.pi#L39) |
 
