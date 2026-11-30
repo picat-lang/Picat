@@ -36,6 +36,11 @@ example walks it:
   title); otherwise a 1024x1024 window is created. The cells are
   square (1:1), scaled to fill the window, the grid centered, with
   2 px gaps between the cells (none when the cells are tiny).
+- **resizing** — the window can be resized: a resize discards the X
+  window's contents, so matshow remembers the last matrix and redraws
+  it with the new geometry (the cells rescale) whenever a size change
+  is detected — in wait_key's event loop, or on the next show_matrix
+  call.
 
 ## The calls
 

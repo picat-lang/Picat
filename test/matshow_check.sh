@@ -71,6 +71,28 @@ if [ $RC -ne 0 ] || [ ! -f "$R1" ]; then
     exit 1
 fi
 
+# ---- resize ----
+# show, resize the window to 500x400 via the X FFI, wait_key: the
+# matrix must be redrawn with the new geometry (the cells rescale)
+R2="$LOG/resize.ppm"
+rm -f "$R2"
+PICATPATH="$SRC/lib2" timeout 120 \
+    xvfb-run -a -s "-screen 0 1024x768x24" \
+    env __GLX_VENDOR_LIBRARY_NAME=mesa LIBGL_ALWAYS_SOFTWARE=1 \
+    "$PICAT" "$SRC/test/matshow_test.pi" resize "$R2" \
+    > "$LOG/resize.log" 2>&1
+RC=$?
+if [ $RC -ne 0 ] || [ ! -f "$R2" ]; then
+    echo "FAIL: resize mode exited with rc=$RC"
+    tail -5 "$LOG/resize.log"
+    exit 1
+fi
+grep -q "^resized 500 x 400" "$LOG/resize.log" || {
+    echo "FAIL: the window size did not follow the resize"
+    tail -3 "$LOG/resize.log"
+    exit 1
+}
+
 # ---- titles ----
 # a FIXED Xvfb so the window can be probed with xwininfo while mapped:
 # the "title" mode names the window ("picat title check", the user's
@@ -109,7 +131,7 @@ grep -q "unnamed" "$LOG/tree.txt" && {
 }
 
 # ---- pixel validation ----
-if python3 - "$P1" "$P2" "$P3" "$R1" <<'EOF'
+if python3 - "$P1" "$P2" "$P3" "$R1" "$R2" <<'EOF'
 import sys
 
 def load(p):
@@ -147,7 +169,7 @@ BLUE = (52, 152, 219)
 RAMP_LO = (28, 90, 200)
 RAMP_HI = (200, 45, 40)
 
-p1, p2, p3, pr = sys.argv[1:5]
+p1, p2, p3, pr, p_res = sys.argv[1:6]
 
 # (1) the symbol matrix 2 rows x 4 cols: row 1 = a,a,b,b, row 2 = b,b,a,a
 w1, h1, x1 = load(p1)
@@ -180,6 +202,12 @@ wr, hr, xr = load(pr)
 assert (wr, hr) == (600, 600), f"reuse dims {wr}x{hr}"
 assert close(cell(wr, hr, xr, 2, 2, 1, 1), RED), "a reads wrong in the reused window"
 assert close(cell(wr, hr, xr, 2, 2, 1, 2), BLUE), "b reads wrong in the reused window"
+
+# (5) the resize: the matrix redrawn with the new geometry (500x400)
+wres, hres, xres = load(p_res)
+assert (wres, hres) == (500, 400), f"resize dims {wres}x{hres}"
+assert close(cell(wres, hres, xres, 2, 2, 1, 1), RED), "a reads wrong after the resize"
+assert close(cell(wres, hres, xres, 2, 2, 1, 2), BLUE), "b reads wrong after the resize"
 EOF
 then
     echo "PASS: matshow (the palette kept across calls, the ramp proportional, the window reused)"

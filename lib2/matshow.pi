@@ -9,7 +9,11 @@
 %% high-contrast palette that is CACHED ACROSS CALLS, so the same
 %% symbol keeps its color in the next matrix (animations make sense).
 %% An already-active 2d anim window (anim_open, or matshow's own) is
-%% REUSED; otherwise a 1024x1024 window is created.  The cells are
+%% REUSED; otherwise a 1024x1024 window is created.  The window can be
+%% RESIZED: a resize discards the X window's contents, so matshow
+%% remembers the last matrix and REDRAWS it with the new geometry
+%% (the cells rescale) whenever a size change is detected -- in
+%% wait_key's event loop, or on the next show_matrix call.  The cells are
 %% square (1:1), scaled to fill the window, the grid centered, with
 %% 2 px gaps between the cells (none when the cells are tiny).
 %%
@@ -79,6 +83,9 @@ show_matrix(M, Opts) =>
 ms_render(M, Title) =>
     GM = get_global_map(),
     Win = ms_ensure_win(Title),
+    % drain the events first so a resize that happened while the
+    % program was busy is processed and the size is current
+    anim_poll(Win),
     [W, H] = anim_size(Win),
     Rows = max(1, M.length),
     Cols = max(1, ms_cols(M, 1, M.length, 0)),
@@ -101,6 +108,12 @@ ms_render(M, Title) =>
     end,
     anim_draw(Win),
     anim_show(Win),
+    % remember the matrix and the drawn size: a window resize
+    % discards the X window's contents, so the frame must be redrawn
+    % when the size changes (wait_key does it with the new geometry)
+    put(Win, drawn_w, W),
+    put(Win, drawn_h, H),
+    put(GM, ms_mat, M),
     put(GM, anim_last_win, Win).
 
 ms_cols(M, I, Rows, Acc) = Cols =>
@@ -278,13 +291,36 @@ ms_wait(Win, Ms) = Key =>
                 K[1] := Lk
             end
         end,
+        % a resize discards the window's contents: redraw the last
+        % matrix with the new geometry (the cells rescale)
+        [W, H] = anim_size(Win),
+        DW = Win.get(drawn_w),
+        DH = Win.get(drawn_h),
+        if W != DW ; H != DH then
+            % store the updated copy back FIRST so the redraw's
+            % ms_render sees the current size (its own fetch would
+            % otherwise get the stale stored one)
+            put(get_global_map(), anim_last_win, Win),
+            Mat = get(get_global_map(), ms_mat, 0),
+            if Mat != 0 then
+                ms_render(Mat, "")
+            end,
+            put(Win, drawn_w, W),
+            put(Win, drawn_h, H)
+        end,
         mono_ms(T1),
         K[2] := T1 - T0
     end,
-    % consume the key so the next wait_key waits for a new one
+    % consume the key so the next wait_key waits for a new one -- on
+    % BOTH the loop's copy and the stored one; the loop's copy must
+    % NOT be stored back (a resize redraw would have replaced the
+    % stored items, and this stale copy would clobber them)
     put(Win, last_key, 0),
-    GM = get_global_map(),
-    put(GM, anim_last_win, Win),
+    Win2 = get(get_global_map(), anim_last_win, 0),
+    if Win2 != 0 then
+        put(Win2, last_key, 0),
+        put(get_global_map(), anim_last_win, Win2)
+    end,
     Key = K[1].
 
 mat_close =>

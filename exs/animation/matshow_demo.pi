@@ -20,18 +20,18 @@ main =>
     show_matrix([[a,a,a,b,b,b,a,a,a],
                  [a,a,a,c,c,c,a,a,b],
                  [b,b,c,a,a,c,b,b,a]]),
-    sleep_ms(1200),
+    wait_key(1200),
     % 2. overwrite with a numeric matrix: an array of arrays
     show_matrix({{8,4,1,0,2,5,3,7},
                  {4,6,3,7,5,1,8,2},
                  {1,2,8,5,7,4,6,3},
                  {7,5,4,6,2,8,1,3}}),
-    sleep_ms(1200),
+    wait_key(1200),
     % 3. overwrite with the same symbols in a new pattern: a keeps
     %    its color (the palette is cached across calls)
     show_matrix([[c,c,b,a,a,b,c,c],
                  [c,b,a,c,c,a,b,c]]),
-    sleep_ms(1200),
+    wait_key(1200),
     % 4. a timed wait: a key press (or esc/q) releases it early
     show_matrix([[b,b],[a,a]]),
     wait_key(1500),

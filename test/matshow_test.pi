@@ -16,6 +16,8 @@
 %%            2-arg anim_open default: "picat animation").
 %%   "title": the user names the window at open ("picat title check");
 %%            matshow reuses it; the window stays up 3 s.
+%%   "resize": show, resize the window to 500x400 via the X FFI, wait:
+%%            the matrix must be redrawn with the new geometry.
 %%
 %% Usage (from test/matshow_check.sh):
 %%   picat matshow_test.pi plain F1 F2 F3 F4
@@ -24,6 +26,7 @@
 import matshow.
 import anim2d.
 import timex.
+import so.
 
 main(["plain", F1, F2, F3, F4]) =>
     % (1) a symbol matrix: a list of lists -- the palette assigned
@@ -72,6 +75,24 @@ main(["reuse", F1]) =>
     W1 = mat_win(),
     Dp1 = W1.get(dpy),
     printf("dpy %w\n", Dp1).
+
+% the resize mode: show, then resize the window via the X FFI, then
+% wait: the resize must be detected in wait_key's event loop and the
+% matrix redrawn with the new geometry (500x400, the cells rescaled)
+main(["resize", F1]) =>
+    show_matrix([[a,b],[b,a]]),
+    Win = mat_win(),
+    so_open("libX11.so.6", X11),
+    so_sym(X11, "XResizeWindow", FResize),
+    so_call(int, FResize, [$p(Win.get(dpy)), $p(Win.get(win)), $i(500), $i(400)], _),
+    so_sym(X11, "XSync", FSync),
+    so_call(void, FSync, [$p(Win.get(dpy)), $i(0)], _),
+    wait_key(2000),
+    anim_draw(mat_win()),
+    anim_dump(mat_win(), F1),
+    W1 = mat_win(),
+    [Wd, Ht] = anim_size(W1),
+    printf("resized %w x %w\n", Wd, Ht).
 
 % the title mode: the user names the window at open; matshow reuses
 % it (the title stays); the window lives for 3 s so the shell can
