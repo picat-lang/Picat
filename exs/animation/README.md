@@ -185,14 +185,35 @@ for EVERY variable assignment (in square order, re-called with the
 next value on backtracking), and each call marks the destination
 square green and jumps the knight there, paced over Pace frames —
 you watch the tour being wired up, including the backtracking.  After
-the solve the completed board is shown for a few hops and the exit
-report (frames + fps) is printed.
+the solve the FOUND TOUR is animated CONTINUOUSLY until esc/q: the
+completed board is shown for a few hops, then the knight walks the
+tour lap after lap — the board resets to the checkerboard each lap,
+each square lights up green as the knight arrives, and each traversed
+move is drawn as a golden LINE between the cells (one thin rotated
+rectangle per edge; all knight moves have the same length
+`sqrt(5)*S`, so one 'poly' sprite serves every edge, rotated per
+instance by the library's matrix path and shown by scaling it back
+up from its hidden setup size) — and on esc/q the exit report
+(frames + fps) is printed and the process exits.
+
+The window never exceeds the screen: the square size is clamped to
+`S = min(80, 768 // N)` px, so the board fits a 1024x768 display for
+any N (8x8 stays 640x640; 20x20 shrinks to 760x760; measured).
 
 The example is deliberately a SCRIPT (no module line): a `$label`/`$report`
 hook passed to solve/2 is resolved ONLY in the top-level module — a
 module defining the hook fails at runtime with an imprecise
 `Undefined procedure` (collected as
 [`test/lint_location_cases/case_metacall_hook_unresolved.pi`](../../test/lint_location_cases/case_metacall_hook_unresolved.pi)).
+
+Two more global-map findings from the lines bring-up: the window must
+be RE-STORED after the line items are added (`put(GM, win, Win)` a
+second time — the stored copy was made before them), and the board
+items' index in the newest-first items list shifts by M once the M
+line items are added (the example keeps a `cellbase` in the global
+map: M+2 during the solve, 2M+2 during the walk; getting this wrong
+marks the LINE items' ids instead of the cells, which silently turns
+the lines into green squares).
 
 The shared state lives in the global map (`get_global_map/0`) as INT
 PRIMITIVES ONLY: the global map DEEP-COPIES every value on both put
@@ -209,15 +230,19 @@ frame (the hook draws on fresh copies).
 
 The mid-solve dump form (the test harness; N, the frame pace, the
 assignment count, the file) animates a fixed number of assignments,
-dumps the frame and stops animating (the solve then finishes without
-frames):
+dumps the frame and stops — no continuous walk (the solve then
+finishes and the report is printed):
 
 ```sh
 PICATPATH=lib2 emu/picat exs/animation/knight_tour.pi 8 6 12 out.ppm
 ```
 
 Measured 59.7 fps live (246 frames: 37 assignments × 6 + 24 finish)
-and 71 fps under Xvfb+llvmpipe.
+and 71 fps under Xvfb+llvmpipe; the walk verified with a synthetic
+quit probe (252 frames, rc 0, report printed) and a mid-lap dump
+(17-18 golden edge lines = 5647 px along the walked path plus the
+lap's green squares at frame 354), and the 20x20 clamp measured
+760x760 (fits 1024x768).
 
 ## What it shows (the FFI/OpenGL lessons, all discovered on the way)
 
