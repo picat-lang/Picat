@@ -177,3 +177,24 @@ or the comparison tests a stale `dist/`.
   two-shot flow on the webasm runtime under node; that variant runs the
   generated program with its stdout swallowed, this one shows the
   solution line. Usage: `node test/wasmshow/show.js <file.pi>`.
+- <a href="lint_location_cases" target="_blank" rel="noopener noreferrer">lint_location_cases/</a> — five standalone `.pi` cases where this
+  Picat reports errors at an IMPRECISE location (kept as fixtures for a
+  future lint improvement; each file's header says what is reported,
+  what a better lint would say, and how to reproduce it):
+  <a href="lint_location_cases/case_1e_minus9_float.pi" target="_blank" rel="noopener noreferrer">case_1e_minus9_float.pi</a> (a `1e-9` float literal does not
+  tokenize — write `1.0e-9` — and the syntax error names the WHOLE
+  clause, not the line),
+  <a href="lint_location_cases/case_overflow_float.pi" target="_blank" rel="noopener noreferrer">case_overflow_float.pi</a> (an overflowing `1e999` literal, same
+  clause-range imprecision),
+  <a href="lint_location_cases/case_bare_var_tail.pi" target="_blank" rel="noopener noreferrer">case_bare_var_tail.pi</a> (a function clause ending in a bare
+  variable compiles to `call(Var)` and dies at runtime with NO source
+  location — the compile step is silent),
+  <a href="lint_location_cases/case_a_semi_b_arrow.pi" target="_blank" rel="noopener noreferrer">case_a_semi_b_arrow.pi</a> (`A ; B -> C` parses as `A ; (B -> C)`
+  — no error, silently different branching),
+  <a href="lint_location_cases/case_typed_arg_expression.pi" target="_blank" rel="noopener noreferrer">case_typed_arg_expression.pi</a> (a `$`-typed FFI argument
+  written as `$d(X - 0.5)` marshals the raw term, the so bridge
+  returns BP_FALSE and the failure surfaces as `error(failed,main)`
+  with no line; bind the expression to a variable first). Check each
+  with `PICATPATH=lib2 emu/picat -c test/lint_location_cases/<file>.pi`
+  (compile cases) or `PICATPATH=lib2 emu/picat
+  test/lint_location_cases/<file>.pi` (run cases).

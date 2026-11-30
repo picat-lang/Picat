@@ -1,0 +1,30 @@
+module case_overflow_float.
+
+% An overflowing float literal (1e999) is rejected by the tokenizer.
+% The valid bound for a double is 1.0e308.
+%
+% What makes this an IMPRECISE-LOCATION case: the syntax error is
+% reported as the enclosing CLAUSE range, e.g.
+%
+%     *** SYNTAX ERROR *** (23-27) missing ',', ';', or some other
+%     operator.
+%
+% -- 23-27 is the whole fold_bad/1 clause (5 lines); the bad literal
+% is on line 24.  A better lint would point at the line (or token):
+% "line 24: float literal 1e999 overflows (max 1.0e308)".
+%
+% Note the contrast with case_1e_minus9_float.pi, where the report
+% was the range of the CALLING clause (the error surfaced far from
+% the bad literal); here the report is at least within the clause
+% that contains it.
+%
+% Reproduce: emu/picat -c test/lint_location_cases/case_overflow_float.pi
+
+fold_bad(A) = Y =>
+    Y = 1e999,
+    foreach (C in 0..A.length - 1)
+        Y := max(Y, C)
+    end.
+
+main =>
+    println(fold_bad(new_array(3))).

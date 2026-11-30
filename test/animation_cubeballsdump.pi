@@ -58,13 +58,10 @@ run(N, W, H, Yaw, Pitch) =>
     CubeId = gl3d_add_mesh(Win, 110, 110, 110, 'wire_cube', gl_s()),
     _ = gl3d_add_item(Win, CubeId, 0.0, 0.0, 0.0),
 
-    % the RNG seeded from the wall clock + pid (see balls.pi)
-    so_open("libc.so.6", Libc),
-    so_sym(Libc, "time", FTime),
-    so_sym(Libc, "getpid", FGetpid),
-    so_call(int, FTime, [$p(0)], TSec),
-    so_call(int, FGetpid, [], Pid),
-    _ = random(TSec * 1000 + Pid mod 1000),
+    % the RNG seeded DETERMINISTICALLY (a fixed seed, so the dumped
+    % frame and its pixel check are the same every run; the live
+    % example seeds from the wall clock + pid, see balls.pi)
+    _ = random(20261130),
 
     Balls = new_array(N),
     foreach (I in 1..N)

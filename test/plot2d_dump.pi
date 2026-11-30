@@ -1,0 +1,58 @@
+%% plot2d_dump.pi -- a test fixture for lib2/plot2d.pi: push a fixed
+%% history of the chirp signal, draw one frame with a chosen setup
+%% and dump a PPM.  The RNG is seeded deterministically, so every run
+%% of the same kind writes the same PPM.
+%%
+%% Run from the repo root:
+%%
+%%     PICATPATH=lib2 emu/picat test/plot2d_dump.pi <kind> <W> <H> <file>
+%%
+%% with Kind = one of
+%%   last    -- the default: the last 1200 samples, a 1-px line strip
+%%   all     -- mode 'all', 4000 samples
+%%   ribbon  -- line width 3 (the quad-ribbon path, glLineWidth is
+%%              unusable: a GLfloat parameter cannot be marshalled)
+%%   smooth  -- antialiased 1-px lines (GL_LINE_SMOOTH + GL_BLEND)
+%%   fixed   -- the y range pinned to -2.0..2.0 (plot_set_ylim)
+
+module plot2d_dump.
+
+import plot2d.
+import util.
+
+main([Kind,W,H,File|_]) => serve(Kind, to_integer(W), to_integer(H), File).
+main => serve("last", 900, 400, "scratch/plot2d_dump.ppm").
+
+serve(Kind, W, H, File) =>
+    P = plot_open(W, H),
+    ( Kind == "all" ->
+        plot_set_mode(P, 'all'),
+        N = 4000
+    ; Kind == "ribbon" ->
+        plot_set_width(P, 3),
+        N = 1200
+    ; Kind == "smooth" ->
+        plot_set_smooth(P, 1),
+        N = 1200
+    ; Kind == "fixed" ->
+        plot_set_ylim(P, -2.0, 2.0),
+        N = 1200
+    ;
+        plot_set_last(P, 1200),
+        N = 1200
+    ),
+    _ = random(42),
+    foreach (I in 0..N - 1)
+        plot_push(P, chirp(I))
+    end,
+    plot_draw(P),
+    plot_dump(P, File),
+    plot_close(P).
+
+% the chirp: a sine whose instantaneous frequency sweeps 1 -> 20 Hz
+% over the 2 s sweep period (240 samples at 120 samples/s), repeating
+% forever, with noise on top
+chirp(I) = V =>
+    J = I mod 240,
+    T = J / 120.0,
+    V = sin(2 * math.pi * (T + 4.75 * T * T)) + frand(-0.15, 0.15).

@@ -1,0 +1,35 @@
+module case_bare_var_tail.
+
+% A function clause whose body ends with a BARE VARIABLE compiles to
+% call(Var): a map-valued tail dies at RUNTIME with
+%
+%     error(existence_error(procedure,$hshtb/2),call/1)
+%
+% and an int-valued tail with
+%
+%     error(callable_expected(42),call)
+%
+% -- both with NO source location whatsoever.  This is the root cause
+% behind a long debug bisect (the release tgz, the picat312 tree, the
+% bc_dis disassembly all agreed: it is in the COMPILER, not the
+% library).
+%
+% What makes this an IMPRECISE-LOCATION case: the failure is a
+% compile-time mistake (the clause should end with an assignment,
+% here `It = It.`) reported at RUNTIME with no line.  The COMPILE
+% step is silent.  A better lint would flag it at compile/lint time,
+% e.g. "line 11: function clause ends with a bare variable -- it
+% compiles to call(It); end with an assignment".
+%
+% Reproduce: emu/picat -c test/lint_location_cases/case_bare_var_tail.pi  (silent)
+%            emu/picat test/lint_location_cases/case_bare_var_tail.pi   (dies)
+
+make_item(X) = It =>
+    It = new_map([x = X]),
+    It.
+    % WRONG: the clause body ends with a bare variable -> compiles to
+    % call(It); the correct form ends with the assignment `It = It.`
+
+main =>
+    M = make_item(1),
+    println(M.get(x)).

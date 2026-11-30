@@ -1,0 +1,231 @@
+%% anim2d.pi -- the trivially-easy 2D animation library: an application
+%% imports anim2d, opens a window, fills the scene with unit sprites
+%% (discs, squares) and mutable instance maps, and runs a while loop of
+%% poll / draw / show -- the library owns all the OpenGL/GLX/FFI work
+%% (it builds on the lib2 gl3d window and event layer, with the depth
+%% test and the lighting switched off for 2D).  The application works
+%% in plain PIXEL coordinates (x right, y down, 0-based, the click
+%% events use the same coordinates); no NDC, aspect or matrices appear
+%% in the application.
+%%
+%% Worked example (a bouncing ball):
+%%
+%%     import anim2d.
+%%     import timex.
+%%     main =>
+%%         Win = anim_open(640, 480),
+%%         Id = anim_add_sprite(Win, 230, 126, 34, 'disc'),
+%%         _ = anim_seed(),
+%%         B = anim_add_item(Win, Id, 320.0, 240.0, 20.0),
+%%         put(B, vx, 4.0), put(B, vy, 3.0),
+%%         while (not anim_quit(Win))
+%%             anim_poll(Win),
+%%             if not anim_quit(Win) then
+%%                 X = B.get(x) + B.get(vx),
+%%                 (X < 20.0 ; X > 620.0) -> put(B, vx, 0.0 - B.get(vx)),
+%%                 put(B, x, X),
+%%                 anim_draw(Win),
+%%                 anim_show(Win)
+%%             else true
+%%             end
+%%         end,
+%%         anim_close(Win).
+%%
+%% The calls:
+%%   anim_open(W, H) = Win    -- the 2D animation window
+%%   anim_add_sprite(Win, Cr, Cg, Cb, Kind) = Id
+%%                            -- a unit display list, Kind = 'disc' or
+%%                            -- 'square' (radius/half-size 1), the
+%%                            -- color baked in; sized per instance
+%%   anim_add_item(Win, Id, X, Y, S) = It
+%%                            -- one instance: a mutable map id/x/y/s
+%%                            -- (pixel coordinates, S = the radius in
+%%                            -- px), the application keeps and mutates
+%%                            -- it (put(It, x, ...) etc.)
+%%   anim_size(Win) = [W, H]  -- the current pixel size (follows a
+%%                            -- window resize)
+%%   anim_poll(Win)           -- drain the X events (esc/q/close set
+%%                            -- the quit flag, clicks become events,
+%%                            -- a resize updates the size)
+%%   anim_quit(Win)           -- the quit flag
+%%   anim_take_events(Win) = Es
+%%                            -- the clicks since the last call, each
+%%                            -- a map [kind = click, x, y]
+%%   anim_draw(Win)           -- clear and draw every instance
+%%   anim_show(Win)           -- swap the buffers, pace ~60 fps
+%%   anim_dump(Win, File)     -- the frame as a P6 PPM (for tests)
+%%   anim_close(Win)          -- destroy the window
+%%   anim_seed()              -- seed the RNG from the wall clock so
+%%                            -- every launch starts a different scene
+%%
+%% It builds on gl3d (the window, the events, the dump, the pacing),
+%% so it is native-only like gl3d: no X display, no animation.
+
+module anim2d.
+
+import gl3d.
+import so.
+import util.
+import timex.
+
+% the GL constants anim2d adds on top of gl3d's
+gl_triangle_fan = 6.  gl_quads = 7.  gl_polygon = 9.
+
+% ---------- the window ----------
+
+% open the 2D animation window: the gl3d GLX window with the depth
+% test and the lighting switched off (2D sprites use raw colors) and
+% the projection and the model-view pinned to the identity (the
+% sprites are drawn in NDC pixels, converted from the application's
+% pixel coordinates at draw time)
+anim_open(W, H) = Win =>
+    Win = gl3d_open(W, H),
+    so_call(void, Win.get(f_disable), [$i(gl_depth_test())], _),
+    so_call(void, Win.get(f_disable), [$i(gl_lighting())], _),
+    IdBytes = identity_bytes(),
+    buf_poke(Win.get(matrix), IdBytes),
+    so_call(void, Win.get(f_matrixmode), [$i(gl_projection())], _),
+    so_call(void, Win.get(f_loadmatrixd), [$p(Win.get(matrix))], _),
+    so_call(void, Win.get(f_matrixmode), [$i(gl_modelview())], _),
+    so_call(void, Win.get(f_loadmatrixd), [$p(Win.get(matrix))], _),
+    put(Win, sprites, []),
+    Win = Win.
+    % NOTE: the tail is an assignment -- never end a function clause
+    % with a bare variable (this compiler compiles it to call(Var))
+
+% the 16 IEEE754 bytes of the identity matrix (column-major)
+identity_bytes() = Bytes =>
+    One = dbl_le(1.0),
+    Z = dbl_le(0.0),
+    Bytes = One ++ Z ++ Z ++ Z ++ Z ++ One ++ Z ++ Z ++
+            Z ++ Z ++ One ++ Z ++ Z ++ Z ++ Z ++ One.
+
+anim_close(Win) => gl3d_close(Win).
+
+% ---------- the scene ----------
+
+% compile one unit sprite: a display list with the color baked in,
+% Kind = 'disc' (a 32-segment triangle fan of radius 1) or 'square'
+% (a quad from -1 to -1 to 1 to 1); or an arbitrary UNIT-SPACE polygon
+% (a list of [X, Y] vertex pairs, drawn as GL_POLYGON, so keep it
+% convex) -- e.g. a watch hand pointing right from the origin:
+% [[0.0,-0.04],[0.9,-0.03],[0.9,0.03],[0.0,0.04]]
+anim_add_sprite(Win, Cr, Cg, Cb, 'poly', Verts) = Id =>
+    Sprites = Win.get(sprites),
+    Id = Sprites.length + 1,
+    put(Win, sprites, [Id | Sprites]),
+    so_call(void, Win.get(f_newlist), [$i(Id), $i(gl_compile())], _),
+    so_call(void, Win.get(f_color3ub), [$i(Cr), $i(Cg), $i(Cb)], _),
+    so_call(void, Win.get(f_begin), [$i(gl_polygon())], _),
+    foreach ([X, Y] in Verts)
+        so_call(void, Win.get(f_vertex3d), [$d(X), $d(Y), $d(0.0)], _)
+    end,
+    so_call(void, Win.get(f_end), [], _),
+    so_call(void, Win.get(f_endlist), [], _),
+    Id = Id.
+
+anim_add_sprite(Win, Cr, Cg, Cb, Kind) = Id =>
+    Sprites = Win.get(sprites),
+    Id = Sprites.length + 1,
+    put(Win, sprites, [Id | Sprites]),
+    so_call(void, Win.get(f_newlist), [$i(Id), $i(gl_compile())], _),
+    so_call(void, Win.get(f_color3ub), [$i(Cr), $i(Cg), $i(Cb)], _),
+    if Kind == 'disc' then
+        so_call(void, Win.get(f_begin), [$i(gl_triangle_fan())], _),
+        so_call(void, Win.get(f_vertex3d), [$d(0.0), $d(0.0), $d(0.0)], _),
+        foreach (I in 0..32)
+            Th = I * 2.0 * math.pi / 32,
+            X = cos(Th),
+            Y = sin(Th),
+            so_call(void, Win.get(f_vertex3d), [$d(X), $d(Y), $d(0.0)], _)
+        end,
+        so_call(void, Win.get(f_end), [], _)
+    elseif Kind == 'square' then
+        so_call(void, Win.get(f_begin), [$i(gl_quads())], _),
+        foreach ([X, Y] in [[0.0-1.0, 0.0-1.0], [1.0, 0.0-1.0],
+                            [1.0, 1.0], [0.0-1.0, 1.0]])
+            so_call(void, Win.get(f_vertex3d), [$d(X), $d(Y), $d(0.0)], _)
+        end,
+        so_call(void, Win.get(f_end), [], _)
+    else
+        println(to_fstring("anim2d: unknown sprite kind %w", Kind)),
+        fail
+    end,
+    so_call(void, Win.get(f_endlist), [], _),
+    Id = Id.
+
+% place one instance: a mutable map the application keeps and mutates
+% (the tail is an assignment -- a bare-variable tail compiles to
+% call(It) and dies).  The map has id/x/y/s plus a = the rotation in
+% degrees (0 = unrotated; positive = counterclockwise on screen, so a
+% clock hand at fraction f of the circle from 12 uses a = 90 - 360*f)
+anim_add_item(Win, Id, X, Y, S) = It =>
+    New = new_map([id = Id, x = X, y = Y, s = S, a = 0.0]),
+    put(Win, items, [New | Win.get(items)]),
+    It = New.
+
+% the current pixel size (follows a window resize)
+anim_size(Win) = [Win.get(w), Win.get(h)].
+
+% ---------- events ----------
+
+anim_poll(Win) => gl3d_poll(Win).
+
+anim_quit(Win) => gl3d_quit(Win).
+
+anim_take_events(Win) = Es => Es = gl3d_take_events(Win).
+
+% ---------- render ----------
+
+% clear and draw every instance in ADD order (the items list is
+% newest-first, so it is walked in reverse -- painter's order: the
+% first-added sprite is the background).  Each instance is translated
+% to its NDC position (GL y is bottom-up, so the application's y is
+% flipped) and scaled to its pixel radius (2/W in x, 2/H in y, to
+% keep a disc round); an instance with a non-zero rotation a gets a
+% Picat-built translate*rotate*scale matrix instead (glRotated takes
+% 4 doubles, past the FFI cap)
+anim_draw(Win) =>
+    [W, H] = anim_size(Win),
+    so_call(void, Win.get(f_clear), [$i(gl_color_buffer_bit())], _),
+    foreach (It in reverse(Win.get(items)))
+        NX = 2.0 * It.get(x) / W - 1.0,
+        NY = 2.0 * (H - It.get(y)) / H - 1.0,
+        SX = 2.0 * It.get(s) / W,
+        SY = 2.0 * It.get(s) / H,
+        so_call(void, Win.get(f_pushmatrix), [], _),
+        if var(It.get(a)) ; It.get(a) == 0.0 ; It.get(a) == 0 then
+            so_call(void, Win.get(f_translated), [$d(NX), $d(NY), $d(0.0)], _),
+            so_call(void, Win.get(f_scaled), [$d(SX), $d(SY), $d(1.0)], _),
+            so_call(void, Win.get(f_calllist), [$i(It.get(id))], _)
+        else
+            A = It.get(a) * math.pi / 180.0,
+            C = cos(A),
+            S = sin(A),
+            buf_poke(Win.get(matrix),
+                     dbl_le(SX * C) ++ dbl_le(SX * S) ++ dbl_le(0.0) ++ dbl_le(0.0) ++
+                     dbl_le(0.0 - SY * S) ++ dbl_le(SY * C) ++ dbl_le(0.0) ++ dbl_le(0.0) ++
+                     dbl_le(0.0) ++ dbl_le(0.0) ++ dbl_le(1.0) ++ dbl_le(0.0) ++
+                     dbl_le(NX) ++ dbl_le(NY) ++ dbl_le(0.0) ++ dbl_le(1.0)),
+            so_call(void, Win.get(f_loadmatrixd), [$p(Win.get(matrix))], _),
+            so_call(void, Win.get(f_calllist), [$i(It.get(id))], _)
+        end,
+        so_call(void, Win.get(f_popmatrix), [], _)
+    end.
+
+anim_dump(Win, File) => gl3d_dump(Win, File).
+
+anim_show(Win) => gl3d_show(Win).
+
+% ---------- misc ----------
+
+% seed the RNG from the wall clock so every launch starts a different
+% scene (math.random(Seed) seeds the generator in this build)
+anim_seed() =>
+    now_ms(Ms),
+    _ = random(Ms).
+
+% 0-based list subscript (the shared helper of the lib2 animation
+% modules; nth() in this codebase is 0-BASED: nth([V|_], 0) = V)
+nth([V|_], 0) = V => true.
+nth([_|Rest], I) = V => V = nth(Rest, I - 1).

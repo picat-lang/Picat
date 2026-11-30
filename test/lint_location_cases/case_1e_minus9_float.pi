@@ -1,0 +1,23 @@
+module case_1e_minus9_float.
+
+% A float literal with a NEGATIVE exponent and no decimal point does
+% not tokenize in this Picat: 1e-9 splits into "1e" and "-9" and the
+% parse dies.  The valid form has a decimal point before e: 1.0e-9.
+%
+% What makes this an IMPRECISE-LOCATION case: the syntax error is
+% reported as the whole enclosing clause, e.g.
+%
+%     *** SYNTAX ERROR *** (21-23) wrong expression.
+%
+% -- 21-23 is the ENTIRE main/0 clause; the bad literal is on line
+% 22.  The imprecision scales with clause length (in lib2/plot2d.pi
+% the report covered a 60-line draw clause and pointed 60 lines away
+% from the offending token).  A better lint would point at the line
+% (or even the token), e.g. "line 22: bad float literal 1e-9 (write
+% 1.0e-9)".
+%
+% Reproduce: emu/picat -c test/lint_location_cases/case_1e_minus9_float.pi
+
+main =>
+    Pad = max(1e-9, (3.0 - 1.0) * 0.05 + 1e-9),
+    println(Pad).

@@ -1,0 +1,276 @@
+%% plot2d.pi -- a dynamic strip chart for very fast advancing time
+%% series: an application imports plot2d, opens a plot, pushes samples
+%% (hundreds per second) and runs a while loop of poll / draw / show.
+%% The library owns all the OpenGL/GLX/FFI work (it builds on the lib2
+%% anim2d window layer) and the buffer management: two display modes
+%% (show ALL of the history since start, or the LAST N samples), a
+%% bounded buffer with progressive decimation so ALL never grows
+%% unbounded, min/max decimation to at most two vertices per pixel
+%% column, and an auto y-scale (min/max of the drawn window) that can
+%% be pinned.
+%%
+%% Worked example (a noisy sine at 120 values/s, the last 1200):
+%%
+%%     import plot2d.
+%%     main =>
+%%         P = plot_open(800, 400),
+%%         plot_set_color(P, 0, 190, 80),
+%%         Frame = new_array(1), Frame[1] := 0,
+%%         while (not plot_quit(P))
+%%             plot_poll(P),
+%%             if not plot_quit(P) then
+%%                 I = Frame[1] * 2,
+%%                 plot_push(P, sin(I / 120.0 * 6.28) + frand(-0.1, 0.1)),
+%%                 plot_push(P, sin((I + 1) / 120.0 * 6.28) + frand(-0.1, 0.1)),
+%%                 plot_draw(P),
+%%                 plot_show(P),
+%%                 Frame[1] := Frame[1] + 1
+%%             else true
+%%             end
+%%         end,
+%%         plot_close(P).
+%%
+%% The calls (defaults in brackets):
+%%   plot_open(W, H) = P      -- a strip chart on a new 2D window
+%%   plot_push(P, V)          -- add one sample (newest first)
+%%   plot_draw(P)             -- clear and draw the line
+%%   plot_show(P)             -- swap the buffers, pace ~60 fps
+%%   plot_poll(P)             -- drain the X events (esc/q/close quit)
+%%   plot_quit(P)             -- the quit flag
+%%   plot_size(P) = [W, H]    -- the current pixel size
+%%   plot_dump(P, File)       -- write the last drawn frame as a PPM
+%%   plot_close(P)            -- destroy the window
+%% Customization (call any time, takes effect at the next draw):
+%%   plot_set_mode(P, 'last'|'all')   -- the display mode ['last']
+%%   plot_set_last(P, N)              -- the last-N window [1200]
+%%   plot_set_color(P, Cr, Cg, Cb)    -- the line color [0, 170, 70]
+%%   plot_set_width(P, Px)            -- the line thickness [1]; > 1
+%%                                    -- draws a quad ribbon (glLineWidth
+%%                                    -- is unusable: a GLfloat parameter
+%%                                    -- cannot be marshalled, the FFI
+%%                                    -- speaks C doubles only)
+%%   plot_set_smooth(P, 0|1)          -- 0 = crisp aliased 1-px lines
+%%                                    -- [0], 1 = antialiased (only
+%%                                    -- meaningful at width 1)
+%%   plot_set_ylim(P, Lo, Hi)         -- pin the y range [auto: the
+%%                                    -- min/max of the drawn window,
+%%                                    -- 5% padding]; plot_set_yauto(P)
+%%                                    -- returns to auto
+%% It builds on anim2d/gl3d, so it is native-only: no X display, no
+%% plot.
+
+module plot2d.
+
+import anim2d.
+import gl3d.
+import so.
+import util.
+import timex.
+
+% the GL constants plot2d adds on top of gl3d's
+gl_line_strip = 3.  gl_line_smooth = 0x0B20.  gl_blend = 0x0BE2.
+
+% the internal buffer cap (stored samples): when it is exceeded the
+% buffer is decimated by 2 and the step doubles, so ALL mode keeps the
+% whole history in a bounded list (the shape is preserved; a plot
+% cannot show more than the frame's pixels anyway)
+buf_cap = 9000.
+
+% ---------- the plot ----------
+
+plot_open(W, H) = P =>
+    Win = anim_open(W, H),
+    P = new_map([win = Win,
+                 mode = 'last', n_last = 1200,
+                 cr = 0, cg = 170, cb = 70,
+                 width = 1, smooth = 0,
+                 samples = [], count = 0, step = 1,
+                 ymode = 'auto', ylo = 0.0, yhi = 1.0]),
+    P = P.
+    % NOTE: the tail is an assignment -- never end a function clause
+    % with a bare variable (this compiler compiles it to call(Var))
+
+plot_close(P) => anim_close(P.get(win)).
+
+% ---------- samples ----------
+
+% add one sample (O(1) push, newest first); when the buffer exceeds
+% the cap it is decimated by 2 and the step doubles, so every stored
+% sample is step original-samples apart
+plot_push(P, V) =>
+    Samples = P.get(samples),
+    Count = P.get(count) + 1,
+    put(P, samples, [V | Samples]),
+    put(P, count, Count),
+    if Samples.length + 1 > buf_cap() then
+        put(P, samples, decimate(P.get(samples))),
+        put(P, step, P.get(step) * 2)
+    else true
+    end.
+
+% keep every second sample (newest first stays newest first)
+decimate([V, _ | Rest]) = [V | decimate(Rest)] => true.
+decimate(L) = L => true.
+
+% ---------- customization ----------
+
+plot_set_mode(P, Mode) => put(P, mode, Mode).
+plot_set_last(P, N) => put(P, n_last, N).
+plot_set_color(P, Cr, Cg, Cb) => put(P, cr, Cr), put(P, cg, Cg), put(P, cb, Cb).
+plot_set_width(P, Px) => put(P, width, Px).
+plot_set_smooth(P, On) => put(P, smooth, On).
+plot_set_ylim(P, Lo, Hi) => put(P, ymode, 'fixed'), put(P, ylo, Lo), put(P, yhi, Hi).
+plot_set_yauto(P) => put(P, ymode, 'auto').
+
+% ---------- events ----------
+
+plot_poll(P) => anim_poll(P.get(win)).
+plot_quit(P) => anim_quit(P.get(win)).
+plot_size(P) = [W, H] => [W, H] = anim_size(P.get(win)).
+plot_dump(P, File) => anim_dump(P.get(win), File).
+
+% ---------- render ----------
+
+% clear and draw the line: the drawn window (ALL: the whole history;
+% LAST: the newest n_last original samples) is decimated to at most
+% two vertices (min/max) per pixel column and drawn as a GL line strip
+% (width 1) or a quad ribbon (width > 1), left = oldest, right =
+% newest
+plot_draw(P) =>
+    Win = P.get(win),
+    [W, H] = anim_size(Win),
+    so_call(void, Win.get(f_clear), [$i(gl_color_buffer_bit())], _),
+    so_call(void, Win.get(f_color3ub), [$i(P.get(cr)), $i(P.get(cg)), $i(P.get(cb))], _),
+    if P.get(smooth) == 1 then
+        so_call(void, Win.get(f_enable), [$i(gl_line_smooth())], _),
+        so_call(void, Win.get(f_enable), [$i(gl_blend())], _)
+    else
+        so_call(void, Win.get(f_disable), [$i(gl_line_smooth())], _),
+        so_call(void, Win.get(f_disable), [$i(gl_blend())], _)
+    end,
+    Samples = P.get(samples),
+    Len = Samples.length,
+    if Len >= 2 then
+        % the drawn window: how far back (in stored samples) to draw
+        if P.get(mode) == 'all' then
+            K = Len,
+            Span = max(1, P.get(count) - 1)
+        else
+            K0 = (P.get(n_last) + P.get(step) - 1) // P.get(step),
+            K = min(Len, K0 + 1),
+            Span = max(1, min(P.get(count), P.get(n_last)) - 1)
+        end,
+        % one min/max pair per pixel column; stored sample i is
+        % i*step original samples old, the window spans Span of them
+        % (the column C is 0-based for the NDC math, the arrays are
+        % 1-based, so the arrays are indexed C+1)
+        MinC = new_array(W),
+        MaxC = new_array(W),
+        foreach (I in 0..K - 1)
+            V = nth(Samples, I),
+            Frac = min(1.0, I * P.get(step) * 1.0 / Span),
+            C = min(W - 1, round((W - 1) * (1.0 - Frac))),
+            if var(MinC[C + 1]) then
+                MinC[C + 1] := V,
+                MaxC[C + 1] := V
+            else
+                if V < MinC[C + 1] then
+                    MinC[C + 1] := V
+                end,
+                if V > MaxC[C + 1] then
+                    MaxC[C + 1] := V
+                end
+            end
+        end,
+        % the y range (auto: the min/max of the drawn window, 5% pad)
+        if P.get(ymode) == 'auto' then
+            Yl = var_ymin(MinC),
+            Yh = var_ymax(MaxC),
+            Pad = max(1.0e-9, (Yh - Yl) * 0.05 + 1.0e-9),
+            Lo = Yl - Pad,
+            Hi = Yh + Pad
+        else
+            Lo = P.get(ylo),
+            Hi = P.get(yhi)
+        end,
+        Range = max(1.0e-9, Hi - Lo),
+        if P.get(width) == 1 then
+            strip(Win, W, H, MinC, MaxC, Lo, Range)
+        else
+            ribbon(Win, W, H, MinC, MaxC, Lo, Range, P.get(width))
+        end
+    else true
+    end.
+
+% the 1-px line strip: at most two vertices (min then max) per column,
+% left = oldest, right = newest
+strip(Win, W, H, MinC, MaxC, Lo, Range) =>
+    M = 8.0,
+    so_call(void, Win.get(f_begin), [$i(gl_line_strip())], _),
+    foreach (C in 0..W - 1)
+        if nonvar(MinC[C + 1]) then
+            Xn = 2.0 * C / W - 1.0,
+            Yn1 = 1.0 - 2.0 * (M + (1.0 - (MinC[C + 1] - Lo) / Range) * (H - 2.0 * M)) / H,
+            Yn2 = 1.0 - 2.0 * (M + (1.0 - (MaxC[C + 1] - Lo) / Range) * (H - 2.0 * M)) / H,
+            so_call(void, Win.get(f_vertex3d), [$d(Xn), $d(Yn1), $d(0.0)], _),
+            if Yn2 =\= Yn1 then
+                so_call(void, Win.get(f_vertex3d), [$d(Xn), $d(Yn2), $d(0.0)], _)
+            end
+        end
+    end,
+    so_call(void, Win.get(f_end), [], _).
+
+% the thick line as a quad ribbon: one quad per pixel column, from the
+% column's min to its max, widened by half the thickness on each side
+% (the $-typed FFI arguments are NOT evaluated expressions: a $-term
+% defers evaluation, so every argument is bound to a variable first --
+% $d(Xn - Hwx) marshals the raw term -(Xn, Hwx) and the call fails)
+ribbon(Win, W, H, MinC, MaxC, Lo, Range, Width) =>
+    M = 8.0,
+    Hwx = 2.0 * (Width / 2.0) / W,
+    Hwy = 2.0 * (Width / 2.0) / H,
+    so_call(void, Win.get(f_begin), [$i(gl_quads())], _),
+    foreach (C in 0..W - 1)
+        if nonvar(MinC[C + 1]) then
+            Xn = 2.0 * C / W - 1.0,
+            Yn1 = 1.0 - 2.0 * (M + (1.0 - (MinC[C + 1] - Lo) / Range) * (H - 2.0 * M)) / H,
+            Yn2 = 1.0 - 2.0 * (M + (1.0 - (MaxC[C + 1] - Lo) / Range) * (H - 2.0 * M)) / H,
+            Yl = min(Yn1, Yn2),
+            Yh = max(Yn1, Yn2),
+            Xl = Xn - Hwx,
+            Xr = Xn + Hwx,
+            Yb = Yl - Hwy,
+            Yt = Yh + Hwy,
+            so_call(void, Win.get(f_vertex3d), [$d(Xl), $d(Yb), $d(0.0)], _),
+            so_call(void, Win.get(f_vertex3d), [$d(Xr), $d(Yb), $d(0.0)], _),
+            so_call(void, Win.get(f_vertex3d), [$d(Xr), $d(Yt), $d(0.0)], _),
+            so_call(void, Win.get(f_vertex3d), [$d(Xl), $d(Yt), $d(0.0)], _)
+        end
+    end,
+    so_call(void, Win.get(f_end), [], _).
+
+% the min over the columns (the auto y range)
+var_ymin(A) = Y =>
+    Y = 1.0e308,
+    foreach (C in 1..A.length)
+        if nonvar(A[C]), A[C] < Y then
+            Y := A[C]
+        end
+    end.
+
+% the max over the columns
+var_ymax(A) = Y =>
+    Y = 0.0 - 1.0e308,
+    foreach (C in 1..A.length)
+        if nonvar(A[C]), A[C] > Y then
+            Y := A[C]
+        end
+    end.
+
+% ---------- misc ----------
+
+plot_show(P) => anim_show(P.get(win)).
+
+% 0-based list subscript (nth() in this codebase is 0-BASED)
+nth([V|_], 0) = V => true.
+nth([_|Rest], I) = V => V = nth(Rest, I - 1).

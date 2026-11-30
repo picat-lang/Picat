@@ -1,0 +1,51 @@
+module case_typed_arg_expression.
+
+import so.
+import util.
+
+% A $-typed FFI argument (the $d/$i/$p terms of the so bridge) must be
+% a BOUND SIMPLE VALUE: a $-term defers evaluation, so an argument
+% written as $d(X - 0.5) marshals the RAW compound term
+% -(X, 0.5).  The marshaller (emu/generic.c, c_so_call) derefs the
+% argument, sees neither an int nor a float, and returns BP_FALSE --
+% the so_call PREDICATE then silently FAILS (no throw).  The correct
+% form binds the expression to a variable first:
+%
+%     Diff = X - 0.5, so_call(double, Ptr, [$d(Diff)], R)
+%
+% What makes this an IMPRECISE-LOCATION case: a marshal failure is a
+% silent PREDICATE failure, not an error; the failure propagates out
+% of the application's main and the error hook reports
+%
+%     *** error(failed,main/1)
+%
+% attributed to main, with no line, no mention of the offending
+% argument (or nothing at all if a caller swallows the failure).  A
+% better lint would flag $d(<expression>) at compile/lint time:
+% "line N: the $-typed argument is an unevaluated expression -- bind
+% it to a variable".
+%
+% Reproduce: PICATPATH=lib2 emu/picat
+%            test/lint_location_cases/case_typed_arg_expression.pi
+% (prints: broken -> (the call silently failed) / bound -> 1.0 -- the
+% unevaluated $-term fails so_call silently, the bound variable
+% marshals fine)
+
+main =>
+    so_open("libm.so.6", H),
+    so_sym(H, "sin", Ptr),
+    X = 1.5,
+    % WRONG: the $-typed argument is an unevaluated expression
+    ( so_call(double, Ptr, [$d(X - 0.5)], R1) ->
+        println(to_fstring("broken -> %.1f", R1))
+    ;
+        println("broken -> (the call silently failed)")
+    ),
+    % RIGHT: bind the expression to a variable first
+    Diff = X - 0.5,
+    ( so_call(double, Ptr, [$d(Diff)], R2) ->
+        println(to_fstring("bound -> %.1f", R2))
+    ;
+        println("bound -> (the call silently failed)")
+    ),
+    so_close(H).

@@ -129,6 +129,66 @@ the webassembly build:
   the module header.  It builds on <a href="so.pi" target="_blank" rel="noopener noreferrer">so.pi</a> (dlopen of
   libX11/libGL/libc), so it is native-only.  The 3D animation demo
   <a href="../exs/animation/cubeballs.pi" target="_blank" rel="noopener noreferrer">exs/animation/cubeballs.pi</a> is built on it.
+- <a href="anim2d.pi" target="_blank" rel="noopener noreferrer">anim2d.pi</a> -- the trivially-easy 2D animation library: an
+  application imports `anim2d`, opens a window, fills the scene with
+  unit sprites and mutable instance maps and runs a while loop of
+  poll/draw/show -- the library owns all the OpenGL/GLX/FFI work.
+  `anim_open(W, H) = Win` (the 2D window: depth test and lighting
+  off, the matrices pinned to the identity) and `anim_close(Win)`;
+  `anim_add_sprite(Win, Cr, Cg, Cb, Kind) = Id` compiles a unit
+  display list (`Kind` = `disc` or `square`, the color baked in);
+  `anim_add_sprite(Win, Cr, Cg, Cb, 'poly', Verts) = Id` compiles an
+  arbitrary CONVEX unit-space polygon (a list of `[X, Y]` vertex
+  pairs, drawn as `GL_POLYGON`, e.g. a watch hand pointing right from
+  the origin: `[[0.0,-0.04],[0.9,-0.03],[0.9,0.03],[0.0,0.04]]`);
+  `anim_add_item(Win, Id, X, Y, S) = It` places one instance -- a
+  mutable map (`id`/`x`/`y`/`s`/`a`) in plain PIXEL coordinates (x
+  right, y down, `s` = the radius in px, `a` = the rotation in
+  degrees, 0 = unrotated; positive = counterclockwise on screen) the
+  application keeps and mutates between frames.  `anim_size(Win) =
+  [W, H]` follows a window resize; `anim_poll(Win)` drains the X
+  events (esc/q/close set the quit flag, clicks become application
+  events, a resize updates the size); `anim_quit(Win)`/
+  `anim_take_events(Win) = Es` read the flag and the clicks;
+  `anim_draw(Win)` clears and draws every instance in ADD order (the
+  first-added sprite is the background; the NDC conversion happens in
+  the library, and an instance with a non-zero `a` gets a
+  Picat-built translate-rotate-scale matrix -- `glRotated` takes 4
+  doubles, past the FFI cap); `anim_show(Win)` swaps and paces ~60
+  fps; `anim_dump(Win, File)` writes the frame as a P6 PPM;
+  `anim_seed()` seeds the RNG from the wall clock.  A worked frame
+  loop is in the module header.  It builds on
+  <a href="gl3d.pi" target="_blank" rel="noopener noreferrer">gl3d.pi</a>, so it is native-only.  The 2D animation demos
+  <a href="../exs/animation/balls.pi" target="_blank" rel="noopener noreferrer">exs/animation/balls.pi</a> (bouncing balls) and
+  <a href="../exs/animation/watch.pi" target="_blank" rel="noopener noreferrer">exs/animation/watch.pi</a> (an analog watch, three rotated
+  polygon hands) are built on it, and the dynamic strip chart
+  <a href="plot2d.pi" target="_blank" rel="noopener noreferrer">plot2d.pi</a> below builds on its window layer.
+- <a href="plot2d.pi" target="_blank" rel="noopener noreferrer">plot2d.pi</a> -- a dynamic strip chart for very fast advancing
+  time series: an application imports `plot2d`, opens a plot, pushes
+  samples (hundreds per second) and runs a while loop of poll/draw/
+  show; the library owns all the OpenGL/GLX/FFI work (it builds on
+  the <a href="anim2d.pi" target="_blank" rel="noopener noreferrer">anim2d.pi</a> window layer) and the buffer management.
+  `plot_open(W, H) = P` creates the plot and `plot_close(P)` tears it
+  down; `plot_push(P, V)` adds one sample (O(1)); `plot_draw(P)`
+  decimates the drawn window to at most two vertices (min/max) per
+  pixel column and draws it as a GL line strip, left = oldest, right
+  = newest; `plot_show(P)` swaps and paces ~60 fps; `plot_poll(P)`/
+  `plot_quit(P)`/`plot_size(P)`/`plot_dump(P, File)` mirror the
+  anim2d window layer.  Two display modes: `plot_set_mode(P, 'last')`
+  shows the most recent `plot_set_last(P, N)` samples (default 1200),
+  `plot_set_mode(P, 'all')` shows the whole history since start --
+  the buffer is bounded by progressive decimation (when it exceeds
+  ~9000 stored samples, every second one is dropped and the step
+  doubles), so 'all' runs forever.  Customization: `plot_set_color(P,
+  Cr, Cg, Cb)` the line color; `plot_set_width(P, Px)` the thickness
+  (1 = the crisp aliased strip, &gt; 1 = a quad ribbon --
+  `glLineWidth` is unusable, a `GLfloat` parameter cannot be
+  marshalled, the FFI speaks C doubles only); `plot_set_smooth(P,
+  0|1)` antialiasing; `plot_set_ylim(P, Lo, Hi)` pins the y range
+  (the default is auto: the min/max of the drawn window, 5% padding;
+  `plot_set_yauto(P)` returns to auto).  A worked frame loop is in
+  the module header.  Native-only (it builds on anim2d/gl3d).  The
+  demo <a href="../exs/animation/chirp.pi" target="_blank" rel="noopener noreferrer">exs/animation/chirp.pi</a> is built on it.
 
 Each module starts with a header comment that shows its calls and a
 worked example, so `head -20 FILE` shows the calling conventions

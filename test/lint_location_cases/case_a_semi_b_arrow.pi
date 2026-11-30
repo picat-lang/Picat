@@ -1,0 +1,30 @@
+module case_a_semi_b_arrow.
+
+% Parse precedence trap: `A ; B -> C` parses as `A ; (B -> C)`, not
+% `(A ; B) -> C` -- the arrow binds TIGHTER than the semicolon.  The
+% consequence is silent: the code parses and runs, but the branching
+% means something else than it reads.  For guarded step sequences use
+% the if-then-else form (this session's convention for the lib2
+% animation modules), and prefer explicit parentheses otherwise.
+%
+% What makes this an IMPRECISE-LOCATION case: there is no error at
+% all -- the parser accepts it and the behavior diverges from what a
+% reader expects.  The demo: group 1 (parenthesized, as read) prints
+% "g1-then"; group 2 (unparenthesized, as parsed = `1 =:= 1 ;
+% (1 =:= 2 -> ...) ; ...`) prints NOTHING -- its first disjunct
+% `1 =:= 1` succeeds, so the arrow branch and the else branch are
+% dead code that never runs.  A better lint would warn: "line N:
+% `A ; B -> C` parses as `A ; (B -> C)` -- parenthesize the
+% disjunction".
+%
+% Reproduce: emu/picat test/lint_location_cases/case_a_semi_b_arrow.pi
+% (prints: g1-then / done -- while the reader expects a g2 line too)
+
+main =>
+    ( (1 =:= 1 ; 1 =:= 2) -> println("g1-then")   % (A ; B) -> C, as read
+    ; println("g1-else")
+    ),
+    ( 1 =:= 1 ; 1 =:= 2 -> println("g2-then")     % A ; (B -> C), as parsed
+    ; println("g2-else")
+    ),
+    println("done").

@@ -1,18 +1,31 @@
 # exs/animation — live GLX animation examples
 
-Two examples, both built on the lib2 libraries — no C code of their
+Four examples, all built on the lib2 libraries — no C code of their
 own. They need an X display: either a real one (`DISPLAY` set) or a
 virtual server via `xvfb-run` (the desktop-GL path does not work in
 the webasm build).
 
 * **`balls.pi`** — **N bouncing balls** in a desktop OpenGL window,
-  animated at ~60 fps (2D, orthographic pixels; built on the lib2 FFI
-  `so.pi` directly).
+  animated at ~60 fps (2D, orthographic pixels; built on the lib2
+  `anim2d.pi` library, which owns all the OpenGL/GLX/FFI work — the
+  scene, the physics and the click handling stay in the example).
 * **`cubeballs.pi`** — balls bouncing **inside a 3D cube**: perspective
   projection, fixed-function lit shaded spheres, depth-tested
   occlusion, and a dim wireframe cube outline (3D; built on the lib2
   `gl3d.pi` library, which owns all the OpenGL/GLX/FFI work — the
   physics and the scene stay in the example).
+* **`watch.pi`** — an **analog watch** that starts at the current
+  wall-clock time and runs **10x faster**: a face disc, 12 hour marks
+  and three hands sweeping continuously (the second hand a turn per
+  accelerated minute, the minute hand per accelerated hour, the hour
+  hand per accelerated 12 hours; 2D; built on `anim2d.pi` — the hands
+  are convex unit-space polygons rotated per instance by the
+  library's translate-rotate-scale matrices).
+* **`chirp.pi`** — a **dynamic strip chart** of a noisy repeating
+  radar chirp advancing 120 values/s (a sine whose frequency sweeps
+  1 → 20 Hz over a 2 s period, repeating forever, with noise; built
+  on the lib2 `plot2d.pi` strip-chart library — two display modes:
+  the last N samples or the whole history since start).
 
 ## Run
 
@@ -26,10 +39,18 @@ PICATPATH=lib2 emu/picat exs/animation/balls.pi 20 800 600
 PICATPATH=lib2 emu/picat exs/animation/cubeballs.pi      # 30 balls, 640x480
 PICATPATH=lib2 emu/picat exs/animation/cubeballs.pi 10   # 10 balls
 PICATPATH=lib2 emu/picat exs/animation/cubeballs.pi 10 800 600
+
+PICATPATH=lib2 emu/picat exs/animation/watch.pi          # 600x600, 10x time
+PICATPATH=lib2 emu/picat exs/animation/watch.pi 700 500
+
+PICATPATH=lib2 emu/picat exs/animation/chirp.pi last     # the last 1200 samples
+PICATPATH=lib2 emu/picat exs/animation/chirp.pi last 2400
+PICATPATH=lib2 emu/picat exs/animation/chirp.pi all      # the whole history
 ```
 
 With no X server, use a virtual one (the same environment
-`test/animation_check.sh` / `test/animation_cube_check.sh` use):
+`test/animation_check.sh` / `test/animation_cube_check.sh` /
+`test/watch_check.sh` / `test/plot2d_check.sh` use):
 
 ```sh
 PICATPATH=lib2 xvfb-run -a -s "-screen 0 1024x768x24" \
@@ -39,9 +60,18 @@ PICATPATH=lib2 xvfb-run -a -s "-screen 0 1024x768x24" \
 PICATPATH=lib2 xvfb-run -a -s "-screen 0 1024x768x24" \
     env __GLX_VENDOR_LIBRARY_NAME=mesa LIBGL_ALWAYS_SOFTWARE=1 \
     emu/picat exs/animation/cubeballs.pi
+
+PICATPATH=lib2 xvfb-run -a -s "-screen 0 1024x768x24" \
+    env __GLX_VENDOR_LIBRARY_NAME=mesa LIBGL_ALWAYS_SOFTWARE=1 \
+    emu/picat exs/animation/watch.pi
+
+PICATPATH=lib2 xvfb-run -a -s "-screen 0 1024x768x24" \
+    env __GLX_VENDOR_LIBRARY_NAME=mesa LIBGL_ALWAYS_SOFTWARE=1 \
+    emu/picat exs/animation/chirp.pi all
 ```
 
-On exit the process prints the frame count and the fps.
+On exit the process prints the frame count and the fps (the watch
+also prints it; the chirp just runs until quit).
 
 ## Interaction
 
@@ -52,6 +82,51 @@ On exit the process prints the frame count and the fps.
 | a mouse drag               | `cubeballs.pi`: orbit the cube (yaw/pitch from the drag deltas, 0.5 deg/px, pitch clamped to ±89) |
 | a mouse click (no drag)    | `balls.pi`: move ball 0 to the click point; `cubeballs.pi`: kick ball 0 in a random direction |
 | resizing the window        | the GL viewport follows (ConfigureNotify); `cubeballs.pi` also rebuilds the frustum from the new aspect |
+
+## The watch (watch.pi)
+
+`watch.pi` keeps only the scene and the clock math (~120 lines): the
+face is a disc sprite, the 12 marks are square sprites at computed
+positions, and the three hands are convex unit-space polygons (a
+`'poly'` sprite: `anim_add_sprite(Win, Cr, Cg, Cb, 'poly', Verts) =
+Id` with the vertices pointing right from the origin, e.g. the second
+hand `[[-0.18,-0.012],[1.0,0.0],[1.0,0.012],[-0.18,0.012]]`).  The
+hand item maps are mutated per frame:
+
+* the item map has an `a` field = the rotation in degrees (0 =
+  unrotated; the draw applies a Picat-built translate·rotate·scale
+  matrix, since `glRotated` takes 4 doubles, past the FFI cap);
+* a hand at fraction f of its circle from 12 o'clock gets
+  **a = 90 − 360·f** degrees (clockwise = a negative GL angle, 12
+  o'clock = up on screen);
+* the accelerated time is `Ws = T0 + round((T − T0)·10)` (T0 = the
+  wall-clock milliseconds at start, T = the monotonic clock), with
+  the hand fractions from `Ws mod 60000 / 60000` (seconds),
+  `mod 3600000 / 3600000` (minutes) and `mod 43200000 / 43200000`
+  (12-hour dial).
+
+The 4-argument form runs one frame with a FIXED start time and dumps
+a PPM (the test harness; 36722000 ms = 10:12:02, the classic pose):
+
+```sh
+PICATPATH=lib2 emu/picat exs/animation/watch.pi 36722000 600 600 out.ppm
+```
+
+## The chirp (chirp.pi)
+
+`chirp.pi` keeps only the signal and the mode choice (~90 lines): the
+phase is the integral of the swept frequency,
+`sin(2π·(T + 4.75·T²))` over a 240-sample sweep period (the
+instantaneous frequency 1 → 20 Hz at 120 samples/s), repeating
+forever, with `frand(-0.15, 0.15)` noise.  The mode is a command-line
+argument: `last` (the default, the most recent N samples, N defaults
+to 1200 = 10 s) or `all` (the whole history since start, bounded by
+the library's progressive decimation).  The 5-argument form pushes a
+fixed history and dumps a PPM (the test harness):
+
+```sh
+PICATPATH=lib2 emu/picat exs/animation/chirp.pi last 1200 900 400 out.ppm
+```
 
 ## What it shows (the FFI/OpenGL lessons, all discovered on the way)
 
@@ -232,6 +307,35 @@ YAW/PITCH (degrees) preset the camera orbit; the rotation checks use
 them (a rotated cube silhouette is wider than a face-on one — 296 px
 vs 246 px at yaw 45, pitch 25 on the 640x480 dump, both centered).
 
+The watch has `test/watch_check.sh`: it runs the 10:12:02 dump mode
+under Xvfb and validates the pixels — the face, the marks, both hand
+colors present, a mostly black background, and the POSE: hand pixels
+along the rays at 306° (hour), 72.6° (minute) and 12° (second) from
+the center, with only small tail counts opposite (the hands stick out
+a little behind the center, by design):
+
+```sh
+./test/watch_check.sh
+# PASS: watch (600x600 PPM, face + 12 marks + 3 rotated hands at the 10:12:02 pose)
+```
+
+The strip chart has `test/plot2d_check.sh` (with
+`test/plot2d_dump.pi`, a fixture that pushes a fixed chirp history
+with a chosen setup — `last`/`all`/`ribbon` (width 3)/`smooth`/`fixed`
+(a pinned ylim) — and dumps a PPM per setup; the RNG is seeded
+deterministically so every run is the same).  The check validates the
+line color and full-width coverage, the chirp shape (within the
+newest sweep block the high-frequency half fills ~2.3x more pixels
+per column than the low-frequency half — the min/max envelope height
+is the same everywhere, the amplitude is constant, so the frequency
+shows in the per-column fill density), the thicker ribbon, and the
+pinned ylim leaving the line in the middle:
+
+```sh
+./test/plot2d_check.sh
+# PASS: plot2d (5 dumps: last/all/ribbon/smooth/fixed, the chirp shape, thickness, ylim)
+```
+
 ## The gl3d library (cubeballs.pi)
 
 Since the 3D example was first written, its OpenGL/GLX/FFI scaffolding
@@ -258,3 +362,68 @@ the RNG seeding; the frame loop calls the library's poll/draw/show.
 * **Map keys are not namespace-safe**: a key like `near` written as
   `Win.get(near())` parses as a call to `near/0` (undefined) — write
   `Win.get(near)`.
+
+## The anim2d library (balls.pi)
+
+Like the 3D example, the 2D example was later abstracted into
+<a href="../../lib2/anim2d.pi">lib2/anim2d.pi</a> so other programs
+can add an animation without touching the FFI: `anim_open(W, H) = Win`
+(the 2D window, depth and lighting off, matrices pinned to the
+identity), `anim_add_sprite(Win, Cr, Cg, Cb, 'disc'|'square') = Id`
+(unit display lists, the color baked in),
+`anim_add_sprite(Win, Cr, Cg, Cb, 'poly', Verts) = Id` (an arbitrary
+CONVEX unit-space polygon — the watch hands), `anim_add_item(Win, Id,
+X, Y, S) = It` (mutable instance maps in plain PIXEL coordinates — x
+right, y down, `s` = the radius in px, `a` = the rotation in degrees),
+`anim_size(Win) = [W, H]`,
+`anim_poll(Win)` / `anim_quit(Win)` / `anim_take_events(Win)` (events:
+quit keys, clicks as `[kind = click, x, y]` maps, resize), `anim_draw`
+/ `anim_dump` / `anim_show` (frame render, PPM dump, swap + ~60 fps
+pacing — the NDC conversion happens in the library; instances draw in
+ADD order, first = background, and a non-zero `a` rotates the
+instance with a Picat-built translate·rotate·scale matrix),
+`anim_seed()` (RNG seeded from the wall clock) and `anim_close`.
+balls.pi keeps only the scene, the bounce physics and the click
+handling (~110 lines from 411); the frame loop is `while (not
+anim_quit(Win)) anim_poll, handle clicks, update, anim_draw,
+anim_show`.
+
+* gl3d's helpers are not all visible cross-module: `nth/2` had to be
+  defined in anim2d rather than imported from gl3d; `timex`'s
+  `now_ms(Ms)` is a predicate with an OUT argument, not a 0-arity
+  function (`random(now_ms())` is a lint error).
+* A function must not be called as a bare statement: Picat flags
+  `function_used_as_predicate` — bind the result even to discard it
+  (`_ = anim_add_item(...)`).
+
+## The plot2d library (chirp.pi)
+
+The strip-chart library <a href="../../lib2/plot2d.pi">lib2/plot2d.pi</a>
+builds on anim2d's window layer and owns the buffer management:
+`plot_open(W, H) = P`, `plot_push(P, V)` (O(1) sample push),
+`plot_draw(P)` (min/max decimation to two vertices per pixel column,
+then a GL line strip or a quad ribbon for width > 1),
+`plot_show`/`plot_poll`/`plot_quit`/`plot_size`/`plot_dump`/
+`plot_close` mirror the anim2d calls, and the setters
+`plot_set_mode`/`plot_set_last`/`plot_set_color`/`plot_set_width`/
+`plot_set_smooth`/`plot_set_ylim`/`plot_set_yauto` customize any
+time.  The 'all' mode is bounded: when the buffer exceeds ~9000
+stored samples, every second sample is dropped and the step doubles,
+so the whole history is kept in a bounded list forever.  Traps hit on
+the way:
+
+* Picat arrays are 1-BASED: a 0-based pixel-column index needs
+  `MinC[C + 1]` — indexing `MinC[0]` is a runtime
+  `type_args(out_of_bound...)`, not a lint error.
+* Float literals with a negative exponent need a decimal point
+  before the e: `1e-9` does not TOKENIZE (the parse error names the
+  whole clause, not the line) — write `1.0e-9` (see
+  `test/lint_location_cases/case_1e_minus9_float.pi`).
+* A `$`-typed FFI argument is never an unevaluated expression:
+  `$d(Xn - Hwx)` marshals the raw term and the so bridge returns
+  BP_FALSE, which surfaces as `error(failed,main)` with no location —
+  bind the expression to a variable first (see
+  `test/lint_location_cases/case_typed_arg_expression.pi`).
+* `glLineWidth` is unusable through the FFI (a `GLfloat` parameter,
+  the bridge speaks C doubles), so the thick line is a quad ribbon
+  built in Picat.
