@@ -5,26 +5,27 @@ own. They need an X display: either a real one (`DISPLAY` set) or a
 virtual server via `xvfb-run` (the desktop-GL path does not work in
 the webasm build).
 
-* **`balls.pi`** — **N bouncing balls** in a desktop OpenGL window,
+* **[`balls.pi`](balls.pi)** — **N bouncing balls** in a desktop OpenGL window,
   animated at ~60 fps (2D, orthographic pixels; built on the lib2
-  `anim2d.pi` library, which owns all the OpenGL/GLX/FFI work — the
+  [`anim2d.pi`](../../lib2/anim2d.pi) library, which owns all the OpenGL/GLX/FFI work — the
   scene, the physics and the click handling stay in the example).
-* **`cubeballs.pi`** — balls bouncing **inside a 3D cube**: perspective
+* **[`cubeballs.pi`](cubeballs.pi)** — balls bouncing **inside a 3D cube**: perspective
   projection, fixed-function lit shaded spheres, depth-tested
   occlusion, and a dim wireframe cube outline (3D; built on the lib2
-  `gl3d.pi` library, which owns all the OpenGL/GLX/FFI work — the
+  [`gl3d.pi`](../../lib2/gl3d.pi) library, which owns all the OpenGL/GLX/FFI work — the
   physics and the scene stay in the example).
-* **`watch.pi`** — an **analog watch** that starts at the current
+* **[`watch.pi`](watch.pi)** — an **analog watch** that starts at the current
   wall-clock time and runs **10x faster**: a face disc, 12 hour marks
   and three hands sweeping continuously (the second hand a turn per
   accelerated minute, the minute hand per accelerated hour, the hour
-  hand per accelerated 12 hours; 2D; built on `anim2d.pi` — the hands
+  hand per accelerated 12 hours; 2D; built on
+  [`anim2d.pi`](../../lib2/anim2d.pi) — the hands
   are convex unit-space polygons rotated per instance by the
   library's translate-rotate-scale matrices).
-* **`chirp.pi`** — a **dynamic strip chart** of a noisy repeating
+* **[`chirp.pi`](chirp.pi)** — a **dynamic strip chart** of a noisy repeating
   radar chirp advancing 120 values/s (a sine whose frequency sweeps
   1 → 20 Hz over a 2 s period, repeating forever, with noise; built
-  on the lib2 `plot2d.pi` strip-chart library — two display modes:
+  on the lib2 [`plot2d.pi`](../../lib2/plot2d.pi) strip-chart library — two display modes:
   the last N samples or the whole history since start).
 
 ## Run
@@ -49,8 +50,10 @@ PICATPATH=lib2 emu/picat exs/animation/chirp.pi all      # the whole history
 ```
 
 With no X server, use a virtual one (the same environment
-`test/animation_check.sh` / `test/animation_cube_check.sh` /
-`test/watch_check.sh` / `test/plot2d_check.sh` use):
+[`test/animation_check.sh`](../../test/animation_check.sh) /
+[`test/animation_cube_check.sh`](../../test/animation_cube_check.sh) /
+[`test/watch_check.sh`](../../test/watch_check.sh) /
+[`test/plot2d_check.sh`](../../test/plot2d_check.sh) use):
 
 ```sh
 PICATPATH=lib2 xvfb-run -a -s "-screen 0 1024x768x24" \
@@ -102,13 +105,13 @@ frames (the ~60 fps pacing).
 |----------------------------|---------------------------------------|
 | `esc` or `q` in the window | quit (keysyms 65307 / 113) — measured 59.8 fps at 5000 balls on hardware |
 | the window's close button  | quit (`WM_DELETE_WINDOW`)             |
-| a mouse drag               | `cubeballs.pi`: orbit the cube (yaw/pitch from the drag deltas, 0.5 deg/px, pitch clamped to ±89) |
-| a mouse click (no drag)    | `balls.pi`: move ball 0 to the click point; `cubeballs.pi`: kick ball 0 in a random direction |
-| resizing the window        | the GL viewport follows (ConfigureNotify); `cubeballs.pi` also rebuilds the frustum from the new aspect |
+| a mouse drag               | [`cubeballs.pi`](cubeballs.pi): orbit the cube (yaw/pitch from the drag deltas, 0.5 deg/px, pitch clamped to ±89) |
+| a mouse click (no drag)    | [`balls.pi`](balls.pi): move ball 0 to the click point; [`cubeballs.pi`](cubeballs.pi): kick ball 0 in a random direction |
+| resizing the window        | the GL viewport follows (ConfigureNotify); [`cubeballs.pi`](cubeballs.pi) also rebuilds the frustum from the new aspect |
 
 ## The watch (watch.pi)
 
-`watch.pi` keeps only the scene and the clock math (~120 lines): the
+[`watch.pi`](watch.pi) keeps only the scene and the clock math (~120 lines): the
 face is a disc sprite, the 12 marks are square sprites at computed
 positions, and the three hands are convex unit-space polygons (a
 `'poly'` sprite: `anim_add_sprite(Win, Cr, Cg, Cb, 'poly', Verts) =
@@ -137,7 +140,7 @@ PICATPATH=lib2 emu/picat exs/animation/watch.pi 36722000 600 600 out.ppm
 
 ## The chirp (chirp.pi)
 
-`chirp.pi` keeps only the signal and the mode choice (~90 lines): the
+[`chirp.pi`](chirp.pi) keeps only the signal and the mode choice (~90 lines): the
 phase is the integral of the swept frequency,
 `sin(2π·(T + 4.75·T²))` over a 240-sample sweep period (the
 instantaneous frequency 1 → 20 Hz at 120 samples/s), repeating
@@ -178,7 +181,7 @@ under Xvfb+llvmpipe).
   with NO `else true` -- an empty else is useless noise.  The `->`
   arrow form is avoided altogether (`A ; B -> C` parses as
   `A ; (B -> C)`, silently different branching — see
-  `test/lint_location_cases/case_a_semi_b_arrow.pi`).
+  [`test/lint_location_cases/case_a_semi_b_arrow.pi`](../../test/lint_location_cases/case_a_semi_b_arrow.pi)).
 * **With no matrix transform the vertex coordinates ARE NDC** — pixel
   coordinates are clipped away (the frame renders all black). GL y is
   bottom-up, the model's y is top-down, so the model y is flipped.
@@ -297,7 +300,8 @@ got there).
 
 ## The test harness
 
-`test/animation_check.sh` (with `test/animation_ballsdump.pi`, the
+[`test/animation_check.sh`](../../test/animation_check.sh) (with
+[`test/animation_ballsdump.pi`](../../test/animation_ballsdump.pi), the
 non-interactive dump variant) runs the animation under Xvfb, stops it
 after 40 frames, reads the last frame's framebuffer with
 `glReadPixels` and writes `scratch/animation_dump.ppm`; the check then
@@ -315,8 +319,9 @@ The dump variant is also runnable by hand:
 PICATPATH=lib2 emu/picat test/animation_ballsdump.pi [OUT.ppm]
 ```
 
-The 3D demo has the same pair: `test/animation_cube_check.sh` (with
-`test/animation_cubeballsdump.pi`) runs 120 frames, reads the last
+The 3D demo has the same pair:
+[`test/animation_cube_check.sh`](../../test/animation_cube_check.sh) (with
+[`test/animation_cubeballsdump.pi`](../../test/animation_cubeballsdump.pi)) runs 120 frames, reads the last
 frame's framebuffer and writes `scratch/animation_cube_dump.ppm`; the
 check validates the six lit sphere hues (each by its exact channel
 signature; the balls are 10x smaller than the original demo, so each
@@ -339,7 +344,7 @@ YAW/PITCH (degrees) preset the camera orbit; the rotation checks use
 them (a rotated cube silhouette is wider than a face-on one — 296 px
 vs 246 px at yaw 45, pitch 25 on the 640x480 dump, both centered).
 
-The watch has `test/watch_check.sh`: it runs the 10:12:02 dump mode
+The watch has [`test/watch_check.sh`](../../test/watch_check.sh): it runs the 10:12:02 dump mode
 under Xvfb and validates the pixels — the face, the marks, both hand
 colors present, a mostly black background, and the POSE: hand pixels
 along the rays at 306° (hour), 72.6° (minute) and 12° (second) from
@@ -351,8 +356,8 @@ a little behind the center, by design):
 # PASS: watch (600x600 PPM, face + 12 marks + 3 rotated hands at the 10:12:02 pose)
 ```
 
-The strip chart has `test/plot2d_check.sh` (with
-`test/plot2d_dump.pi`, a fixture that pushes a fixed chirp history
+The strip chart has [`test/plot2d_check.sh`](../../test/plot2d_check.sh) (with
+[`test/plot2d_dump.pi`](../../test/plot2d_dump.pi), a fixture that pushes a fixed chirp history
 with a chosen setup — `last`/`all`/`ribbon` (width 3)/`smooth`/`fixed`
 (a pinned ylim) — and dumps a PPM per setup; the RNG is seeded
 deterministically so every run is the same).  The check validates the
@@ -450,12 +455,12 @@ the way:
 * Float literals with a negative exponent need a decimal point
   before the e: `1e-9` does not TOKENIZE (the parse error names the
   whole clause, not the line) — write `1.0e-9` (see
-  `test/lint_location_cases/case_1e_minus9_float.pi`).
+  [`test/lint_location_cases/case_1e_minus9_float.pi`](../../test/lint_location_cases/case_1e_minus9_float.pi)).
 * A `$`-typed FFI argument is never an unevaluated expression:
   `$d(Xn - Hwx)` marshals the raw term and the so bridge returns
   BP_FALSE, which surfaces as `error(failed,main)` with no location —
   bind the expression to a variable first (see
-  `test/lint_location_cases/case_typed_arg_expression.pi`).
+  [`test/lint_location_cases/case_typed_arg_expression.pi`](../../test/lint_location_cases/case_typed_arg_expression.pi)).
 * `glLineWidth` is unusable through the FFI (a `GLfloat` parameter,
   the bridge speaks C doubles), so the thick line is a quad ribbon
   built in Picat.
