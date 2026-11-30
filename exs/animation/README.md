@@ -213,8 +213,11 @@ lines are always real jumps, the rest get no line.  The walk
 re-applies the departed squares' edges from the found tour (the
 `apply_lines_from_tour` helper reads GM.get(tour), only called when
 the shown list is non-empty — during the solve it is empty).  After
-the solve the finished tour stays on screen for 3 seconds (~180
-frames at 60 fps, measured) before the laps begin.
+EVERY full redraw of the found solution (each complete lap) the
+finished tour stays on screen for 3 seconds (~180 frames at 60 fps;
+measured: the lap end at 8.43 s, the pause end at 11.35 s, with the
+complete tour — 64 lines and all 64 squares green — on screen during
+the pause) before the board resets and the next lap begins.
 
 PRUNING IS MADE VISIBLE by the domain sizes: before each decision the
 hook probes the remaining option count (`fd_size/1`) of the variable

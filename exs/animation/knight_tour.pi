@@ -351,9 +351,6 @@ finish() =>
     if GM.get(limit) >= 0 then
         report_and_close()
     else
-        % the completed board first: the finished tour on screen for
-        % 3 seconds (~180 frames at 60 fps), then the laps begin
-        walk_lap_frames(180, GM.get(visited)),
         walk_tour(1, []),
         report_and_close()
     end.
@@ -373,8 +370,10 @@ walk_tour(Cur, Lap) =>
         if GM.get(quit) =:= 1 then
             true
         elseif Next =:= 1 then
-            % the lap is complete: reset the board and the lines and
-            % start over
+            % the lap is complete: the finished tour on screen for
+            % 3 seconds (~180 frames at 60 fps), then the reset and
+            % the next lap
+            walk_lap_frames(180, [Next | Lap]),
             put(GM, visited, []),
             put(GM, shown, []),
             walk_lap_frames(GM.get(pace) * 2, []),
@@ -410,6 +409,7 @@ walk_lap_frames(Frames, Lap) =>
     Old = GM.get(visited),
     put(GM, visited, Lap),
     apply_marks(Items, M, N, GM.get(cellbase)),
+    apply_lines_from_tour(Items, M, N, S, GM.get(shown)),
     F = new_array(1),
     F[1] := 0,
     while (F[1] < Frames, GM.get(quit) =:= 0)
