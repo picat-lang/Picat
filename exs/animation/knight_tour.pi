@@ -55,13 +55,16 @@
 %%
 %%     PICATPATH=lib2 emu/picat exs/animation/knight_tour.pi 8 6 12 out.ppm
 %%
-%% THE EDGE LINES ARE DRAWN DURING THE SOLVE TOO: each binding points
-%% the decided square's line item at the bound destination and shows
-%% it (the angle atan2 from the decided square's center to the bound
-%% one; all knight moves have the same length sqrt(5)*S, so one thin
-%% rotated rectangle serves every edge), so the tour is watched being
-%% wired up square by square AND edge by edge; a retried binding
-%% overwrites its edge's line with the new try.
+%% THE EDGE LINES ARE DRAWN DURING THE SOLVE TOO: each binding
+%% records its (guessed decided square, bound destination) pair and
+%% the line items are re-applied from the tried list.  The guessed
+%% source is the hook's call index, which diverges from the true
+%% variable index whenever the propagation has determined variables
+%% without a choice (the engine skips bound variables when labeling),
+%% so a line is only drawn when the pair is a GENUINE knight move
+%% (dx*dy = 2) -- the checked lines are always real jumps; the rest
+%% get no line.  After the solve the finished tour stays on screen
+%% for 3 seconds before the laps begin.
 %%
 %% PRUNING IS MADE VISIBLE by the domain sizes: before each decision
 %% the hook probes the remaining option count (fd_size/1) of the
@@ -291,16 +294,24 @@ dom_shade(D, Dom8, Dom6, Dom4, Dom2) =
 apply_edges(Items, M, N, S) =>
     Len = sqrt(5.0) * S,
     foreach ([K2, J2] in get_global_map().get(edges))
-        X1 = ((K2 - 1) mod N + 0.5) * S,
-        Y1 = ((K2 - 1) // N + 0.5) * S,
-        Dx = ((J2 - 1) mod N - (K2 - 1) mod N) * S,
-        Dy = ((J2 - 1) // N - (K2 - 1) // N) * S,
-        Ang = atan2(-Dy, Dx) * 180.0 / math.pi,
-        Lit = Items[M - K2 + 2],
-        put(Lit, x, X1),
-        put(Lit, y, Y1),
-        put(Lit, a, Ang),
-        put(Lit, s, Len)
+        % the guessed source is the hook's call index, which diverges
+        % from the true variable index whenever the propagation
+        % determined variables without a choice; draw only genuine
+        % knight moves (dx*dy = 2)
+        Dx = abs((J2 - 1) mod N - (K2 - 1) mod N),
+        Dy = abs((J2 - 1) // N - (K2 - 1) // N),
+        if Dx * Dy =:= 2 then
+            X1 = ((K2 - 1) mod N + 0.5) * S,
+            Y1 = ((K2 - 1) // N + 0.5) * S,
+            Fdx = ((J2 - 1) mod N - (K2 - 1) mod N) * S,
+            Fdy = ((J2 - 1) // N - (K2 - 1) // N) * S,
+            Ang = atan2(-Fdy, Fdx) * 180.0 / math.pi,
+            Lit = Items[M - K2 + 2],
+            put(Lit, x, X1),
+            put(Lit, y, Y1),
+            put(Lit, a, Ang),
+            put(Lit, s, Len)
+        end
     end.
 
 % re-apply the edge lines to a fresh window copy: the line item of
@@ -340,9 +351,9 @@ finish() =>
     if GM.get(limit) >= 0 then
         report_and_close()
     else
-        % the completed board first: every square green for a few
-        % hops, then the laps begin
-        walk_lap_frames(GM.get(pace) * 4, GM.get(visited)),
+        % the completed board first: the finished tour on screen for
+        % 3 seconds (~180 frames at 60 fps), then the laps begin
+        walk_lap_frames(180, GM.get(visited)),
         walk_tour(1, []),
         report_and_close()
     end.
