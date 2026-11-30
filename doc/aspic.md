@@ -7,7 +7,7 @@ converts it into Picat source that uses the constraints defined in the
 ASP block in addition to the ones defined in Picat.
 
 **The detailed guide is the folder README:**
-<a href="../aspic/README.md" target="_blank" rel="noopener noreferrer">aspic/README.md</a> — the transpiler usage, the
+[aspic/README.md](../aspic/README.md) — the transpiler usage, the
 choice between the `sat` and `cp` constraint libraries, generating all
 solutions, the supported ASP subset, the embedded-ASP flow (PICASP),
 and the paper (accepted at ICLP 2026). This page is the summary.
@@ -54,7 +54,7 @@ and the paper (accepted at ICLP 2026). This page is the summary.
 |---|---|
 | `aspic/aspic.pi`, `aspic_transpiler.pi`, `aspic_gen.pi`, `aspic_prep.pi`, `aspic_runtime_template.pi` | the transpiler and the embedded flow |
 | `aspic/picasp.pi`, `aspic/picasp_preprocessor.py` | the PICASP driver (and the older python preprocessor) |
-| <a href="../aspic/examples/" target="_blank" rel="noopener noreferrer">aspic/examples/*.lp</a> | ~30 ASP examples (queens, hanoi, graph coloring, scheduling, money, ...) |
+| [aspic/examples/*.lp](../aspic/examples/) | ~30 ASP examples (queens, hanoi, graph coloring, scheduling, money, ...) |
 | `aspic/test/` | the syntax test battery, baseline comparisons, speed benchmarks |
 | `aspic/README.md` | the detailed guide |
 

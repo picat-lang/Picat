@@ -16,9 +16,9 @@ picat picasp.pi cp examples/asp_embedded_in_picat.pi #using cp
 
 # Pure-Picat embedded-ASP flow (no external programs)
 
-<a href="picasp.pi" target="_blank" rel="noopener noreferrer">picasp.pi</a> (v0.2) is a thin pure-Picat driver: it calls
-`aspic_prep` in-process (the in-process transpiler <a href="aspic_gen.pi" target="_blank" rel="noopener noreferrer">aspic_gen.pi</a>),
-writes `t.pi` (the final program) and <a href="aspic_runtime.pi" target="_blank" rel="noopener noreferrer">aspic_runtime.pi</a> (generated
+[picasp.pi](picasp.pi) (v0.2) is a thin pure-Picat driver: it calls
+`aspic_prep` in-process (the in-process transpiler [aspic_gen.pi](aspic_gen.pi)),
+writes `t.pi` (the final program) and [aspic_runtime.pi](aspic_runtime.pi) (generated
 from the template, with the chosen backend) into the working
 directory, and runs `t.pi`.  No `cpp`, python, `sed` or forked
 `picat` is involved.  The same flow is also available in two
@@ -27,8 +27,8 @@ explicit `picat` runs:
     picat aspic_prep.pi pre SRC.pi LIBDIR OUT.pi aspic_runtime_template.pi sat
     (cd LIBDIR and) picat OUT.pi
 
- * stage 1 (<a href="aspic_prep.pi" target="_blank" rel="noopener noreferrer">aspic_prep.pi</a>, with the in-process transpiler
-   <a href="aspic_gen.pi" target="_blank" rel="noopener noreferrer">aspic_gen.pi</a>): substitutes `#define NAME value` lines, extracts
+ * stage 1 ([aspic_prep.pi](aspic_prep.pi), with the in-process transpiler
+   [aspic_gen.pi](aspic_gen.pi)): substitutes `#define NAME value` lines, extracts
    every `asp ... end` block — the marker is a bare `asp` as the
    final word of a line, scanned over the comment-blanked source, so
    comment text and `asp(...)` predicate calls (PICASP library style)
@@ -324,7 +324,7 @@ the card's bounds arguments.
   `lib2` on the module search path, either through the `PICATPATH`
   environment variable (e.g. `PICATPATH=<repo>/lib2 picat t.pi`) or through
   picat's `-path` argument (e.g. `picat -path <repo>/lib2 t.pi`).  The test
-  battery (<a href="test/test_aspic_syntax.sh" target="_blank" rel="noopener noreferrer">test/test_aspic_syntax.sh</a>) sets this itself.
+  battery ([test/test_aspic_syntax.sh](test/test_aspic_syntax.sh)) sets this itself.
 
 - for the optional script "show", one needs to have python3 installed 
 
@@ -359,15 +359,15 @@ v0.4.0 (the udf rewrite of the generated code):
   - the generated program carries no scaffolding predicates and defines no
     shims: it imports the **sat2/cp2 lib** (the lib2 shim libraries, whose
     `'#=` passes its operands unevaluated to `uf_flatten` and delegates
-    back to the solver), the runtime (<a href="aspic_runtime_template.pi" target="_blank" rel="noopener noreferrer">aspic_runtime_template.pi</a>) defines
+    back to the solver), the runtime ([aspic_runtime_template.pi](aspic_runtime_template.pi)) defines
     the udf layer (`import udf.` and the idempotent `aspic_udf_init`
     registering `when/nwhen`), called at the head of every generated
     main/island predicate.  The embedded flow splices
     `import sat2.`/`import cp2.` into the calling module the same way.
-- verification: <a href="test/test_aspic_syntax.sh" target="_blank" rel="noopener noreferrer">test/test_aspic_syntax.sh</a> — 88 passed, 0 failed;
-  <a href="test/compare_baseline.sh" target="_blank" rel="noopener noreferrer">test/compare_baseline.sh</a> — every shipped example's answers equal the
+- verification: [test/test_aspic_syntax.sh](test/test_aspic_syntax.sh) — 88 passed, 0 failed;
+  [test/compare_baseline.sh](test/compare_baseline.sh) — every shipped example's answers equal the
   unmodified upstream transpiler's (objectives all match; 0 differences);
-  <a href="test/speed_baseline.sh" target="_blank" rel="noopener noreferrer">test/speed_baseline.sh</a> — overall run time within 1% of the unmodified
+  [test/speed_baseline.sh](test/speed_baseline.sh) — overall run time within 1% of the unmodified
   transpiler (backpack 2.2x faster, the largest queens example ~8% slower).
 - harness fixes the rewrite required: the battery's `PICATPATH` now points
   at `<repo>/lib2` (the old `aspic/lib2` never existed), and the awk that

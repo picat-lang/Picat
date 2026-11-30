@@ -27,12 +27,12 @@ untouched.
 
 | file | what it checks |
 |------|----------------|
-| <a href="race_par_block.pi" target="_blank" rel="noopener noreferrer">race_par_block.pi</a> | block race (`race_begin/race_cl/race_end`): slow first, fast second. `NT=0/1` serial written-order (slow wins); `NT>=2` **fast wins and the race terminates early**. |
-| <a href="race_par_res.pi" target="_blank" rel="noopener noreferrer">race_par_res.pi</a> | functional `race_res`: same contract. |
-| <a href="race_early_kill.pi" target="_blank" rel="noopener noreferrer">race_early_kill.pi</a> | the "hang" case: a never-finishing first candidate + a quick one; quick must win and the loser must be killed (the race returns in ~quick's time, not ~never's). |
-| <a href="tsp_race.pi" target="_blank" rel="noopener noreferrer">tsp_race.pi</a> | **TSP portfolio race** on first-wins mode 2: a deterministic 40-city instance raced by randomized strategies (random multi-restart 2-opt, insertion-start 2-opt, heavy random 2-opt) with per-run random seeds + seed jitter. Checks serial determinism (NT=0/1 = written order), correctness (winner's length equals a serial recompute), **nondeterminism** (>= 2 distinct winners over 12 races at NT=4 -- proves all candidates truly run concurrently, so the race_bug "only the first clause ran" class cannot pass), and no exceptions. |
-| <a href="tsp_opts_race.pi" target="_blank" rel="noopener noreferrer">tsp_opts_race.pi</a> | **Solver-option portfolio**: the same small TSP modelled with `import cp` (`circuit` + `element` + `sum`, solved with `$min`). Each parallel candidate is an option set -- a single labeling option (`ff`, `ffc`, `ffd`, `leftmost`, ...) or a **random combination of two or more options** drawn from a 10-option pool. No artificial pacing -- the solve times differ and that is the point: the first to prove the optimum wins. Checks serial determinism (NT=0/1 = written order), correctness (winner = optimum), race health (no exceptions), and reports each winning option-set plus a per-option win tally (which options help the most). |
-| <a href="test_race.sh" target="_blank" rel="noopener noreferrer">test_race.sh</a> | runs the above at the relevant NT values, asserts `PASS` + no segfault / no `uncaught exception`, and re-checks a count-all mode-2 example (`queens_count 10 4 = 724`) is unaffected. |
+| [race_par_block.pi](race_par_block.pi) | block race (`race_begin/race_cl/race_end`): slow first, fast second. `NT=0/1` serial written-order (slow wins); `NT>=2` **fast wins and the race terminates early**. |
+| [race_par_res.pi](race_par_res.pi) | functional `race_res`: same contract. |
+| [race_early_kill.pi](race_early_kill.pi) | the "hang" case: a never-finishing first candidate + a quick one; quick must win and the loser must be killed (the race returns in ~quick's time, not ~never's). |
+| [tsp_race.pi](tsp_race.pi) | **TSP portfolio race** on first-wins mode 2: a deterministic 40-city instance raced by randomized strategies (random multi-restart 2-opt, insertion-start 2-opt, heavy random 2-opt) with per-run random seeds + seed jitter. Checks serial determinism (NT=0/1 = written order), correctness (winner's length equals a serial recompute), **nondeterminism** (>= 2 distinct winners over 12 races at NT=4 -- proves all candidates truly run concurrently, so the race_bug "only the first clause ran" class cannot pass), and no exceptions. |
+| [tsp_opts_race.pi](tsp_opts_race.pi) | **Solver-option portfolio**: the same small TSP modelled with `import cp` (`circuit` + `element` + `sum`, solved with `$min`). Each parallel candidate is an option set -- a single labeling option (`ff`, `ffc`, `ffd`, `leftmost`, ...) or a **random combination of two or more options** drawn from a 10-option pool. No artificial pacing -- the solve times differ and that is the point: the first to prove the optimum wins. Checks serial determinism (NT=0/1 = written order), correctness (winner = optimum), race health (no exceptions), and reports each winning option-set plus a per-option win tally (which options help the most). |
+| [test_race.sh](test_race.sh) | runs the above at the relevant NT values, asserts `PASS` + no segfault / no `uncaught exception`, and re-checks a count-all mode-2 example (`queens_count 10 4 = 724`) is unaffected. |
 
 ## Run
 
@@ -45,7 +45,7 @@ bash exs/parallel/test/test_race.sh
 ```
 
 The race tests compare concurrent finish times (which option wins, the
-nondeterminism tally), so <a href="test_race.sh" target="_blank" rel="noopener noreferrer">test_race.sh</a> pins every run -- and, through
+nondeterminism tally), so [test_race.sh](test_race.sh) pins every run -- and, through
 the inherited affinity mask, every forked worker -- to **cores 0..89**
 with `taskset`.  On a many-core machine without the pinning the timing
 results are not reliable (CPU migration / contention shifts the winner).

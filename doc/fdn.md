@@ -1,7 +1,7 @@
 # The transparent native multicore FD solver — the `fdn` engine
 
 The `experimental` branch compiles a **native C++ search engine for CP
-models** (<a href="../emu/fdn.c" target="_blank" rel="noopener noreferrer">emu/fdn.c</a>, <a href="../emu/fdn.h" target="_blank" rel="noopener noreferrer">emu/fdn.h</a>, <a href="../emu/fdn_solver.cpp" target="_blank" rel="noopener noreferrer">emu/fdn_solver.cpp</a>) into the
+models** ([emu/fdn.c](../emu/fdn.c), [emu/fdn.h](../emu/fdn.h), [emu/fdn_solver.cpp](../emu/fdn_solver.cpp)) into the
 binary. Every cp `solve/1,2` checks the constraint network that is live
 at that moment: if it is fully supported, the whole search runs
 natively on all cores and the solutions come back in exactly the base
@@ -10,14 +10,14 @@ anything else falls back to Picat's own labeling, unchanged. Programs
 run unchanged — this is a *transparent* engine.
 
 **The detailed guide is the example-folder README:**
-<a href="../exs/fd_native_mt/README.md" target="_blank" rel="noopener noreferrer">exs/fd_native_mt/README.md</a> — the
+[exs/fd_native_mt/README.md](../exs/fd_native_mt/README.md) — the
 supported propagators table, the labeling heuristics, branch and
 bound, limits and known differences, the benchmark suite and the
 reference numbers. This page is the summary.
 
 ## Summary
 
-- <a href="../emu/fdn_hook.pi" target="_blank" rel="noopener noreferrer">emu/fdn_hook.pi</a> ships next to the executable and is loaded at
+- [emu/fdn_hook.pi](../emu/fdn_hook.pi) ships next to the executable and is loaded at
   start-up; a bare cp `solve` inside `count_all` is counted natively,
   in parallel, without handing solutions to Picat (only the number
   goes back).
@@ -72,7 +72,7 @@ option lists `$min(O)`, `updown`, `split`, `ffc` all went native).
 
 ## Test
 
-<a href="../test/fdn_speedup.sh" target="_blank" rel="noopener noreferrer">test/fdn_speedup.sh</a> benchmarks FDN=1 vs FDN=0 over every example
-that imports cp/cp2; <a href="../test/fdn_sweep.sh" target="_blank" rel="noopener noreferrer">test/fdn_sweep.sh</a> and <a href="../test/fdn_exs.sh" target="_blank" rel="noopener noreferrer">test/fdn_exs.sh</a> sweep
+[test/fdn_speedup.sh](../test/fdn_speedup.sh) benchmarks FDN=1 vs FDN=0 over every example
+that imports cp/cp2; [test/fdn_sweep.sh](../test/fdn_sweep.sh) and [test/fdn_exs.sh](../test/fdn_exs.sh) sweep
 the example sets for transparency (identical solutions and counts with
 the hook on and off).

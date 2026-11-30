@@ -1,8 +1,8 @@
-# The Picat syntax checker — <a href="../lsp/picat_syntax_check.py" target="_blank" rel="noopener noreferrer">lsp/picat_syntax_check.py</a>
+# The Picat syntax checker — [lsp/picat_syntax_check.py](../lsp/picat_syntax_check.py)
 
 `main`'s Picat parser reports many source problems as a bare `error`
 with no position. The `experimental` branch adds a standalone syntax
-checker, <a href="../lsp/picat_syntax_check.py" target="_blank" rel="noopener noreferrer">lsp/picat_syntax_check.py</a>, that scans Picat source following
+checker, [lsp/picat_syntax_check.py](../lsp/picat_syntax_check.py), that scans Picat source following
 the lexical rules of the Picat reference implementation and reports
 **line/column-accurate diagnostics** for the problems editors and
 tools care about — useful for LSP integration, CI, and pre-commit
@@ -78,9 +78,9 @@ one at the right position.
 
 Two different tools:
 
-- <a href="../lsp/picat_syntax_check.py" target="_blank" rel="noopener noreferrer">lsp/picat_syntax_check.py</a> — a *lexical* scanner, no Picat binary
+- [lsp/picat_syntax_check.py](../lsp/picat_syntax_check.py) — a *lexical* scanner, no Picat binary
   needed, position-accurate syntax diagnostics;
-- `picat -c` (see <a href="check_mode.md" target="_blank" rel="noopener noreferrer">check_mode.md</a>) — the *real*
+- `picat -c` (see [check_mode.md](check_mode.md)) — the *real*
   compiler plus a static lint: compiler errors, unbalanced brackets,
   keyword typos, misspelled or duplicated clause groups, singletons,
   suspicious unbound variables. Slower (compiles the file), but it

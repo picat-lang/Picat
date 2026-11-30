@@ -229,7 +229,7 @@ under Xvfb+llvmpipe).
 
 ## The 3D lessons (`cubeballs.pi`, all discovered on the way)
 
-All of these now live inside <a href="../../lib2/gl3d.pi">lib2/gl3d.pi</a>
+All of these now live inside [lib2/gl3d.pi](../../lib2/gl3d.pi)
 (the library took the scaffolding; the lessons are the record of how it
 got there).
 
@@ -371,7 +371,7 @@ pinned ylim leaving the line in the middle:
 ## The gl3d library (cubeballs.pi)
 
 Since the 3D example was first written, its OpenGL/GLX/FFI scaffolding
-was abstracted into <a href="../../lib2/gl3d.pi">lib2/gl3d.pi</a> so
+was abstracted into [lib2/gl3d.pi](../../lib2/gl3d.pi) so
 other examples and users can do 3D graphics without touching the FFI:
 `gl3d_open(W, H) = Win` (the GLX window with the fixed-function
 lighting state), `gl3d_add_mesh(Win, Cr, Cg, Cb, 'sphere'|'wire_cube',
@@ -398,7 +398,7 @@ the RNG seeding; the frame loop calls the library's poll/draw/show.
 ## The anim2d library (balls.pi)
 
 Like the 3D example, the 2D example was later abstracted into
-<a href="../../lib2/anim2d.pi">lib2/anim2d.pi</a> so other programs
+[lib2/anim2d.pi](../../lib2/anim2d.pi) so other programs
 can add an animation without touching the FFI: `anim_open(W, H) = Win`
 (the 2D window, depth and lighting off, matrices pinned to the
 identity), `anim_add_sprite(Win, Cr, Cg, Cb, 'disc'|'square') = Id`
@@ -430,7 +430,7 @@ anim_show`.
 
 ## The plot2d library (chirp.pi)
 
-The strip-chart library <a href="../../lib2/plot2d.pi">lib2/plot2d.pi</a>
+The strip-chart library [lib2/plot2d.pi](../../lib2/plot2d.pi)
 builds on anim2d's window layer and owns the buffer management:
 `plot_open(W, H) = P`, `plot_push(P, V)` (O(1) sample push),
 `plot_draw(P)` (min/max decimation to two vertices per pixel column,

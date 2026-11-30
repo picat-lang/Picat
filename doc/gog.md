@@ -11,7 +11,7 @@ or rotated by 90 degrees, no two labels overlap, and the number of
 rotated labels is minimised.
 
 **The detailed guides are the example-folder READMEs:** this page is
-the summary; <a href="../exs/gog/README.md" target="_blank" rel="noopener noreferrer">exs/gog/README.md</a> is
+the summary; [exs/gog/README.md](../exs/gog/README.md) is
 the walkthrough of the four examples.
 
 ## Definitions
@@ -62,16 +62,16 @@ the walkthrough of the four examples.
 
 | file | what it shows |
 |---|---|
-| <a href="../lib2/surface.pi" target="_blank" rel="noopener noreferrer">lib2/surface.pi</a> | the drawing surface contract (primitives, 5x7 font, colors, PPM writer) |
-| <a href="../lib2/surface_gl.pi" target="_blank" rel="noopener noreferrer">lib2/surface_gl.pi</a> | the GLX show backend (glDrawPixels of the surface matrix) |
-| <a href="../lib2/gog.pi" target="_blank" rel="noopener noreferrer">lib2/gog.pi</a> | the mini grammar, the scales, the CP label layout, the facets |
-| <a href="../exs/gog/README.md" target="_blank" rel="noopener noreferrer">exs/gog/README.md</a> | the four examples, walked through |
-| <a href="../exs/gog/bars.pi" target="_blank" rel="noopener noreferrer">exs/gog/bars.pi</a>, <a href="../exs/gog/labels.pi" target="_blank" rel="noopener noreferrer">exs/gog/labels.pi</a>, <a href="../exs/gog/lines.pi" target="_blank" rel="noopener noreferrer">exs/gog/lines.pi</a>, <a href="../exs/gog/sweep.pi" target="_blank" rel="noopener noreferrer">exs/gog/sweep.pi</a> | bars; the CP label showcase; line/point/area; a facet sweep |
-| <a href="../exs/gog/bars.ppm" target="_blank" rel="noopener noreferrer">exs/gog/bars.ppm</a>, <a href="../exs/gog/labels.ppm" target="_blank" rel="noopener noreferrer">exs/gog/labels.ppm</a>, <a href="../exs/gog/line.ppm" target="_blank" rel="noopener noreferrer">exs/gog/line.ppm</a>, <a href="../exs/gog/point.ppm" target="_blank" rel="noopener noreferrer">exs/gog/point.ppm</a>, <a href="../exs/gog/area.ppm" target="_blank" rel="noopener noreferrer">exs/gog/area.ppm</a>, <a href="../exs/gog/sweep.ppm" target="_blank" rel="noopener noreferrer">exs/gog/sweep.ppm</a> | the committed sample images |
+| [lib2/surface.pi](../lib2/surface.pi) | the drawing surface contract (primitives, 5x7 font, colors, PPM writer) |
+| [lib2/surface_gl.pi](../lib2/surface_gl.pi) | the GLX show backend (glDrawPixels of the surface matrix) |
+| [lib2/gog.pi](../lib2/gog.pi) | the mini grammar, the scales, the CP label layout, the facets |
+| [exs/gog/README.md](../exs/gog/README.md) | the four examples, walked through |
+| [exs/gog/bars.pi](../exs/gog/bars.pi), [exs/gog/labels.pi](../exs/gog/labels.pi), [exs/gog/lines.pi](../exs/gog/lines.pi), [exs/gog/sweep.pi](../exs/gog/sweep.pi) | bars; the CP label showcase; line/point/area; a facet sweep |
+| [exs/gog/bars.ppm](../exs/gog/bars.ppm), [exs/gog/labels.ppm](../exs/gog/labels.ppm), [exs/gog/line.ppm](../exs/gog/line.ppm), [exs/gog/point.ppm](../exs/gog/point.ppm), [exs/gog/area.ppm](../exs/gog/area.ppm), [exs/gog/sweep.ppm](../exs/gog/sweep.ppm) | the committed sample images |
 
 ## Test
 
-<a href="../test/surface_check.sh" target="_blank" rel="noopener noreferrer">test/surface_check.sh</a> probes the surface
+[test/surface_check.sh](../test/surface_check.sh) probes the surface
 primitives pixel by pixel (13 probes);
-<a href="../test/gog_check.sh" target="_blank" rel="noopener noreferrer">test/gog_check.sh</a> compiles the three modules,
+[test/gog_check.sh](../test/gog_check.sh) compiles the three modules,
 runs the four examples and validates the rendered PPMs.

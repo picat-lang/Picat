@@ -8,7 +8,7 @@ pigeon-hole family, where the OPB form IS the UNSAT proof and the
 direct clausal encoding is exponential for CDCL solvers.
 
 **The detailed guide is the example-folder README:**
-<a href="../exs/pb/README.md" target="_blank" rel="noopener noreferrer">exs/pb/README.md</a> — the roundingsat solver, the
+[exs/pb/README.md](../exs/pb/README.md) — the roundingsat solver, the
 requirements table per example, where pb has an advantage (and where
 it loses), the five pb-advantage families, and the run commands. This
 page is the summary.
@@ -47,14 +47,14 @@ page is the summary.
 
 | file | what it shows |
 |---|---|
-| <a href="../exs/pb/php_matrix.pi" target="_blank" rel="noopener noreferrer">exs/pb/php_matrix.pi</a>, <a href="../exs/pb/php_bench.pi" target="_blank" rel="noopener noreferrer">exs/pb/php_bench.pi</a> | the pigeon-hole class, the measured pb advantage |
-| <a href="../exs/pb/parity.pi" target="_blank" rel="noopener noreferrer">exs/pb/parity.pi</a> | the encoding-compactness advantage |
-| <a href="../exs/pb/ramsey.pi" target="_blank" rel="noopener noreferrer">exs/pb/ramsey.pi</a> | the case where pb loses |
-| <a href="../exs/pb/php_card.pi" target="_blank" rel="noopener noreferrer">exs/pb/php_card.pi</a>, <a href="../exs/pb/pmodd.pi" target="_blank" rel="noopener noreferrer">exs/pb/pmodd.pi</a>, <a href="../exs/pb/mchess.pi" target="_blank" rel="noopener noreferrer">exs/pb/mchess.pi</a>, <a href="../exs/pb/evencol.pi" target="_blank" rel="noopener noreferrer">exs/pb/evencol.pi</a> | the pb-advantage families (deterministic generators, sized by the command line) |
-| <a href="../exs/pb/pb_test.pi" target="_blank" rel="noopener noreferrer">exs/pb/pb_test.pi</a> | correctness checks against roundingsat |
-| <a href="../exs/pb/pigeons.pi" target="_blank" rel="noopener noreferrer">exs/pb/pigeons.pi</a>, <a href="../exs/pb/cnf.pi" target="_blank" rel="noopener noreferrer">exs/pb/cnf.pi</a>, <a href="../exs/pb/knapsack.pi" target="_blank" rel="noopener noreferrer">exs/pb/knapsack.pi</a>, <a href="../exs/pb/strict.pi" target="_blank" rel="noopener noreferrer">exs/pb/strict.pi</a>, <a href="../exs/pb/mv.pi" target="_blank" rel="noopener noreferrer">exs/pb/mv.pi</a> | the small solver-agnostic demos |
+| [exs/pb/php_matrix.pi](../exs/pb/php_matrix.pi), [exs/pb/php_bench.pi](../exs/pb/php_bench.pi) | the pigeon-hole class, the measured pb advantage |
+| [exs/pb/parity.pi](../exs/pb/parity.pi) | the encoding-compactness advantage |
+| [exs/pb/ramsey.pi](../exs/pb/ramsey.pi) | the case where pb loses |
+| [exs/pb/php_card.pi](../exs/pb/php_card.pi), [exs/pb/pmodd.pi](../exs/pb/pmodd.pi), [exs/pb/mchess.pi](../exs/pb/mchess.pi), [exs/pb/evencol.pi](../exs/pb/evencol.pi) | the pb-advantage families (deterministic generators, sized by the command line) |
+| [exs/pb/pb_test.pi](../exs/pb/pb_test.pi) | correctness checks against roundingsat |
+| [exs/pb/pigeons.pi](../exs/pb/pigeons.pi), [exs/pb/cnf.pi](../exs/pb/cnf.pi), [exs/pb/knapsack.pi](../exs/pb/knapsack.pi), [exs/pb/strict.pi](../exs/pb/strict.pi), [exs/pb/mv.pi](../exs/pb/mv.pi) | the small solver-agnostic demos |
 
 ## Test
 
-<a href="../test/pb_families_bench.sh" target="_blank" rel="noopener noreferrer">test/pb_families_bench.sh</a> measures the five families with `import
+[test/pb_families_bench.sh](../test/pb_families_bench.sh) measures the five families with `import
 pb` / `import cp` / `import sat`.

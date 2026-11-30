@@ -4,11 +4,11 @@ Builds a wasm32, browser-runnable version of the Picat interpreter with
 emscripten.  The design keeps this build **unmingled** with the rest of the
 tree:
 
-1. the C sources are *copied* into <a href="build/stage" target="_blank" rel="noopener noreferrer">build/stage/</a>,
+1. the C sources are *copied* into [build/stage/](build/stage),
 2. `patches/*.patch` (lexicographic order) are applied **to that copy only**
-   (`patch -p1 -d build/stage`) -- <a href="../emu" target="_blank" rel="noopener noreferrer">emu/</a> is never modified,
-3. `emcc` compiles the staged copy and links <a href="dist/picat.js" target="_blank" rel="noopener noreferrer">dist/picat.js</a> +
-   <a href="dist/picat.wasm" target="_blank" rel="noopener noreferrer">dist/picat.wasm</a> (+ <a href="dist/picat.data" target="_blank" rel="noopener noreferrer">dist/picat.data</a>, the preloaded filesystem).
+   (`patch -p1 -d build/stage`) -- [emu/](../emu) is never modified,
+3. `emcc` compiles the staged copy and links [dist/picat.js](dist/picat.js) +
+   [dist/picat.wasm](dist/picat.wasm) (+ [dist/picat.data](dist/picat.data), the preloaded filesystem).
 
 ## Build and run
 
@@ -22,9 +22,9 @@ Prerequisites:
 
 * an emsdk activation (`EMSDK`, default `~/emsdk`; `emcc` must be in
   `$EMSDK/upstream/emscripten/`),
-* the precompiled runtime libraries in <a href="../lib2" target="_blank" rel="noopener noreferrer">../lib2</a> (from the normal native
+* the precompiled runtime libraries in [../lib2](../lib2) (from the normal native
   build) -- they are preloaded into the wasm filesystem at `/lib2`,
-* <a href="examples" target="_blank" rel="noopener noreferrer">examples/</a> (preloaded at `/examples`).
+* [examples/](examples) (preloaded at `/examples`).
 
  The page is a split editor/terminal:
 
@@ -34,7 +34,7 @@ Prerequisites:
 * the **example** select (top right) loads a preloaded program into the
   editor (it does not run it),
 * the **terminal** title bar carries, at its right edge, a small badge
-  with the build stamp: the 12-char commit id the <a href="dist" target="_blank" rel="noopener noreferrer">dist/</a> was built
+  with the build stamp: the 12-char commit id the [dist/](dist) was built
   from (`+` marks a dirty tree at build time), then the base Picat
   release after a middle dot (e.g. `<sha>+ · Picat 4.0`) --
   use it to identify a deployed page against the git history and
@@ -121,7 +121,7 @@ started run would only show its starting state in its last instant).
 ### Embedded ASP (aspic) programs
 
 Programs that mix Picat with embedded `asp ... end` blocks (the
-<a href="../aspic/" target="_blank" rel="noopener noreferrer">aspic</a> ASP language: `#const`, intensional set
+[aspic](../aspic/) ASP language: `#const`, intensional set
 aggregations, `#show`) run in the browser with zero external programs.
 Detection is automatic: a Run whose editor text has a bare lowercase
 `asp` as the final word of a line (the `,asp` before the newline that
@@ -130,7 +130,7 @@ call an `asp(...)` predicate (the PICASP library style) keep the
 single stage:
 
 1. **stage 1** — the page stages the pre-transpiler
-   (<a href="../aspic/aspic_prep.pi" target="_blank" rel="noopener noreferrer">../aspic/aspic_prep.pi</a> + <a href="../aspic/aspic_gen.pi" target="_blank" rel="noopener noreferrer">../aspic/aspic_gen.pi</a> are preloaded at
+   ([../aspic/aspic_prep.pi](../aspic/aspic_prep.pi) + [../aspic/aspic_gen.pi](../aspic/aspic_gen.pi) are preloaded at
    the FS root, where this build searches module sources) as
    `/user_code_raw.pi` + a one-line wrapper in `/user_code.pi` that
    calls `aspic_prep/5`.  The driver substitutes `#define` lines,
@@ -148,7 +148,7 @@ single stage:
    stage-1 outputs over, since a fresh instance re-creates the FS
    from the preload image.
 
-`x_asp_queens.pi` in <a href="examples" target="_blank" rel="noopener noreferrer">examples/</a> is the embedded-ASP 8-queens
+`x_asp_queens.pi` in [examples/](examples) is the embedded-ASP 8-queens
 (`#define DIM 8`), kept at the end of the list because the embedded
 `asp ... end` syntax is very experimental; the file header explains
 it (aspic from the `lib_ext` git repository, and the `#constr cp`
@@ -167,8 +167,8 @@ build), which this `sat` queens encoding exceeds at N=200 (N=150
 still runs), while the CP backend has no such cap (N=200 solves in
 the browser in ~1 min).
 
-The 106 packed examples (<a href="examples" target="_blank" rel="noopener noreferrer">examples/</a>) came from the repository's
-<a href="../exs" target="_blank" rel="noopener noreferrer">exs/</a> collection, renamed with their folder as prefix
+The 106 packed examples ([examples/](examples)) came from the repository's
+[exs/](../exs) collection, renamed with their folder as prefix
 (`cp_kakuro.pi`, `sat_bqueens.pi`, `planner_sokoban.pi`,
 `euler_p1.pi`, `nn_spam_test.pi`, ...), plus the `x_`-prefixed
 experimental ones that need lib2 modules packed at the FS root
@@ -176,7 +176,7 @@ experimental ones that need lib2 modules packed at the FS root
 `x_reif_cp2_native.pi`, `x_reif_sat2_native.pi`,
 `x_asp_queens.pi`, `x_functional_prog.pi` -- the fp module's lambdas:
 function values, closures and composition pipelines; the file header
-says it is experimental, not standard Picat, and <a href="../lib2/fp.pi" target="_blank" rel="noopener noreferrer">lib2/fp.pi</a> is
+says it is experimental, not standard Picat, and [lib2/fp.pi](../lib2/fp.pi) is
 preloaded at the root via `FP_PRELOADS` in the Makefile). Every
 candidate was tested on
 the wasm runtime; what did not make it: `mip/`, `smt/`, `parallel/`
@@ -195,7 +195,7 @@ pure-Picat modules `jsonx.pi` and `bits.pi` are preloaded at the root
 via `JSONX_PRELOADS` in the Makefile and import cleanly
 (`import jsonx.` / `import bits.`). The native-only modules (`so`,
 `sock`, `proc`, `timex`, `logx`) are NOT packed: they call the
-<a href="../emu/generic.c" target="_blank" rel="noopener noreferrer">emu/generic.c</a> primitives, which the wasm build does not compile, so
+[emu/generic.c](../emu/generic.c) primitives, which the wasm build does not compile, so
 importing them from wasm code fails at runtime.
 
 Verified headlessly under node (same calls the page makes): all 101
@@ -208,13 +208,13 @@ planner runs repeat 5-10 times in a single module without a restart.
 
 ## What is built and what is excluded
 
-The source list is the native object list (<a href="../emu/common.mak" target="_blank" rel="noopener noreferrer">emu/common.mak</a>), minus pieces
+The source list is the native object list ([emu/common.mak](../emu/common.mak)), minus pieces
 that cannot work in a browser or that are not in the standard build:
 
 | excluded | why |
 | --- | --- |
-| `thread.c` | pthreads; `Cboot_thread()` is stubbed in <a href="browser_stub.c" target="_blank" rel="noopener noreferrer">browser_stub.c</a> (thread() predicates are simply not registered) |
-| `satext.c`, `satshim.c`, `sapi.c` | external-solver support (fork/exec, shared memory); the ~12 symbols `kissat_picat.c` references are stubbed in <a href="browser_stub.c" target="_blank" rel="noopener noreferrer">browser_stub.c</a> (`satext_ext_prepare() -> 0`, so the built-in solver path is taken) |
+| `thread.c` | pthreads; `Cboot_thread()` is stubbed in [browser_stub.c](browser_stub.c) (thread() predicates are simply not registered) |
+| `satext.c`, `satshim.c`, `sapi.c` | external-solver support (fork/exec, shared memory); the ~12 symbols `kissat_picat.c` references are stubbed in [browser_stub.c](browser_stub.c) (`satext_ext_prepare() -> 0`, so the built-in solver path is taken) |
 | `glpk_bp.c`, `scip_picat.c`, `qc.c`, `kissat24_picat.c`, `sat_bp.c`, `plc_java.c`, `maple_interface.cpp` | LP/Java back-ends, not part of the standard build at all |
 | `jmp_table.c`, `assert.c`, `expand.c`, `load_inst.c`, `temp.c`, `satshim.c` | `#include`d helpers or dead sources (not separate objects natively; `jmp_table.c` is still *staged*, since `toam.c` includes it) |
 
@@ -241,13 +241,13 @@ Notes:
 
 ## Patches
 
-<a href="patches" target="_blank" rel="noopener noreferrer">patches/</a> currently contains:
+[patches/](patches) currently contains:
 
 * `0001-cpreds-time_t.patch` -- `long t` -> `time_t t` in `currentTime()`,
 * `0002-file-socket-fd.patch` -- `get_socket_fd` reports "not supported".
 
 Add a new patch with `--- emu/<file>` / `+++ emu/<file>` unified-diff
-headers (the leading <a href="../emu" target="_blank" rel="noopener noreferrer">emu/</a> component is stripped with `-p1`), then run
+headers (the leading [emu/](../emu) component is stripped with `-p1`), then run
 `make clean && make` (the stage is rebuilt from scratch whenever the
 inputs to it change).
 

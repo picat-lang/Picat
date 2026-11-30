@@ -1,6 +1,6 @@
 # picat-fdn: transparent native multicore FD solver
 
-The fdn engine — <a href="../../emu/fdn.c" target="_blank" rel="noopener noreferrer">emu/fdn.c</a>, <a href="../../emu/fdn.h" target="_blank" rel="noopener noreferrer">emu/fdn.h</a> and <a href="../../emu/fdn_solver.cpp" target="_blank" rel="noopener noreferrer">emu/fdn_solver.cpp</a> — is a
+The fdn engine — [emu/fdn.c](../../emu/fdn.c), [emu/fdn.h](../../emu/fdn.h) and [emu/fdn_solver.cpp](../../emu/fdn_solver.cpp) — is a
 native C++ search engine for CP models.
 Programs run unchanged: `picat prog.pi args`. Every `solve/1,2` of the `cp`
 module checks the constraint network that is live at that moment:
@@ -31,7 +31,7 @@ sh exs/fd_native_mt/ext_bench.sh                    # the ext speed checks
 ```
 
 `FDN_ARCH=-mpopcnt` is for x86_64; omit it on other platforms. `fdn_hook.pi`
-must sit next to the binary (it does, in <a href="../../emu" target="_blank" rel="noopener noreferrer">emu/</a>); `FDN_HOOK=path` overrides
+must sit next to the binary (it does, in [emu/](../../emu)); `FDN_HOOK=path` overrides
 this.
 
 Environment variables:
@@ -102,7 +102,7 @@ exactly Picat 3.9#12's (a round's search is Picat's own labeling order), so
 the whole loop is transparent.  The options compose with the labeling
 strategies (`ff`, `ffc`, `updown`, `split`, ...) which are also native.
 
-Weighted N-queens (`picat qopt.pi N ff`; the <a href="qopt.pi" target="_blank" rel="noopener noreferrer">qopt.pi</a> here,
+Weighted N-queens (`picat qopt.pi N ff`; the [qopt.pi](qopt.pi) here,
 minimise `sum(I*Q[I])`, `FDN_THREADS=64`, median of 3 whole-program runs,
 output byte-identical incl. `backtracks`):
 
@@ -126,7 +126,7 @@ output byte-identical incl. `backtracks`):
   value for branch and bound here; set `FDN_THREADS` explicitly on other
   machines (uncapped).
 
-## <a href="mixed.pi" target="_blank" rel="noopener noreferrer">mixed.pi</a>
+## [mixed.pi](mixed.pi)
 
 The transparency test: each block prints solutions / counts and the
 `backtracks` statistic, which must be identical with and without the fdn
@@ -140,8 +140,8 @@ fallback case (`circuit`).
 
 ## The scaled benchmark suite
 
-The `*.pi` files here (except <a href="mixed.pi" target="_blank" rel="noopener noreferrer">mixed.pi</a>, <a href="stat.pi" target="_blank" rel="noopener noreferrer">stat.pi</a>) are **scaled variants
-of the <a href="../cp" target="_blank" rel="noopener noreferrer">exs/cp</a> examples**: the Picat 3.9#12 instances there run in 16–32 ms, i.e.
+The `*.pi` files here (except [mixed.pi](mixed.pi), [stat.pi](stat.pi)) are **scaled variants
+of the [exs/cp](../cp) examples**: the Picat 3.9#12 instances there run in 16–32 ms, i.e.
 just process start-up, so nothing about solver performance can be measured
 from them.  Here the instance size (or the number of repeated solves) is
 raised so the wall time is dominated by constraint solving and search.
@@ -166,8 +166,8 @@ paths of the same binary.
 | `pigeon.pi M` | M+1 pigeons / M holes, 0/1 matrix | linear sums, unsat: proof by exhaustive search; the one example that scales with cores |
 | `kakuroN.pi R` | kakuro puzzle, R repeated solves | 1000 small searches; the win is posting cost, not parallelism |
 | `qopt.pi N [S] [D]` | weighted N-queens, minimise/maximise `sum(I*Q[I])` | branch and bound (native B&B, see the section above); the option lists compose with the native labeling strategies |
-| <a href="mixed.pi" target="_blank" rel="noopener noreferrer">mixed.pi</a> | transparency test | byte-identical outputs incl. `backtracks` vs Picat 3.9#12 (run with and without `FDN=0`) |
-| <a href="stat.pi" target="_blank" rel="noopener noreferrer">stat.pi</a> | STAT helper | the module the benchmarks import; prints `runtime_ms` + `backtracks` |
+| [mixed.pi](mixed.pi) | transparency test | byte-identical outputs incl. `backtracks` vs Picat 3.9#12 (run with and without `FDN=0`) |
+| [stat.pi](stat.pi) | STAT helper | the module the benchmarks import; prints `runtime_ms` + `backtracks` |
 
 **Thread tuning matters**: the native solver parallelises the search
 across `FDN_THREADS` workers, defaulting to `min(thread::hardware_concurrency(), 64)`
@@ -226,10 +226,10 @@ Reading the numbers:
 
 `FDN_EXTSOLVER=cp-sat` routes solves through an external
 <a href="https://developers.google.com/optimization/cp/cp_solver" target="_blank" rel="noopener noreferrer">ortools CP-SAT</a>
-server instead of the native fdn: <a href="../../emu/fdn_cpsat.py" target="_blank" rel="noopener noreferrer">emu/fdn_cpsat.py</a>, forked per Picat run
-over a socketpair (<a href="../../emu/fdn.c" target="_blank" rel="noopener noreferrer">emu/fdn.c</a>), receiving the extracted network as a JSON
+server instead of the native fdn: [emu/fdn_cpsat.py](../../emu/fdn_cpsat.py), forked per Picat run
+over a socketpair ([emu/fdn.c](../../emu/fdn.c)), receiving the extracted network as a JSON
 model.  The translated model covers the same constraint families as the
-native fdn (the same `extract` in <a href="../../emu/fdn_solver.cpp" target="_blank" rel="noopener noreferrer">emu/fdn_solver.cpp</a>), so a model either
+native fdn (the same `extract` in [emu/fdn_solver.cpp](../../emu/fdn_solver.cpp)), so a model either
 translates for both or falls back for both.
 
 When the store holds no constrained variables outside the label list, the
@@ -249,7 +249,7 @@ requirements.txt` from the repository root; measured with 9.15.6755;
 importing `ortools` — with `pandas` installed, pyarrow's bundled libprotobuf
 collides with ortools' and the import aborts.  Set `FDN_CPSAT=path` to use a
 different server program (it must speak the same JSON protocol over stdin;
-see <a href="../../emu/fdn_cpsat.py" target="_blank" rel="noopener noreferrer">emu/fdn_cpsat.py</a>'s module docstring).
+see [emu/fdn_cpsat.py](../../emu/fdn_cpsat.py)'s module docstring).
 
 Enumeration is lazy: Picat's `solve/2` is backtrackable, and
 `findall(solve(..), ..)` (solve_all, the count_all wrapping) walks every
@@ -355,5 +355,5 @@ as an escape hatch for proof-style models, not a general speedup.
   layout. Flows that never call `labeling/2` (e.g. `sat`/`sat2` programs)
   are unaffected logically, but a solver that returns one of several valid
   solutions may return a different one (observed on
-  <a href="../sat/marriage_roman_sat.pi" target="_blank" rel="noopener noreferrer">exs/sat/marriage_roman_sat.pi</a>: a different, equally valid stable
+  [exs/sat/marriage_roman_sat.pi](../sat/marriage_roman_sat.pi): a different, equally valid stable
   matching). `FDN=0` removes the load entirely.

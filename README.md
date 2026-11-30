@@ -7,8 +7,8 @@ has its own README where noted.
 <a href="https://raw.githubusercontent.com/picat-lang/Picat/refs/heads/experimental/releases/picat-experimental-linux64-44d4e07.tgz" target="_blank" rel="noopener noreferrer">Download the Picat experimental version for Linux</a>
 (a self-contained, dynamically linked tgz, glibc >= 2.38 + libstdc++
 needed; see below for what it adds.
-The <a href="releases" target="_blank" rel="noopener noreferrer">releases/</a> directory keeps exactly ONE package, always cut from
-the current state of the branch by <a href="tools/make_release_tgz.sh" target="_blank" rel="noopener noreferrer">tools/make_release_tgz.sh</a> —
+The [releases/](releases) directory keeps exactly ONE package, always cut from
+the current state of the branch by [tools/make_release_tgz.sh](tools/make_release_tgz.sh) —
 re-cut it after every change to the binary so the download is never
 obsolete).
 
@@ -54,14 +54,14 @@ characters and would be parsed as a six-element argv (`"k"`, `"i"`,
 ...), which protocol detection rejects with a warning.
 
 The `$solver(Spec)` option of `solve(Options,Vars)` is documented in
-<a href="lib/sat.pi" target="_blank" rel="noopener noreferrer">lib/sat.pi</a>, but it is **inert in the current build**: `import sat`
-loads the embedded copy of the standard library (<a href="emu/picat_bc.h" target="_blank" rel="noopener noreferrer">emu/picat_bc.h</a>),
+[lib/sat.pi](lib/sat.pi), but it is **inert in the current build**: `import sat`
+loads the embedded copy of the standard library ([emu/picat_bc.h](emu/picat_bc.h)),
 which predates the option, and a module named `sat` on `PICATPATH`
-cannot override an embedded one. No generator for <a href="emu/picat_bc.h" target="_blank" rel="noopener noreferrer">emu/picat_bc.h</a>
+cannot override an embedded one. No generator for [emu/picat_bc.h](emu/picat_bc.h)
 exists in the repository, so the option stays inert until the standard
 library is re-embedded. The environment
 variable and `bp.c_satext_set_solver/1` above reach the same C state
-without going through <a href="lib/sat.pi" target="_blank" rel="noopener noreferrer">sat.pi</a>, so they work today.
+without going through [sat.pi](lib/sat.pi), so they work today.
 
 Environment variables (all read by the satext layer):
 
@@ -97,7 +97,7 @@ Environment variables (all read by the satext layer):
   decisive built-in answer within the window ends the solve with no
   external forked at all (no fork/exec, no reap — measured: a
   618-solve loop goes from 71x to 6.7x slower, and the geomean over
-  <a href="test/satext_speedup.sh" target="_blank" rel="noopener noreferrer">test/satext_speedup.sh</a> from 1.30 to 0.88), while hard problems
+  [test/satext_speedup.sh](test/satext_speedup.sh) from 1.30 to 0.88), while hard problems
   (each solve longer than the window) still get the full portfolio.
 - `SATEXT_SHIM` — path of the `satshim` helper, used to hand a large
   formula to a solver via a file descriptor; default: next to the
@@ -107,19 +107,19 @@ Environment variables (all read by the satext layer):
 - `SATEXT_TMPDIR` — directory for generated CNF files (default:
   `/dev/shm`, else `/tmp`).
 
-Usage notes: the comments of <a href="lib/sat.pi" target="_blank" rel="noopener noreferrer">lib/sat.pi</a> /
-<a href="lib2/satext.pi" target="_blank" rel="noopener noreferrer">lib2/satext.pi</a> and
-<a href="exs/satext/bench_satext.sh" target="_blank" rel="noopener noreferrer">exs/satext/bench_satext.sh</a>; examples:
-<a href="exs/satext/" target="_blank" rel="noopener noreferrer">exs/satext/</a>.
+Usage notes: the comments of [lib/sat.pi](lib/sat.pi) /
+[lib2/satext.pi](lib2/satext.pi) and
+[exs/satext/bench_satext.sh](exs/satext/bench_satext.sh); examples:
+[exs/satext/](exs/satext/).
 
-## 2. Picat in a browser — new folder <a href="webasm" target="_blank" rel="noopener noreferrer">webasm/</a>
+## 2. Picat in a browser — new folder [webasm/](webasm)
 
 A wasm32 (emscripten) build of the interpreter plus an
 editor-and-terminal web page: any Picat program runs in a browser tab,
 repeatedly, in one runtime. `import cp.` (CLP/FD) and `import sat.`
 (with the built-in kissat solver) work; what does not: external SAT
 solvers (fork/exec), `mip`/`smt` (external binaries), `thread`
-(pthreads). 100 example programs (packed from <a href="exs" target="_blank" rel="noopener noreferrer">exs/</a>) are preloaded.
+(pthreads). 100 example programs (packed from [exs/](exs)) are preloaded.
 
 ```sh
 cd webasm && make && make serve   # needs emsdk + a native build (lib2)
@@ -129,7 +129,7 @@ cd webasm && make && make serve   # needs emsdk + a native build (lib2)
 Performance versus the native build (median of 3 runs, 384-core
 x86_64, 32-way parallel measurements; the full 100-example table,
 methodology and runnable harness are in
-<a href="webasm/headless/README.md" target="_blank" rel="noopener noreferrer">webasm/headless/README.md</a>):
+[webasm/headless/README.md](webasm/headless/README.md)):
 
 - overall, the geomean of (wasm run time)/(native wall time) is
   **1.06x** (median 1.19x) — small programs are at parity, because
@@ -145,14 +145,14 @@ methodology and runnable harness are in
   (0.44x), `sat_magic_square` 2.8 s → 2.4 s (0.84x).
 
 Details (build, run loop, exclusions, example set, headless runs):
-<a href="webasm/README.md" target="_blank" rel="noopener noreferrer">webasm/README.md</a>
+[webasm/README.md](webasm/README.md)
 
 ## 3. Structured concurrency for Picat — `parblock` (new modules `parblock`, `parblock_pvm`, `parblock_pvm_dyn`)
 
 A structured-concurrency construct family: every combinator has one
 sequential semantics core and one or two PVM backends that fork()-ed
 copy-on-write workers must honour (validated by two-way batteries,
-not by wall-clock outcomes). The modules live in <a href="lib2" target="_blank" rel="noopener noreferrer">lib2/</a>, so run with
+not by wall-clock outcomes). The modules live in [lib2/](lib2), so run with
 `PICATPATH=<picat>/lib2 picat yourfile.pi`.
 
 List of calls (sequential core, `import parblock.` — everything runs
@@ -198,7 +198,7 @@ shared-memory block; `NT = 0` falls back to the serial core):
   receiving a fixed chunk, so uneven task costs don't strand a whole
   chunk's fast siblings behind one slow task
 
-Minimal examples (from <a href="exs/parallel/parblock" target="_blank" rel="noopener noreferrer">exs/parallel/parblock/</a>):
+Minimal examples (from [exs/parallel/parblock/](exs/parallel/parblock)):
 
 ```picat
 % the smallest perfect number > 496:  race_res, the mode-1 portfolio
@@ -251,22 +251,22 @@ visible in the calling program — a module-qualified dynamic dispatch
 of a function hangs (engine bug). The PVM
 acceleration matrix for the underlying `pvm` substrate and the full
 example set:
-<a href="exs/parallel/README.md" target="_blank" rel="noopener noreferrer">exs/parallel/README.md</a>,
-<a href="exs/parallel/pvm/README.md" target="_blank" rel="noopener noreferrer">exs/parallel/pvm/README.md</a>.
+[exs/parallel/README.md](exs/parallel/README.md),
+[exs/parallel/pvm/README.md](exs/parallel/pvm/README.md).
 
-## 4. Picat syntax checker — new folder <a href="lsp" target="_blank" rel="noopener noreferrer">lsp/</a>
+## 4. Picat syntax checker — new folder [lsp/](lsp)
 
-<a href="lsp/picat_syntax_check.py" target="_blank" rel="noopener noreferrer">lsp/picat_syntax_check.py</a> `FILE.pi
+[lsp/picat_syntax_check.py](lsp/picat_syntax_check.py) `FILE.pi
 [MORE ...]` reports
 line/column-accurate syntax diagnostics (unbalanced delimiters,
 unterminated strings/quoted atoms/comments, line-spanning string
 literals, ...) where the Picat parser would only say `error` — useful
 for editor/LSP integration. Self-test: python3
-<a href="lsp/run_mutation_tests.py" target="_blank" rel="noopener noreferrer">lsp/run_mutation_tests.py</a>.
+[lsp/run_mutation_tests.py](lsp/run_mutation_tests.py).
 
 ## 5. User-defined functions in constraints — very experimental (`udf`)
 
-The `udf` module (<a href="lib2/udf.pi" target="_blank" rel="noopener noreferrer">lib2/udf.pi</a>) lets you use *your own* functions inside
+The `udf` module ([lib2/udf.pi](lib2/udf.pi)) lets you use *your own* functions inside
 constraint expressions, which the built-in solvers do not support.
 **This is very experimental and the syntax is not yet ideal.** In
 particular, `f(X)` in a normal (non-constraint) expression is an
@@ -276,16 +276,16 @@ function as a *term* and every use must be written `$f(X)`.
 **Why an operator file is needed.** A solver's own `#=`, `#>=`, … treat
 expressions as terms, so they cannot expand a user function. The feature
 therefore ships one small *operator file* per solver —
-<a href="exs/cp/udf_ops.pi" target="_blank" rel="noopener noreferrer">exs/cp/udf_ops.pi</a> (`cp`),
-<a href="exs/sat/udf_ops_sat.pi" target="_blank" rel="noopener noreferrer">exs/sat/udf_ops_sat.pi</a>,
-<a href="exs/mip/udf_ops_mip.pi" target="_blank" rel="noopener noreferrer">exs/mip/udf_ops_mip.pi</a>,
-<a href="exs/smt/udf_ops_smt.pi" target="_blank" rel="noopener noreferrer">exs/smt/udf_ops_smt.pi</a> —
+[exs/cp/udf_ops.pi](exs/cp/udf_ops.pi) (`cp`),
+[exs/sat/udf_ops_sat.pi](exs/sat/udf_ops_sat.pi),
+[exs/mip/udf_ops_mip.pi](exs/mip/udf_ops_mip.pi),
+[exs/smt/udf_ops_smt.pi](exs/smt/udf_ops_smt.pi) —
 that you `include` in *your own* module: it redefines `#=`, `#!=`,
 `#<`, `#=<`, `#<=`, `#>`, `#>=` (and the Boolean `#~ #/\ #^ #\/ #=> #<=>`)
 to first expand the user functions and then delegate back to the solver.
 
 Tiny example (`cp`), using normal constraint notation (this is
-<a href="exs/cp/udf_test.pi" target="_blank" rel="noopener noreferrer">exs/cp/udf_test.pi</a>):
+[exs/cp/udf_test.pi](exs/cp/udf_test.pi)):
 
 ```picat
 import cp.
@@ -302,13 +302,13 @@ main =>
     println(udf.evaluate($inc(X))).   % 6
 ```
 
-The `udf` documentation lives in <a href="doc/udf.tex" target="_blank" rel="noopener noreferrer">doc/udf.tex</a>.
+The `udf` documentation lives in [doc/udf.tex](doc/udf.tex).
 The `udf` examples are:
-<a href="exs/cp/udf_functions.pi" target="_blank" rel="noopener noreferrer">exs/cp/udf_functions.pi</a>,
-<a href="exs/cp/udf_ops_schedule.pi" target="_blank" rel="noopener noreferrer">exs/cp/udf_ops_schedule.pi</a>,
-<a href="exs/sat/udf_functions.pi" target="_blank" rel="noopener noreferrer">exs/sat/udf_functions.pi</a>,
-<a href="exs/mip/udf_functions.pi" target="_blank" rel="noopener noreferrer">exs/mip/udf_functions.pi</a>,
-<a href="exs/smt/udf_functions.pi" target="_blank" rel="noopener noreferrer">exs/smt/udf_functions.pi</a>.
+[exs/cp/udf_functions.pi](exs/cp/udf_functions.pi),
+[exs/cp/udf_ops_schedule.pi](exs/cp/udf_ops_schedule.pi),
+[exs/sat/udf_functions.pi](exs/sat/udf_functions.pi),
+[exs/mip/udf_functions.pi](exs/mip/udf_functions.pi),
+[exs/smt/udf_functions.pi](exs/smt/udf_functions.pi).
 
 **Lambdas inside constraints.** A `define` body may also be a LAMBDA
 VALUE, and an anonymous lambda can be applied *inside* a constraint
@@ -352,11 +352,11 @@ call to a udf function whose body is a lambda — otherwise
 `udf_lambda_bad_function_value` is thrown; applying more arguments than
 parameters throws `udf_lambda_arity_mismatch`.  Do not name a udf
 function `apply` or `call`.  The test is
-<a href="test/udf_check.sh" target="_blank" rel="noopener noreferrer">test/udf_check.sh</a> — 23 `cp` checks plus generated
+[test/udf_check.sh](test/udf_check.sh) — 23 `cp` checks plus generated
 `sat`/`mip`/`smt` variants of the constraint checks, so the machinery is
 verified against all four solvers.
 
-Solver twins: `import cp2.` / `import sat2.` (in <a href="lib2" target="_blank" rel="noopener noreferrer">lib2/</a>, not
+Solver twins: `import cp2.` / `import sat2.` (in [lib2/](lib2), not
 preloaded — run with `PICATPATH` including `lib2`) re-export the whole
 `cp`/`sat` surface plus
 `count_all_solve(Opts, Vars) = C` — `count_all(solve(Opts, Vars))`
@@ -366,7 +366,7 @@ the library-level replacement for the per-callsite `; C = 0`
 fallbacks in counting and branch-and-bound loops that also post
 `udf` constraints.
 
-Function composition: `import fp.` (<a href="lib2/fp.pi" target="_blank" rel="noopener noreferrer">lib2/fp.pi</a>) gives
+Function composition: `import fp.` ([lib2/fp.pi](lib2/fp.pi)) gives
 `comp(F, G, X) = F(G(X))` over Picat function-terms (an atom naming a
 function, or a term with pre-applied arguments). Used as a value,
 `$comp(F, G)` *is* the composite function —
@@ -399,8 +399,8 @@ example `[I*I : I in 1..X, I*I < X].sum` is written
 as a capturing lambda. A worked example with a README explaining how
 to build lambdas and every helper — Newton's method, a derivative
 operator, an integral, and a pipeline, all as anonymous functions —
-is <a href="exs/fp/elegant.pi" target="_blank" rel="noopener noreferrer">exs/fp/elegant.pi</a> with
-<a href="exs/fp/README.md" target="_blank" rel="noopener noreferrer">exs/fp/README.md</a>. Lambdas can also RECURSIVE through
+is [exs/fp/elegant.pi](exs/fp/elegant.pi) with
+[exs/fp/README.md](exs/fp/README.md). Lambdas can also RECURSIVE through
 `selfapply(F, X[,Y[,Z]]) = F(F, ...)` — the lambda takes itself as its
 first parameter and `selfapply` passes it back:
 
@@ -424,11 +424,11 @@ is a working closure. Errors: applying a lambda of K parameters to N
 arguments throws `$lambda_arity_mismatch(K, N)`; a body needing a
 variable that is neither a parameter nor captured throws
 `$lambda_free_variable(V)`. Goals and comparisons are not part of the
-body language. The test is <a href="test/fp_check.sh" target="_blank" rel="noopener noreferrer">test/fp_check.sh</a>.
+body language. The test is [test/fp_check.sh](test/fp_check.sh).
 
 ## 6. Transparent native multicore FD solver — the `fdn` engine
 
-Compiled into the binary automatically; <a href="emu/fdn_hook.pi" target="_blank" rel="noopener noreferrer">fdn_hook.pi</a>
+Compiled into the binary automatically; [fdn_hook.pi](emu/fdn_hook.pi)
 ships next to the executable and is loaded at start-up.
 
 Every cp `solve/1,2` checks the live constraint network: if it is fully
@@ -455,16 +455,16 @@ weighted 14-queens branch and bound **9.5x** (native B&B; the option lists
 `$min(O)`, `updown`, `split`, `ffc` all went native).
 
 Details, supported propagators, benchmark suite and reference numbers:
-<a href="exs/fd_native_mt/README.md" target="_blank" rel="noopener noreferrer">exs/fd_native_mt/README.md</a>.
+[exs/fd_native_mt/README.md](exs/fd_native_mt/README.md).
 
 ## 7. Executable Picat scripts in Linux
 
 Picat files with a `#!` first line can be run as executable scripts
-(`./prog args`) with the <a href="tools/picat-run" target="_blank" rel="noopener noreferrer">tools/picat-run</a> wrapper: picat rejects that
+(`./prog args`) with the [tools/picat-run](tools/picat-run) wrapper: picat rejects that
 line and only loads `*.pi` files, so the wrapper runs a copy with line 1
 turned into a comment, the script's directory prepended to `PICATPATH`,
 and `${PICAT:-picat}` as the interpreter. Design, installation and
-tests: <a href="tools/picat-run.md" target="_blank" rel="noopener noreferrer">tools/picat-run.md</a>.
+tests: [tools/picat-run.md](tools/picat-run.md).
 
 
 ## 8. Pseudo-Boolean constraints — new module `pb` (not preloaded)
@@ -483,7 +483,7 @@ NOT use the direct encoding — their lowering of the cardinality
 constraints carries the counting in auxiliary structure, so they
 answer in milliseconds too; the exponential separation shows only
 against direct clausal encodings. Requirements, usage and examples:
-<a href="exs/pb/README.md" target="_blank" rel="noopener noreferrer">exs/pb/README.md</a>.
+[exs/pb/README.md](exs/pb/README.md).
 
 
 ## 9. Check mode: `picat -c`
@@ -496,11 +496,11 @@ running the program. The exit code is nonzero when the compile fails or
 the lint finds errors, which makes the flag usable in editors, scripts
 and CI as a syntax/style check.
 
-## 10. Generic building blocks — <a href="emu/generic.c" target="_blank" rel="noopener noreferrer">emu/generic.c</a> + the `lib2` modules
+## 10. Generic building blocks — [emu/generic.c](emu/generic.c) + the `lib2` modules
 
 The native binary now carries a small generic primitive layer
-(<a href="emu/generic.c" target="_blank" rel="noopener noreferrer">emu/generic.c</a>, compiled with `-DGENERIC`) with ten Picat modules
-over it in <a href="lib2" target="_blank" rel="noopener noreferrer">lib2/</a>: the dynamic-library FFI (`so.pi`), integer-fd
+([emu/generic.c](emu/generic.c), compiled with `-DGENERIC`) with ten Picat modules
+over it in [lib2/](lib2): the dynamic-library FFI (`so.pi`), integer-fd
 sockets with a readiness wait (`sock.pi`, `sock_select`), child
 processes (`proc.pi`), clocks and the easy sleep (`timex.pi`:
 `sleep_ms`/`usleep`), terminal key input (`key.pi`:
@@ -545,7 +545,7 @@ pressed"), and the pure-Picat modules
 
   `sock_select(ReadFds, TimeoutMs, Ready)` waits for readability with
   a timeout — the event-loop primitive for servers that own several
-  fds. <a href="exs/miniweb" target="_blank" rel="noopener noreferrer">exs/miniweb/</a> has a complete tiny HTTP server (`GET
+  fds. [exs/miniweb/](exs/miniweb) has a complete tiny HTTP server (`GET
   /queens?n=N` answers the board as HTML or the solution as JSON)
   and a UDP echo pair.
 
@@ -554,12 +554,12 @@ the whole layer (the FFI over libcrypto, UDP echo through
 `sock_select`, spawn/wait over pipes, JSON/CSV round trips, and the
 pure-Picat modules under the wasm build). The module APIs, the
 native-only vs pure-Picat split and the wasm caveats are in
-<a href="lib2/README.md" target="_blank" rel="noopener noreferrer">lib2/README.md</a>.
+[lib2/README.md](lib2/README.md).
 
 
 ## 11. Charts — the `surface` contract and the `gog` mini grammar of graphics
 
-A renderer-agnostic drawing surface (<a href="lib2/surface.pi" target="_blank" rel="noopener noreferrer">lib2/surface.pi</a>): a 2D
+A renderer-agnostic drawing surface ([lib2/surface.pi](lib2/surface.pi)): a 2D
 matrix of packed colors with clipping, the drawing primitives
 (line/rect/circle/polygon), a 5x7 bitmap font with anchors, 16 named
 colors and ramps. The SAME matrix renders to a PPM file
@@ -568,7 +568,7 @@ to a GLX window (`surface_gl.pi`: the same matrix via glDrawPixels,
 needs an X display like the opengl demo), or to a browser canvas (the
 webasm build can convert it into ImageData).
 
-On top of it, the mini grammar of graphics (<a href="lib2/gog.pi" target="_blank" rel="noopener noreferrer">lib2/gog.pi</a>):
+On top of it, the mini grammar of graphics ([lib2/gog.pi](lib2/gog.pi)):
 charts from a spec map — `bar`/`barh`/`line`/`point`/`area`/`tile`
 geoms, continuous or categorical scales with nice ticks, axis titles,
 categorical palettes or value ramps, and small-multiples facet grids.
@@ -590,26 +590,43 @@ main =>
 ```
 
 `gog_show(Spec[, Ms])` opens the same chart in a GLX window. Four
-examples with committed sample images are in <a href="exs/gog" target="_blank" rel="noopener noreferrer">exs/gog/</a>
+examples with committed sample images are in [exs/gog/](exs/gog)
 (bars, the CP label showcase with long names, line/point/area, a
 facet sweep); the spec keys and the run commands are in
-<a href="exs/gog/README.md" target="_blank" rel="noopener noreferrer">exs/gog/README.md</a>, the summary in <a href="doc/gog.md" target="_blank" rel="noopener noreferrer">doc/gog.md</a>.
+[exs/gog/README.md](exs/gog/README.md), the summary in [doc/gog.md](doc/gog.md).
 `test/surface_check.sh` probes the surface primitives pixel by pixel;
 `test/gog_check.sh` compiles the three modules, runs the four
 examples and validates the rendered PPMs.
 
-For raw GLX without the surface layer, the live-animation examples in
-<a href="exs/animation" target="_blank" rel="noopener noreferrer">exs/animation/</a> draw bouncing balls
-in a desktop OpenGL window over the FFI (`so.pi`): a `while` frame
-loop paced at ~60 fps with X-window interaction (esc or q in the
-window quits, the close button quits, a mouse click moves/kicks ball
-0, resizing follows the viewport). <b>balls.pi</b> draws N balls in 2D;
-<b>cubeballs.pi</b> animates them inside a 3D cube (perspective frustum
-built in Picat and loaded with one glLoadMatrixd call, fixed-function
-lit spheres, depth-tested occlusion, a wireframe cube outline).
-`test/animation_check.sh` renders the 40th frame under Xvfb via
-glReadPixels and validates the pixels; `test/animation_cube_check.sh`
-does the same for the 3D demo.
+The live-animation examples in [exs/animation/](exs/animation) are
+built on three self-contained animation libraries in
+[lib2/](lib2) that own all the OpenGL/GLX/FFI work, so an
+application imports one, fills the scene and runs a `while` loop of
+poll/draw/show with no X11 calls, raw OpenGL, NDC math or C pointers:
+fixed-function 3D graphics ([gl3d.pi](lib2/gl3d.pi): a GLX window with
+depth-tested lit spheres, a wire-cube mesh, Picat-built frustum and
+camera matrices, mouse-drag orbit), the trivially-easy 2D animation
+([anim2d.pi](lib2/anim2d.pi): unit sprites — discs, squares, arbitrary convex
+polygons — placed as mutable instance maps in plain pixel coordinates
+with per-instance rotation), and a dynamic strip chart for very fast
+time series ([plot2d.pi](lib2/plot2d.pi): min/max decimation to two vertices
+per pixel column, a last-N or show-all display mode bounded by
+progressive decimation, line color/thickness/antialiasing and a
+pinned y range). All three share the fps facility: `Fps =
+anim_fps(Win)` is a live reading of the current frame rate anywhere
+in the loop, and one call prints the exit report (`"balls: 300
+frames in 5.0 s (60.0 fps)"`).
+
+Four examples: <b>balls.pi</b> draws N bouncing balls in 2D;
+<b>cubeballs.pi</b> animates them inside a 3D cube; <b>watch.pi</b> is
+an analog watch starting at the current wall-clock time running 10x
+faster (three rotated polygon hands); <b>chirp.pi</b> is a strip chart
+of a noisy repeating radar chirp advancing 120 values/s.
+`test/animation_check.sh` and `test/animation_cube_check.sh` render
+frames under Xvfb and validate the pixels, as do
+`test/watch_check.sh` (the watch pose verified geometrically) and
+`test/plot2d_check.sh` (five chart setups). The APIs and the
+FFI/OpenGL lessons are in [exs/animation/README.md](exs/animation/README.md).
 
 
 __Current version 4.0__ (the experimental branch carries the upstream 4.0

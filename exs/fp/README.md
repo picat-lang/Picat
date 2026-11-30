@@ -1,19 +1,19 @@
 # fp -- function values, lambdas, and composition for Picat
 
-The `fp` module (<a href="../../lib2/fp.pi" target="_blank" rel="noopener noreferrer">lib2/fp.pi</a>) brings functional
+The `fp` module ([lib2/fp.pi](../../lib2/fp.pi)) brings functional
 programming constructs to Picat: first-class function values,
 anonymous functions (lambdas) with closures and recursion, function
 composition, and pipelines -- with **no compiler changes**, built
 entirely on Picat's own function-terms.
 
-This directory contains <a href="elegant.pi" target="_blank" rel="noopener noreferrer">elegant.pi</a>, which computes
+This directory contains [elegant.pi](elegant.pi), which computes
 sqrt(2) by Newton's method, differentiates x^2, integrates x^2, and
 maps a composition pipeline over a list -- all with lambdas -- and
-<a href="udf_lambda.pi" target="_blank" rel="noopener noreferrer">udf_lambda.pi</a>, which uses the same lambda construct as
+[udf_lambda.pi](udf_lambda.pi), which uses the same lambda construct as
 the body of a user-defined function in constraints (the `udf` module's
 lambda extension, see the end of this file).
 
-<a href="elegant_native.pi" target="_blank" rel="noopener noreferrer">elegant_native.pi</a> is the same program rewritten in
+[elegant_native.pi](elegant_native.pi) is the same program rewritten in
 Picat 4.0's NATIVE anonymous-function syntax (`([X] -> ...)`, added in
 4.0b12): it does not import `fp` and runs on any Picat 4.0b12+ binary,
 including this branch's build (which carries the upstream 4.0
@@ -172,7 +172,7 @@ capture works too (`make_adder` style):
 
 ## Lambdas in user-defined functions (udf)
 
-The `udf` module (<a href="../../lib2/udf.pi" target="_blank" rel="noopener noreferrer">lib2/udf.pi</a>) accepts a lambda
+The `udf` module ([lib2/udf.pi](../../lib2/udf.pi)) accepts a lambda
 value as the body of a user-defined function in constraints:
 `udf.define($add(N), $lambda([Y], Y + N))` makes `$add(5)` equal `5 + 5`.
 The lambda's parameters must be variables and match the head's arity;
@@ -183,7 +183,7 @@ directly in a constraint expression with `$apply`, including
 higher-order (`$apply($add(5), Z)`, where `$add(5)` returns a closure)
 and nested lambdas.
 
-<a href="udf_lambda.pi" target="_blank" rel="noopener noreferrer">udf_lambda.pi</a> demonstrates all of this.  One thing it
+[udf_lambda.pi](udf_lambda.pi) demonstrates all of this.  One thing it
 also shows: to write `X #= $sq(Z)` in the natural operator style, YOUR
 module needs a one-line shim per relation, because an imported module
 cannot override the solver's `#=`:
@@ -192,18 +192,18 @@ cannot override the solver's `#=`:
 
 Without the shim the call reaches cp unexpanded and fails with
 `invalid_constraint_exp` (the explicit form `udf.post('#=', X, $sq(Z))`
-needs no shim; see <a href="../cp/udf_ops.pi" target="_blank" rel="noopener noreferrer">exs/cp/udf_ops.pi</a> for the full
+needs no shim; see [exs/cp/udf_ops.pi](../cp/udf_ops.pi) for the full
 shim set).  Alternatively, `import cp2.` --
-<a href="../../lib2/cp2.pi" target="_blank" rel="noopener noreferrer">lib2/cp2.pi</a> or `import sat2.` --
-<a href="../../lib2/sat2.pi" target="_blank" rel="noopener noreferrer">lib2/sat2.pi</a> -- gives the natural style with ONE
+[lib2/cp2.pi](../../lib2/cp2.pi) or `import sat2.` --
+[lib2/sat2.pi](../../lib2/sat2.pi) -- gives the natural style with ONE
 import and no shim: these modules override all the constraint operators
 (cp or sat) and delegate the expansion to the `udf` module, so lambda
 bodies and `$apply` work there too (see
-<a href="../cp/cp2_udf_native.pi" target="_blank" rel="noopener noreferrer">exs/cp/cp2_udf_native.pi</a> and
-<a href="../sat/sat2_udf_native.pi" target="_blank" rel="noopener noreferrer">exs/sat/sat2_udf_native.pi</a>, which
+[exs/cp/cp2_udf_native.pi](../cp/cp2_udf_native.pi) and
+[exs/sat/sat2_udf_native.pi](../sat/sat2_udf_native.pi), which
 demonstrate both the pattern rules and the lambdas).  The check suite
 for the udf lambda machinery is
-<a href="../../test/udf_check.sh" target="_blank" rel="noopener noreferrer">test/udf_check.sh</a>, which
+[test/udf_check.sh](../../test/udf_check.sh), which
 verifies it against all four solvers (cp, sat, mip, smt).
 
 ## Running the example and the test suite
@@ -219,7 +219,7 @@ Expected output:
     3*(x^2+1)    = [6,15,30]
 
 The module's self-checking test suite (41+ checks) is
-<a href="../../test/fp_check.sh" target="_blank" rel="noopener noreferrer">test/fp_check.sh</a>:
+[test/fp_check.sh](../../test/fp_check.sh):
 
     sh test/fp_check.sh
 
