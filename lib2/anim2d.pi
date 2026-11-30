@@ -97,6 +97,12 @@ anim_open(W, H) = Win =>
     so_call(void, Win.get(f_matrixmode), [$i(gl_modelview())], _),
     so_call(void, Win.get(f_loadmatrixd), [$p(Win.get(matrix))], _),
     put(Win, sprites, []),
+    % register the window in the global map so later callers (e.g.
+    % matshow) reuse the active 2d anim window instead of opening
+    % another one;  the value deep-copies and the FFI pointers
+    % round-trip as ints, so the copy stays usable
+    GM = get_global_map(),
+    put(GM, anim_last_win, Win),
     Win = Win.
     % NOTE: the tail is an assignment -- never end a function clause
     % with a bare variable (this compiler compiles it to call(Var))
@@ -108,7 +114,10 @@ identity_bytes() = Bytes =>
     Bytes = One ++ Z ++ Z ++ Z ++ Z ++ One ++ Z ++ Z ++
             Z ++ Z ++ One ++ Z ++ Z ++ Z ++ Z ++ One.
 
-anim_close(Win) => gl3d_close(Win).
+anim_close(Win) =>
+    gl3d_close(Win),
+    GM = get_global_map(),
+    put(GM, anim_last_win, 0).
 
 % ---------- the scene ----------
 

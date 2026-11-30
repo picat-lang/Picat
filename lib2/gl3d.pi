@@ -157,7 +157,7 @@ gl3d_open(W, H) = Win =>
                    yaw = 0.0, pitch = 0.0, dist = dflt_dist(),
                    fov_f = dflt_fov_f(), near = dflt_near(), far = dflt_far(),
                    meshes = 0, items = [], events = [], quit = 0,
-                   last_ms = 0,
+                   last_key = 0, last_ms = 0,
                    frames = 0, fps_t0 = 0, fps_tl = 0, fps_nl = 0]),
     so_open("libX11.so.6", X11),
     so_open("libGL.so", GL),
@@ -380,6 +380,9 @@ poll_more(Win) =>
         Type = peek_le(Win.get(event_buf), 4),
         if Type = ev_keypress() then
             so_call(ptr, Win.get(f_keysym), [$p(Win.get(event_buf)), $i(0)], Sym),
+            % the last key press, for applications that wait on a key
+            % (matshow's wait_key); 0 = no key since the last consume
+            put(Win, last_key, Sym),
             % the condition is a disjunction: `A ; B -> C` would parse
             % as `A ; (B -> C)` (the -> does not span the ;) and an
             % unparenthesised arrow form would make ESC succeed the

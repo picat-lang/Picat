@@ -471,6 +471,45 @@ got there).
   in list order, re-called with the next value on backtracking) and
   must SUCCEED — a failing hook fails the labeling.
 
+## The matrix shower (matshow.pi, the lib2 matshow module)
+
+`lib2/matshow.pi` is the one-call matrix shower:
+`show_matrix(M)` renders any matrix — a list or array of lists or
+arrays, in any mix (indexing is uniform, both answer `.length`) — as
+a grid of colored cells in a persistent window and RETURNS
+IMEDIATELY, so the program proceeds while the frame stays up;
+calling it again OVERWRITES the window with the new matrix.  Numeric
+cells are colored by a fixed blue -> near-white -> red ramp,
+proportional to the value normalized over the numeric cells (the
+64-bucket ramp sprites are built lazily and kept for the window's
+lifetime); atom cells (a, b, c, ...) get colors from a built-in
+12-hue high-contrast palette CACHED ACROSS CALLS in the global map,
+so the same symbol keeps its color in the next matrix (animations
+make sense).  An already-active 2d anim window is REUSED (anim_open
+registers the window in the global map under `anim_last_win`), and
+otherwise a 1024x1024 window is created; the cells are square (1:1),
+scaled to fill, the grid centered, 2 px gaps between the cells (none
+when the cells are tiny).  The other calls: `show_matrix(M, Opts)`
+(Opts: `wait = Ms` waits up to Ms ms after showing, Ms < 0 = until a
+key), `wait_key[, Ms]` (block until ANY key is pressed — gl3d_poll
+now records every keysym under `last_key`, consumed by wait_key; the
+1-arg form gives up after Ms ms), `mat_close` (destroy the window) and
+`mat_win() = Win` (the active window or 0, for tests/dumps).
+`exs/animation/matshow_demo.pi` walks four overwrites: a symbol
+matrix, a numeric array-of-arrays, the same symbols again (the colors
+kept) and a timed wait.
+
+* The map literal `{wait = 60}` is a TUPLE in this Picat, not a map —
+  options are built with `new_map([wait = 60])`; `Map.get(K)` on an
+  absent key throws `existence_error`, so optional state is read with
+  `get(Map, K, Default)`; maps here have no `has_key`.
+* Module constants are referenced with parentheses in expressions
+  (`ms_ramp_n()`, like gl3d's `dflt_dist()`); a bare name is a
+  "Wrong function in expression" compile error.
+* A dump must be preceded by `anim_draw` (the dump reads the CURRENT
+  buffer, not the swapped front one), exactly like the knight's
+  tour's dump form.
+
 ## The test harness
 
 [`test/animation_check.sh`](../../test/animation_check.sh) (with

@@ -1,0 +1,293 @@
+%% matshow.pi -- the one-call matrix shower: show_matrix(M) renders any
+%% matrix (a list or array of lists or arrays, in any mix) as a grid of
+%% colored cells in a persistent window and RETURNS IMMEDIATELY -- the
+%% program proceeds while the frame stays up; calling it again
+%% OVERWRITES the window with the new matrix.  Numeric cells are
+%% colored by a fixed blue -> near-white -> red ramp, proportional to
+%% the value normalized over the numeric cells of the matrix; atom
+%% cells (a, b, c, ...) get colors from a built-in 12-hue
+%% high-contrast palette that is CACHED ACROSS CALLS, so the same
+%% symbol keeps its color in the next matrix (animations make sense).
+%% An already-active 2d anim window (anim_open, or matshow's own) is
+%% REUSED; otherwise a 1024x1024 window is created.  The cells are
+%% square (1:1), scaled to fill the window, the grid centered, with
+%% 2 px gaps between the cells (none when the cells are tiny).
+%%
+%% Worked example:
+%%
+%%     import matshow.
+%%     main =>
+%%         show_matrix([[a,a,a,b,b,b,a,a,a],
+%%                      [a,a,a,c,c,c,a,a,b]]),
+%%         % ... the program proceeds; the window stays up ...
+%%         show_matrix([[8,4,1,0,2],[4,6,3,7,5]]),
+%%         wait_key,          % block until any key is pressed
+%%         mat_close.
+%%
+%% The calls:
+%%   show_matrix(M[, Opts])   -- render and return.  Opts (a map,
+%%                               all optional): wait = Ms waits up to
+%%                               Ms ms after showing (Ms < 0 = until a
+%%                               key is pressed)
+%%   wait_key[, Ms]           -- block until any key is pressed (Esc/q
+%%                               also close-flag the window); the
+%%                               1-arg form gives up after Ms ms
+%%                               (Ms < 0 = wait forever)
+%%   mat_close                -- destroy the window (a no-op if none)
+%%   mat_win() = Win          -- the active window, or 0 (tests/dumps)
+%%
+%% The color pools (the palette map and the ramp sprites) restart when
+%% a NEW window is opened and are kept for the window's lifetime.
+%% It builds on anim2d (which owns all the OpenGL/GLX/FFI work), so it
+%% is native-only like anim2d: no X display, no show.
+
+module matshow.
+
+import anim2d.
+import util.
+import timex.
+
+% the default window size and the numeric ramp
+ms_def = 1024.
+ms_ramp_n = 64.
+
+% the base palette: 12 hues, evenly spaced around the wheel, full
+% saturation; further symbols reuse the hues darkened by ring
+pal_base = [[231,76,60],[52,152,219],[46,204,113],[241,196,15],
+            [155,89,182],[26,188,156],[230,126,34],[233,30,99],
+            [0,188,212],[139,195,74],[149,165,166],[121,85,72]].
+
+% ---------- show ----------
+
+show_matrix(M) =>
+    show_matrix(M, new_map()).
+
+show_matrix(M, Opts) =>
+    ms_render(M),
+    Wait = get(Opts, wait, 0),
+    if Wait != 0 then
+        wait_key(Wait)
+    end.
+
+% the render: normalize the input by plain indexing (lists and arrays
+% are both 1-based and both answer .length, so any mix works), clear
+% the previous matrix's items, place one square per cell, draw, show,
+% and store the window copy back (the global map's stored value is a
+% deep copy; the FFI pointers round-trip)
+ms_render(M) =>
+    GM = get_global_map(),
+    Win = ms_ensure_win(),
+    [W, H] = anim_size(Win),
+    Rows = max(1, M.length),
+    Cols = max(1, ms_cols(M, 1, M.length, 0)),
+    [Min, Max] = ms_range(M, Rows),
+    C = max(1, min(W // Rows, H // Cols)),
+    X0 = (W - Cols * C) / 2.0,
+    Y0 = (H - Rows * C) / 2.0,
+    put(Win, items, []),
+    foreach (R in 1..Rows)
+        Row = M[R],
+        RL = Row.length,
+        foreach (J in 1..RL)
+            V = Row[J],
+            Id = ms_color(Win, V, Min, Max),
+            X = X0 + (J - 0.5) * C,
+            Y = Y0 + (R - 0.5) * C,
+            S = cond(C < 16, C / 2.0, C / 2.0 - 1.0),
+            _ = anim_add_item(Win, Id, X, Y, S)
+        end
+    end,
+    anim_draw(Win),
+    anim_show(Win),
+    put(GM, anim_last_win, Win).
+
+ms_cols(M, I, Rows, Acc) = Cols =>
+    if I > Rows then
+        Cols = Acc
+    else
+        Row = M[I],
+        Cols = ms_cols(M, I + 1, Rows, max(Acc, Row.length))
+    end.
+
+% the min/max of the numeric cells (atoms are ignored; with no numeric
+% cells the ramp is simply unused)
+ms_range(M, Rows) = [Min, Max] =>
+    A = new_array(2),
+    A[1] := 0,
+    A[2] := 0,
+    Seen = new_array(1),
+    Seen[1] := 0,
+    foreach (R in 1..Rows)
+        Row = M[R],
+        RL = Row.length,
+        foreach (J in 1..RL)
+            V = Row[J],
+            if number(V) then
+                if Seen[1] =:= 0 then
+                    A[1] := V,
+                    A[2] := V,
+                    Seen[1] := 1
+                else
+                    if V < A[1] then
+                        A[1] := V
+                    end,
+                    if V > A[2] then
+                        A[2] := V
+                    end
+                end
+            end
+        end
+    end,
+    Min = A[1],
+    Max = A[2].
+
+% ---------- the colors ----------
+
+ms_color(Win, V, Min, Max) = Id =>
+    if number(V) then
+        Id = ms_ramp_id(Win, V, Min, Max)
+    else
+        Id = ms_pal_id(Win, V)
+    end.
+
+% the numeric ramp: 64 fixed sprites built lazily on the first numeric
+% cell and kept for the window's lifetime; the bucket index is
+% proportional to the value normalized over [Min, Max]
+ms_ramp_id(Win, V, Min, Max) = Id =>
+    GM = get_global_map(),
+    R0 = get(GM, ms_ramp, 0),
+    if R0 == 0 then
+        R1 = ms_build_ramp(Win),
+        put(GM, ms_ramp, R1)
+    else
+        R1 = R0
+    end,
+    if Max > Min then
+        T = (V - Min) / (Max - Min),
+        B = max(1, min(ms_ramp_n(), round(T * (ms_ramp_n() - 1)) + 1)),
+        Id = R1[B]
+    else
+        Id = R1[(ms_ramp_n() // 2) + 1]
+    end.
+
+ms_build_ramp(Win) = Ramp =>
+    Ramp = [ms_ramp_sprite(Win, (I - 1) / (ms_ramp_n() - 1)) : I in 1..ms_ramp_n()].
+
+% 3-stop ramp: blue (28,90,200) at the low end, near-white (242,242,242)
+% at the middle, red (200,45,40) at the high end, linear in between
+ms_ramp_sprite(Win, T) = Id =>
+    if T < 0.5 then
+        F = T * 2.0,
+        R = round(28 + (242 - 28) * F),
+        G = round(90 + (242 - 90) * F),
+        B = round(200 + (242 - 200) * F)
+    else
+        F = (T - 0.5) * 2.0,
+        R = round(242 + (200 - 242) * F),
+        G = round(242 + (45 - 242) * F),
+        B = round(242 + (40 - 242) * F)
+    end,
+    Id = anim_add_sprite(Win, R, G, B, 'square').
+
+% the symbol palette: a cached map from the cell value (any non-number
+% term) to its sprite id, kept ACROSS CALLS so the same symbol keeps
+% its color; a new symbol takes the next hue of the base palette,
+% darkened by its ring once the 12 hues are used up
+ms_pal_id(Win, V) = Id =>
+    GM = get_global_map(),
+    Pal0 = get(GM, ms_pal, 0),
+    if Pal0 == 0 then
+        Pal1 = new_map(),
+        put(GM, ms_pal, Pal1)
+    else
+        Pal1 = Pal0
+    end,
+    Found = get(Pal1, V, 0),
+    if Found != 0 then
+        Id = Found
+    else
+        K = get(GM, ms_npal, 0),
+        put(GM, ms_npal, K + 1),
+        RGB = ms_pal_rgb(K),
+        Id = anim_add_sprite(Win, RGB[1], RGB[2], RGB[3], 'square'),
+        put(Pal1, V, Id),
+        put(GM, ms_pal, Pal1)
+    end.
+
+ms_pal_rgb(K) = RGB =>
+    PB = pal_base(),
+    Base = PB[(K mod 12) + 1],
+    Ring = K // 12,
+    F = 1.0 - 0.16 * Ring,
+    RGB = [round(Base[1] * F), round(Base[2] * F), round(Base[3] * F)].
+
+% ---------- the window ----------
+
+% the active 2d anim window (anim_open registers it in the global
+% map), or a fresh 1024x1024 one; a fresh window restarts the color
+% pools (the old window's sprite ids are gone)
+ms_ensure_win() = Win =>
+    GM = get_global_map(),
+    Cur = get(GM, anim_last_win, 0),
+    if Cur != 0 then
+        Win = Cur
+    else
+        Win = anim_open(ms_def(), ms_def()),
+        put(GM, ms_pal, 0),
+        put(GM, ms_npal, 0),
+        put(GM, ms_ramp, 0)
+    end.
+
+mat_win() = Win =>
+    GM = get_global_map(),
+    Win = get(GM, anim_last_win, 0).
+
+% ---------- wait and close ----------
+
+wait_key =>
+    wait_key(-1).
+
+% block until any key is pressed and return the keysym; Ms < 0 waits
+% forever, otherwise the timeout in ms (0 if no key arrived in time);
+% esc/q set the window's quit flag and return -1; the key is consumed
+% so the next wait_key waits for a NEW key
+wait_key(Ms) =>
+    GM = get_global_map(),
+    Win = get(GM, anim_last_win, 0),
+    if Win == 0 then
+        println("matshow: wait_key with no window open -- no-op")
+    else
+        _ = ms_wait(Win, Ms)
+    end.
+
+ms_wait(Win, Ms) = Key =>
+    mono_ms(T0),
+    Limit = cond(Ms < 0, 999999999999, Ms),
+    K = new_array(2),
+    K[1] := 0,
+    K[2] := 0,
+    while (K[1] =:= 0, K[2] < Limit)
+        anim_poll(Win),
+        if anim_quit(Win) then
+            K[1] := -1
+        else
+            Lk = Win.get(last_key),
+            if Lk != 0 then
+                K[1] := Lk
+            end
+        end,
+        mono_ms(T1),
+        K[2] := T1 - T0
+    end,
+    % consume the key so the next wait_key waits for a new one
+    put(Win, last_key, 0),
+    GM = get_global_map(),
+    put(GM, anim_last_win, Win),
+    Key = K[1].
+
+mat_close =>
+    GM = get_global_map(),
+    Win = get(GM, anim_last_win, 0),
+    if Win != 0 then
+        anim_close(Win)
+    end.

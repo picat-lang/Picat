@@ -1,0 +1,68 @@
+%% matshow_test.pi -- the matshow harness program: renders matrices as
+%% PPM dump targets for test/matshow_check.sh and prints one "dpy"
+%% line per phase (the X display pointer of the window used, so the
+%% shell can verify the window was REUSED, not re-opened).
+%%
+%% Two modes:
+%%   "plain": four phases -- (1) a symbol matrix, a list of lists
+%%            (the palette assigned: a = red, b = blue); (2) the SAME
+%%            symbols, different dims, a list of arrays (the colors
+%%            must be kept); (3) a numeric matrix, an array of arrays
+%%            (the ramp: 1 = blue, 8 = red); (4) a timed wait
+%%            (wait_key(60) must return quickly without a key).
+%%   "reuse": the user opens a 2d anim window (600x600) first, with a
+%%            disc in it; matshow must REUSE that window.
+%%
+%% Usage (from test/matshow_check.sh):
+%%   picat matshow_test.pi plain F1 F2 F3 F4
+%%   picat matshow_test.pi reuse F1
+
+import matshow.
+import anim2d.
+
+main(["plain", F1, F2, F3, F4]) =>
+    % (1) a symbol matrix: a list of lists -- the palette assigned
+    show_matrix([[a,a,b,b],[b,b,a,a]]),
+    anim_draw(mat_win()),
+    anim_dump(mat_win(), F1),
+    W1 = mat_win(),
+    Dp1 = W1.get(dpy),
+    printf("dpy %w\n", Dp1),
+    % (2) the SAME symbols, different dims: a list of arrays -- the
+    %     colors must be kept
+    show_matrix([{a,b},{b,a},{a,a}]),
+    anim_draw(mat_win()),
+    anim_dump(mat_win(), F2),
+    W2 = mat_win(),
+    Dp2 = W2.get(dpy),
+    printf("dpy %w\n", Dp2),
+    % (3) a numeric matrix: an array of arrays -- the ramp
+    show_matrix({{1,2,3,4},{5,6,7,8}}),
+    anim_draw(mat_win()),
+    anim_dump(mat_win(), F3),
+    W3 = mat_win(),
+    Dp3 = W3.get(dpy),
+    printf("dpy %w\n", Dp3),
+    % (4) a timed wait: wait_key(60) must return quickly, no key
+    show_matrix([[b,b],[a,a]], new_map([wait = 60])),
+    anim_draw(mat_win()),
+    anim_dump(mat_win(), F4),
+    W4 = mat_win(),
+    Dp4 = W4.get(dpy),
+    printf("dpy %w\n", Dp4),
+    mat_close.
+
+main(["reuse", F1]) =>
+    % the user's own 2d anim window first: 600x600, a disc in it
+    Win = anim_open(600, 600),
+    Id = anim_add_sprite(Win, 230, 126, 34, 'disc'),
+    _ = anim_add_item(Win, Id, 300.0, 300.0, 20.0),
+    anim_draw(Win),
+    anim_show(Win),
+    % matshow must reuse that window (the cells scale to 600x600)
+    show_matrix([[a,b],[b,a]]),
+    anim_draw(mat_win()),
+    anim_dump(mat_win(), F1),
+    W1 = mat_win(),
+    Dp1 = W1.get(dpy),
+    printf("dpy %w\n", Dp1).
