@@ -212,7 +212,17 @@ drawn when the pair is a GENUINE knight move (dx*dy = 2): the checked
 lines are always real jumps, the rest get no line.  The walk
 re-applies the departed squares' edges from the found tour (the
 `apply_lines_from_tour` helper reads GM.get(tour), only called when
-the shown list is non-empty — during the solve it is empty).  After
+the shown list is non-empty — during the solve it is empty).  The freedom landscape is LIVE: before each
+decision every still-undecided cell is re-shaded by the remaining
+option count (fd_size) of its successor variable, probed in the
+manual labeling loop that replaced the $label hook (the hook only
+ever received the one variable being labeled; fd variables cannot
+cross the global map, so the Vars list must be in the
+display-updating scope).  Probe-verified: the bucket counts at K=12
+(~8 dom8 / 14 dom6 / 23 dom4 / 7 dom2 cells) differ from the initial
+paint (16/16/28/4) and prune further by K=30 (~5/8/15/6); with the
+exact loop index all 30 edges at K=30 are genuine knight jumps (9407
+gold px, vs ~17 lines with the diverging hook call index).  After
 EVERY full redraw of the found solution (each complete lap) the
 finished tour stays on screen for 3 seconds (~180 frames at 60 fps;
 measured: the lap end at 8.43 s, the pause end at 11.35 s, with the

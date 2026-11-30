@@ -1,11 +1,16 @@
 %% knight_tour.pi -- the knight's tour, solved with CP and animated
 %% WHILE THE SOLVE RUNS: the animation window and the checkerboard are
-%% built before solve/2, and the custom labeling hook ($label/1) is
-%% called by the search for every variable assignment -- each call
-%% lights up the destination square (green) and jumps the knight
-%% there, paced over Pace frames at ~60 fps, so you watch the tour
-%% being wired up, including the backtracking (the hook is re-called
-%% with the next value and the knight jumps back).  After the solve
+%% built before the search, and a MANUAL LABELING LOOP drives the CP
+%% engine's search one decision at a time -- each decision lights up
+%% the destination square (green) and jumps the knight there, paced
+%% over Pace frames at ~60 fps, so you watch the tour being wired up,
+%% including the backtracking (the loop re-enters after indomain with
+%% the next value and the knight jumps back).  BEFORE each decision
+%% the FREEDOM LANDSCAPE is refreshed: every still-undecided cell
+%% shows, live, how many options its successor variable still has
+%% (fd_size) -- the lighter the blue, the more freedom the cell still
+%% has; the landscape visibly prunes as the propagation tightens the
+%% domains.  After the solve
 %% the FOUND TOUR is animated CONTINUOUSLY: the board resets to the
 %% checkerboard and the knight walks the tour lap after lap, each
 %% square lighting up green as the knight arrives and each traversed
@@ -26,7 +31,7 @@
 %% animation is built on the lib2 anim2d library (the GLX window, the
 %% X-event drain, the frame pacing and the PPM dump all live there --
 %% no X11 calls, raw OpenGL, NDC math or C pointers appear here); the
-%% example keeps the solver, the checkerboard and the label hook.
+%% example keeps the solver, the checkerboard and the labeling loop.
 %%
 %% NOTE: the program is deliberately a SCRIPT (no module line): a
 %% $label/$report hook passed to solve/2 is resolved ONLY in the
@@ -160,7 +165,6 @@ tour(N, Pace, Limit, File) =>
     put(GM, n, N),
     put(GM, sq, S),
     put(GM, pace, Pace),
-    put(GM, k, 0),
     put(GM, quit, 0),
     put(GM, frames, 0),
     mono_ms(T0),
@@ -177,13 +181,18 @@ tour(N, Pace, Limit, File) =>
     % per binding (the fresh window copies would otherwise lose the
     % previous bindings' lines)
     put(GM, edges, []),
+    % the live freedom landscape: each still-undecided cell paired
+    % with the remaining option count of its successor variable,
+    % recomputed before each decision and re-applied per frame (the
+    % fresh window copies would otherwise show the initial paint)
+    put(GM, freedom, []),
     % the board items sit at index CellBase - I in the newest-first
     % items list (the M line items sit at M - I + 2, the knight at 1)
     put(GM, cellbase, 2 * M + 2),
     put(GM, limit, Limit),
     put(GM, file, File),
 
-    if solve([$label(lb)], Vars) then
+    if label_tour(Vars, 1) then
         % the tour is complete: remember the successor function (the
         % found tour) as plain ints, then the continuous walk (the
         % edge lines were drawn during the solve: each binding points
@@ -197,25 +206,38 @@ tour(N, Pace, Limit, File) =>
         anim_close(Win)
     end.
 
-% the label hook: called by the search once per variable in square
-% order (1..M), re-called on backtracking with the next value.  Each
-% call labels the variable, then animates the assignment: the
-% destination square lights up green and the knight jumps there,
-% paced over Pace frames at ~60 fps.
-lb(V) =>
-    GM = get_global_map(),
-    K = GM.get(k),
-    put(GM, k, K + 1),
+% the manual labeling loop: the CP engine's search, exposed one
+% decision at a time (circuit/1 is already posted).  Each call labels
+% the next variable with the default strategy -- square order,
+% ascending values -- and backtracking re-enters the body after
+% indomain with the next value.  BEFORE each choice the freedom
+% landscape is recomputed.  This is only possible HERE: fd variables
+% cannot cross the global map (it deep-copies values, killing them),
+% so the Vars list must be in the display-updating scope; the hook
+% ($label/1) only ever received the one variable being labeled.
+label_tour([], _) => true.
+label_tour([V|Rest], K) =>
+    update_freedom(Rest, K + 1),
     % the pruning probe: the remaining option count of the variable
     % being labeled (the propagation has already pruned it)
     D = fd_size(V),
-    put(GM, curdom, D),
+    put(get_global_map(), curdom, D),
     indomain(V),
     J = to_integer(V),
+    GM = get_global_map(),
     put(GM, visited, [J | GM.get(visited)]),
-    put(GM, edges, [[K + 1, J] | GM.get(edges)]),
-    put(GM, ksq, J),
-    animate_assignment(K + 1, J).
+    put(GM, edges, [[K, J] | GM.get(edges)]),
+    animate_assignment(K, J),
+    label_tour(Rest, K + 1).
+
+% recompute the freedom landscape: every still-undecided cell is
+% paired with the remaining option count (fd_size) of its successor
+% variable, live from the engine's propagation
+update_freedom(Rest, I) =>
+    put(get_global_map(), freedom, uf_list(Rest, I, [])).
+
+uf_list([], _, Acc) = Acc.
+uf_list([R|Rest], I, Acc) = uf_list(Rest, I + 1, [(I, fd_size(R)) | Acc]).
 
 % one assignment: light up the destination square of edge K -> J and
 % jump the knight there, then Pace paced frames (drain the events so
@@ -231,6 +253,7 @@ animate_assignment(K, J) =>
     S = GM.get(sq),
     Win = GM.get(win),
     Items = Win.get(items),
+    CB = GM.get(cellbase),
     % the knight jumps to the destination; its size is the current
     % decision's freedom (the remaining option count before the
     % binding: the knight shrinks as the propagation prunes)
@@ -239,12 +262,18 @@ animate_assignment(K, J) =>
     put(Kit, x, ((J - 1) mod N + 0.5) * S),
     put(Kit, y, ((J - 1) // N + 0.5) * S),
     put(Kit, s, max(2.0, D * S / 16.0)),
-    % the decided square (the call index K: exact on the first
-    % descent) carries the heat-map shade of its freedom at decision
-    % time; the visited squares go green AFTER, so a square that is
-    % both decided and visited reads as green
+    % the live freedom landscape, re-applied per frame: each
+    % still-undecided cell shows the remaining option count of its
+    % successor variable (the fresh copy would otherwise show the
+    % initial paint)
+    foreach ((I, D2) in GM.get(freedom))
+        put(Items[CB - I], id, dom_shade(D2, GM.get(dom8), GM.get(dom6),
+                                         GM.get(dom4), GM.get(dom2)))
+    end,
+    % the decided square carries the heat-map shade of its freedom at
+    % decision time; the visited squares go green AFTER, so a square
+    % that is both decided and visited reads as green
     if K >= 1 then
-        CB = GM.get(cellbase),
         put(Items[CB - K], id, dom_shade(D, GM.get(dom8), GM.get(dom6),
                                          GM.get(dom4), GM.get(dom2))),
         % the tried edges' lines, re-applied (the newest binding
