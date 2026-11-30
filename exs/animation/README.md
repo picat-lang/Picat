@@ -1,6 +1,6 @@
 # exs/animation — live GLX animation examples
 
-Four examples, all built on the lib2 libraries — no C code of their
+Five examples, all built on the lib2 libraries — no C code of their
 own. They need an X display: either a real one (`DISPLAY` set) or a
 virtual server via `xvfb-run` (the desktop-GL path does not work in
 the webasm build).
@@ -27,6 +27,17 @@ the webasm build).
   1 → 20 Hz over a 2 s period, repeating forever, with noise; built
   on the lib2 [`plot2d.pi`](../../lib2/plot2d.pi) strip-chart library — two display modes:
   the last N samples or the whole history since start).
+* **[`knight_tour.pi`](knight_tour.pi)** — the **knight's tour solved with CP and
+  animated WHILE THE SOLVE RUNS**: the solver is a copy of
+  [`exs/cp/knightTour.pi`](../cp/knightTour.pi) (Vars[I] = the square the knight moves to
+  from square I, `circuit/1` a Hamiltonian cycle), and a custom
+  labeling hook (`$label/1`) is called by the search for every
+  assignment — each call lights up the destination square (green) and
+  jumps the knight there, paced over Pace frames, so you watch the
+  tour being wired up including the backtracking.  The example is
+  deliberately a SCRIPT (no module line): such hooks resolve ONLY in
+  the top-level module (see the trap in
+  [`test/lint_location_cases/case_metacall_hook_unresolved.pi`](../../test/lint_location_cases/case_metacall_hook_unresolved.pi)).
 
 ## Run
 
@@ -47,6 +58,9 @@ PICATPATH=lib2 emu/picat exs/animation/watch.pi 700 500
 PICATPATH=lib2 emu/picat exs/animation/chirp.pi last     # the last 120 samples (1 s, the standard length)
 PICATPATH=lib2 emu/picat exs/animation/chirp.pi last 2400
 PICATPATH=lib2 emu/picat exs/animation/chirp.pi all      # the whole history
+
+PICATPATH=lib2 emu/picat exs/animation/knight_tour.pi    # 8x8, ~100 ms per assignment
+PICATPATH=lib2 emu/picat exs/animation/knight_tour.pi 8 12   # 8x8, ~200 ms per assignment
 ```
 
 With no X server, use a virtual one (the same environment
@@ -158,6 +172,52 @@ PICATPATH=lib2 emu/picat exs/animation/chirp.pi last 1200 900 400 out.ppm
 On exit the process prints the frame count and an fps estimation
 (the same exit report as balls.pi; measured 62.2 fps at 180 frames
 under Xvfb+llvmpipe).
+
+## The knight's tour (knight_tour.pi)
+
+[`knight_tour.pi`](knight_tour.pi) solves the knight's tour with CP and animates the
+search AS IT RUNS: the solver is a copy of
+[`exs/cp/knightTour.pi`](../cp/knightTour.pi) (Vars[I] = the square the knight moves
+to from square I, `circuit/1` a Hamiltonian cycle, `solve/2` from
+lib/cp.pi), and the animation hook is a custom labeling predicate
+passed as `solve([$label(lb)], Vars)`: cp.pi's search calls `lb(V)`
+for EVERY variable assignment (in square order, re-called with the
+next value on backtracking), and each call marks the destination
+square green and jumps the knight there, paced over Pace frames —
+you watch the tour being wired up, including the backtracking.  After
+the solve the completed board is shown for a few hops and the exit
+report (frames + fps) is printed.
+
+The example is deliberately a SCRIPT (no module line): a `$label`/`$report`
+hook passed to solve/2 is resolved ONLY in the top-level module — a
+module defining the hook fails at runtime with an imprecise
+`Undefined procedure` (collected as
+[`test/lint_location_cases/case_metacall_hook_unresolved.pi`](../../test/lint_location_cases/case_metacall_hook_unresolved.pi)).
+
+The shared state lives in the global map (`get_global_map/0`) as INT
+PRIMITIVES ONLY: the global map DEEP-COPIES every value on both put
+and get, so mutable maps (the window, the item maps) stored in it are
+disconnected copies — mutations through `GM.get(...)` never reach the
+drawn scene.  The hook therefore re-renders each frame from a FRESH
+deep copy of the window (`GM.get(win)`), finding the board items in
+the window's own item list (newest first, so board item I of M sits
+at index M-I+2 and the knight at 1) and re-applying the visited marks
+from the list of visited squares.  The frame count and the elapsed
+time also live in the global map, and the exit report is printed
+manually — `anim_fps_report`'s window counter would miss every solve
+frame (the hook draws on fresh copies).
+
+The mid-solve dump form (the test harness; N, the frame pace, the
+assignment count, the file) animates a fixed number of assignments,
+dumps the frame and stops animating (the solve then finishes without
+frames):
+
+```sh
+PICATPATH=lib2 emu/picat exs/animation/knight_tour.pi 8 6 12 out.ppm
+```
+
+Measured 59.7 fps live (246 frames: 37 assignments × 6 + 24 finish)
+and 71 fps under Xvfb+llvmpipe.
 
 ## What it shows (the FFI/OpenGL lessons, all discovered on the way)
 
@@ -297,6 +357,36 @@ got there).
   there is no `to_fload/1` (arguments are `to_integer`).  The pixel
   harness caught the last one only because the rotated run died
   before drawing and the check compared a stale PPM.
+* **The global map DEEP-COPIES every value on both put and get**
+  (verified with probes in `knight_tour.pi`'s bring-up): a map stored
+  with `put(GM, k, M)` is a disconnected copy — mutations through
+  `GM.get(k)` never reach the original and mutations on the original
+  never reach the stored copy — so mutable scene state (the window,
+  the item maps) CANNOT round-trip through it; only int/atom
+  primitives do.  Related trap: a nested mutable map (a map stored
+  INSIDE another map) is likewise copied, so `put(Nested, k, v)` on a
+  map obtained from `Outer.get(k)` silently mutates nothing you can
+  read back.
+* **A `/\` (or `<<`) expression as the goal right before an `if` is a
+  syntax error** ("primary expression expected before if" — the
+  parser cannot resume after the bitwise operator; the SAME
+  expression before a `printf` parses fine, and the same `if` after a
+  plain binding parses fine): bind the bitwise result to a variable
+  and use a non-bitwise goal between, e.g. restructure the bit test
+  into a list membership or a loop over the set.
+* **A `$label`/`$report` hook passed to solve/2 resolves ONLY in the
+  top-level module** — the hook is looked up via
+  `bp.'$dyna_resolve_name'('$picat_top_level', LabelPred, 1, ...)`
+  with a fallback to the standard-library blob, so a program that is
+  a MODULE (the hook defined in it, with the right arity) fails at
+  RUNTIME with `Undefined procedure: lb/1` (compile is silent, the
+  exit lint's line reference points past the definition) — collected
+  as
+  [`test/lint_location_cases/case_metacall_hook_unresolved.pi`](../../test/lint_location_cases/case_metacall_hook_unresolved.pi).
+  Programs using such hooks must be SCRIPTS (no module line).  The
+  hook receives the FD VARIABLE being labeled (one call per variable
+  in list order, re-called with the next value on backtracking) and
+  must SUCCEED — a failing hook fails the labeling.
 
 ## The test harness
 
@@ -371,6 +461,18 @@ pinned ylim leaving the line in the middle:
 ```sh
 ./test/plot2d_check.sh
 # PASS: plot2d (5 dumps: last/all/ribbon/smooth/fixed, the chirp shape, thickness, ylim)
+```
+
+The knight's tour has [`test/knight_tour_check.sh`](../../test/knight_tour_check.sh): it runs the
+mid-solve dump mode (8x8 board, frame pace 6, dump after 12
+assignments) under Xvfb and validates the exit report line and the
+pixels of the MID-SOLVE frame — exactly 11 green visited squares
+visible (the 12th covered by the knight), the other 52 still the blue
+checkerboard, and the orange knight disc present:
+
+```sh
+./test/knight_tour_check.sh
+# PASS: knight_tour (mid-solve frame: 11 green + the knight, report line)
 ```
 
 ## The gl3d library (cubeballs.pi)

@@ -158,6 +158,7 @@ or the comparison tests a stale `dist/`.
 | the reified library ([lib/global_reif.pi](../lib/global_reif.pi)) | [test/reif_globals_check.sh](reif_globals_check.sh) (the truth-value equivalence + faithfulness of the reified globals), the 4 `exs/*/reif_*` examples; the wasm preload needs a relink ([webasm/dist](../webasm/dist) carries a copy) |
 | the pb library ([lib2/pb.pi](../lib2/pb.pi), [emu/satext.c](../emu/satext.c)) | [test/pb_families_bench.sh](pb_families_bench.sh) (the five families under pb/cp/sat), [exs/pb/pb_test.pi](../exs/pb/pb_test.pi) (the battery), [exs/pb/php_bench.pi](../exs/pb/php_bench.pi) + [exs/pb/parity.pi](../exs/pb/parity.pi) (the head-to-heads) |
 | the fp library ([lib2/fp.pi](../lib2/fp.pi)) | [test/fp_check.sh](fp_check.sh) (composition over function-terms, mapped in one pass), [exs/fp/elegant.pi](../exs/fp/elegant.pi) (the worked example: Newton's method, a derivative operator, an integral, a pipeline) |
+| the animation libraries ([lib2/anim2d.pi](../lib2/anim2d.pi), [lib2/gl3d.pi](../lib2/gl3d.pi), [lib2/plot2d.pi](../lib2/plot2d.pi)) or their examples | [test/animation_check.sh](animation_check.sh), [test/animation_cube_check.sh](animation_cube_check.sh), [test/watch_check.sh](watch_check.sh), [test/plot2d_check.sh](plot2d_check.sh), [test/knight_tour_check.sh](knight_tour_check.sh) |
 | any other C change (`emu/*.c`) | [exs/deviation_check.sh](../exs/deviation_check.sh), [webasm/headless/compare.py](../webasm/headless/compare.py) (after rebuilding `dist/`) |
 | shell tools ([tools/](../tools)) | [tools/test_picat_run.sh](../tools/test_picat_run.sh) |
 
@@ -177,7 +178,7 @@ or the comparison tests a stale `dist/`.
   two-shot flow on the webasm runtime under node; that variant runs the
   generated program with its stdout swallowed, this one shows the
   solution line. Usage: `node test/wasmshow/show.js <file.pi>`.
-- [lint_location_cases/](lint_location_cases) — five standalone `.pi` cases where this
+- [lint_location_cases/](lint_location_cases) — six standalone `.pi` cases where this
   Picat reports errors at an IMPRECISE location (kept as fixtures for a
   future lint improvement; each file's header says what is reported,
   what a better lint would say, and how to reproduce it):
@@ -194,7 +195,14 @@ or the comparison tests a stale `dist/`.
   [case_typed_arg_expression.pi](lint_location_cases/case_typed_arg_expression.pi) (a `$`-typed FFI argument
   written as `$d(X - 0.5)` marshals the raw term, the so bridge
   returns BP_FALSE and the failure surfaces as `error(failed,main)`
-  with no line; bind the expression to a variable first). Check each
-  with `PICATPATH=lib2 emu/picat -c test/lint_location_cases/<file>.pi`
+  with no line; bind the expression to a variable first),
+  [case_metacall_hook_unresolved.pi](lint_location_cases/case_metacall_hook_unresolved.pi) (a `$label`/`$report`
+  hook passed to solve/2 resolves ONLY in the top-level module — a
+  module defining the hook fails at runtime with
+  `Undefined procedure: lb/1` and no source line, the compile step is
+  silent, and the exit lint's line reference points past the
+  definition; programs using such hooks must be scripts — see
+  [exs/animation/knight_tour.pi](../exs/animation/knight_tour.pi)).
+  Check each with `PICATPATH=lib2 emu/picat -c test/lint_location_cases/<file>.pi`
   (compile cases) or `PICATPATH=lib2 emu/picat
   test/lint_location_cases/<file>.pi` (run cases).

@@ -1,0 +1,48 @@
+module case_metacall_hook_unresolved.
+
+% A metacall hook passed as a solve option (here $label/1, the custom
+% labeling predicate; $report/1 is the same class) is resolved ONLY in
+% the top-level module: cp.pi calls
+%
+%     bp.'$dyna_resolve_name'('$picat_top_level', LabelPred, 1, pred, _)
+%
+% and falls back to the standard-library blob.  When the program is a
+% MODULE (this file), the hook IS defined -- in this module, with the
+% right arity -- but the resolver never looks there: the run fails at
+% RUNTIME with
+%
+%     *** Undefined procedure: lb/1
+%
+% -- with NO source line at all, even though the predicate is defined
+% at line 46.  The exit lint adds
+%
+%     *** lint: line 41: 'lb/1' is undefined here.
+%
+% -- a line reference that points PAST the end of the definition (the
+% lint is name-only; its line here is not the clause).  The compile
+% step is silent.  A moduleless script with the same content works
+% (the predicates are in the top-level module), so programs that use
+% such hooks must be scripts.
+%
+% What makes this an IMPRECISE-LOCATION case: the failure is a
+% module/entry-point mismatch (the hook resolves in the wrong module)
+% reported at runtime with no line; the lint is name-only.  A better
+% lint would flag it at compile/lint time, e.g. "line 12: the $label
+% hook 'lb' resolves in the top-level module only -- define it in a
+% script or import it there".
+%
+% Reproduce: PICATPATH=lib2 emu/picat -c test/lint_location_cases/case_metacall_hook_unresolved.pi  (silent)
+%            PICATPATH=lib2 emu/picat test/lint_location_cases/case_metacall_hook_unresolved.pi   (dies)
+
+import cp.
+
+main =>
+    Vars = new_list(4),
+    Vars :: 1..4,
+    all_different(Vars),
+    solve([$label(lb)], Vars),
+    println(Vars).
+
+lb(V) =>
+    indomain(V),
+    printf("hook\n").
