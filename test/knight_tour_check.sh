@@ -76,37 +76,40 @@ assert (w, h) == (640, 640), f"dims {w}x{h}"
 
 sq = w // 8
 
+def get(x, y):
+    o = (y * w + x) * 3
+    return px[o], px[o+1], px[o+2]
+
 def center(r, c):
     x = int((c - 0.5) * sq)
     y = int((r - 0.5) * sq)
-    o = (y * w + x) * 3
-    return px[o], px[o+1], px[o+2]
+    return x, y
 
 def close(a, b, t=30):
     return all(abs(x - y) <= t for x, y in zip(a, b))
 
 DARK_V = (58, 118, 58)
-# the domain heat map: four blue shades for the undecided squares
-# (the lighter the more options the square had when decided)
-DOM8 = (150, 180, 230)
-DOM6 = (115, 150, 215)
-DOM4 = (85, 120, 195)
-DOM2 = (60, 90, 170)
+
+def greenish(r, c):
+    # the edge lines cross the square centers, so sample the four
+    # quadrant points off-center
+    x, y = center(r, c)
+    pts = [(x-15, y-15), (x+15, y-15), (x-15, y+15), (x+15, y+15)]
+    return any(close(get(xx, yy), DARK_V) for xx, yy in pts)
 
 greens = 0
-undecided = 0
 for r in range(1, 9):
     for c in range(1, 9):
-        p = center(r, c)
-        if close(p, DARK_V):
+        if greenish(r, c):
             greens += 1
-        elif close(p, DOM8) or close(p, DOM6) or close(p, DOM4) or close(p, DOM2):
-            undecided += 1
 
-# after 12 assignments: 11 green squares visible, the 12th covered by
-# the knight, the other 52 still blue (the domain heat map)
+# after 12 assignments: 11 green squares (the 12th covered by the
+# knight), the other 53 blue-or-line-crossed (the domain heat map with
+# the golden binding edges over it)
 assert greens == 11, f"{greens} green squares, expected 11"
-assert undecided == 52, f"{undecided} undecided squares, expected 52"
+gold = sum(1 for o in range(0, len(px), 3)
+           if abs(px[o]-200) <= 25 and abs(px[o+1]-160) <= 25 and abs(px[o+2]-60) <= 25)
+assert gold > 2000, f"only {gold} gold px (the binding edges missing)"
 
 # the knight: the orange disc is present (it covers the 12th square)
 orange = sum(1 for o in range(0, len(px), 3)

@@ -196,6 +196,18 @@ instance by the library's matrix path and shown by scaling it back
 up from its hidden setup size) — and on esc/q the exit report
 (frames + fps) is printed and the process exits.
 
+THE EDGE LINES ARE DRAWN DURING THE SOLVE TOO: the M hidden line
+items are created before the solve (added before the knight, so the
+knight draws on top of them for free — no items-list reorder), and
+each binding records its (decided square, bound destination) pair in
+an `edges` list in the global map and re-applies ALL tried edges'
+lines from it (the fresh window copies would otherwise lose the
+previous bindings' lines; the list is newest-first, so the newest
+binding is applied last and a retried edge overwrites its old line).
+The walk re-applies the departed squares' edges from the found tour
+(the `apply_lines_from_tour` helper reads GM.get(tour), only called
+when the shown list is non-empty — during the solve it is empty).
+
 PRUNING IS MADE VISIBLE by the domain sizes: before each decision the
 hook probes the remaining option count (`fd_size/1`) of the variable
 being labeled — the propagation has already pruned it — and (a) the

@@ -55,6 +55,14 @@
 %%
 %%     PICATPATH=lib2 emu/picat exs/animation/knight_tour.pi 8 6 12 out.ppm
 %%
+%% THE EDGE LINES ARE DRAWN DURING THE SOLVE TOO: each binding points
+%% the decided square's line item at the bound destination and shows
+%% it (the angle atan2 from the decided square's center to the bound
+%% one; all knight moves have the same length sqrt(5)*S, so one thin
+%% rotated rectangle serves every edge), so the tour is watched being
+%% wired up square by square AND edge by edge; a retried binding
+%% overwrites its edge's line with the new try.
+%%
 %% PRUNING IS MADE VISIBLE by the domain sizes: before each decision
 %% the hook probes the remaining option count (fd_size/1) of the
 %% variable being labeled and (a) scales the knight's disc by it -- the
@@ -110,6 +118,15 @@ tour(N, Pace, Limit, File) =>
     % the visited squares go green
     GreenV = anim_add_sprite(Win, 58, 118, 58, 'square'),
     Knight = anim_add_sprite(Win, 230, 90, 30, 'disc'),
+    % the edge lines: one thin-rect 'poly' sprite (a line from the
+    % origin pointing right, unit length, ~2 px wide) -- all knight
+    % moves have the same length sqrt(5)*S, so one sprite serves
+    % every edge; the items are created below, hidden, and each
+    % binding points its edge's item at the destination
+    Len = sqrt(5.0) * S,
+    T = 1.0 / Len,
+    LineSpr = anim_add_sprite(Win, 200, 160, 60, 'poly',
+                              [[0.0, -T], [1.0, -T], [1.0, T], [0.0, T]]),
 
     % the board: N*N square items shaded by the initial domain size
     % (the knight-feasible position count: 2 at a corner, 8 in the
@@ -121,6 +138,13 @@ tour(N, Pace, Limit, File) =>
         D0 = init_dom_size(R, C, N),
         Uid = dom_shade(D0, Dom8, Dom6, Dom4, Dom2),
         _ = anim_add_item(Win, Uid, X, Y, S / 2 - 1)
+    end,
+    % the M hidden line items, one per edge (added BEFORE the knight:
+    % the list is newest-first and drawn in reverse, so the knight
+    % draws on top of the lines and the lines on top of the cells);
+    % each binding points its edge's item at the destination
+    foreach (I in 1..M)
+        _ = anim_add_item(Win, LineSpr, 0.5 * S, 0.5 * S, 0.0001)
     end,
     % the knight on the start square (added last: draws on top)
     _ = anim_add_item(Win, Knight, 0.5 * S, 0.5 * S, S / 4),
@@ -145,61 +169,30 @@ tour(N, Pace, Limit, File) =>
     put(GM, green_v, GreenV),
     put(GM, visited, []),
     put(GM, shown, []),
+    % the tried edges: each binding records its (decided square, bound
+    % destination) pair; the line items are re-applied from this list
+    % per binding (the fresh window copies would otherwise lose the
+    % previous bindings' lines)
+    put(GM, edges, []),
     % the board items sit at index CellBase - I in the newest-first
-    % items list; after the M line items are added the cells shift
-    put(GM, cellbase, M + 2),
+    % items list (the M line items sit at M - I + 2, the knight at 1)
+    put(GM, cellbase, 2 * M + 2),
     put(GM, limit, Limit),
     put(GM, file, File),
 
     if solve([$label(lb)], Vars) then
         % the tour is complete: remember the successor function (the
-        % found tour) as plain ints, build the edge lines, then the
-        % continuous walk
+        % found tour) as plain ints, then the continuous walk (the
+        % edge lines were drawn during the solve: each binding points
+        % its edge's item at the destination, so the last binding of
+        % each variable is the solution's edge)
         Tour = [to_integer(V) : V in Vars],
         put(GM, tour, Tour),
-        add_lines(Win, Tour, M, N, S),
-        % the M line items shift the cells in the items list
-        put(GM, cellbase, 2 * M + 2),
-        % re-store the window: the global map deep-copies on put, and
-        % the copy was made before add_lines -- the fresh copies the
-        % hook and the walk render from must include the line items
-        put(GM, win, Win),
         finish()
     else
         println("INCONSISTENT"),
         anim_close(Win)
     end.
-
-% the tour edge lines: one thin-rect 'poly' sprite (a line from the
-% origin pointing right, unit length, ~2 px wide) and M hidden items,
-% one per edge (all knight moves have the same length sqrt(5)*S, so
-% one sprite serves every edge; the item is rotated to the edge's
-% angle and shown during the walk by scaling it back up).  The lines
-% draw over the cells and under the knight: the knight was added
-% before them, so it is moved to the front of the items list (the
-% list is newest-first and drawn in reverse, so the front draws last,
-% on top).
-add_lines(Win, Tour, M, N, S) =>
-    Len = sqrt(5.0) * S,
-    T = 1.0 / Len,
-    LineSpr = anim_add_sprite(Win, 200, 160, 60, 'poly',
-                              [[0.0, -T], [1.0, -T], [1.0, T], [0.0, T]]),
-    foreach (I in 1..M)
-        J = Tour[I],
-        X1 = ((I - 1) mod N + 0.5) * S,
-        Y1 = ((I - 1) // N + 0.5) * S,
-        Dx = ((J - 1) mod N - (I - 1) mod N) * S,
-        Dy = ((J - 1) // N - (I - 1) // N) * S,
-        Ang = atan2(-Dy, Dx) * 180.0 / math.pi,
-        It = anim_add_item(Win, LineSpr, X1, Y1, Len),
-        put(It, a, Ang),
-        put(It, s, 0.0001)
-    end,
-    % move the knight (at index M+1: M line items were added after
-    % it) to the front of the newest-first items list
-    Items = Win.get(items),
-    Knight = Items[M + 1],
-    put(Win, items, [Knight | Items[1..M]] ++ Items[M + 2..2 * M + 1]).
 
 % the label hook: called by the search once per variable in square
 % order (1..M), re-called on backtracking with the next value.  Each
@@ -217,6 +210,7 @@ lb(V) =>
     indomain(V),
     J = to_integer(V),
     put(GM, visited, [J | GM.get(visited)]),
+    put(GM, edges, [[K + 1, J] | GM.get(edges)]),
     put(GM, ksq, J),
     animate_assignment(K + 1, J).
 
@@ -249,7 +243,10 @@ animate_assignment(K, J) =>
     if K >= 1 then
         CB = GM.get(cellbase),
         put(Items[CB - K], id, dom_shade(D, GM.get(dom8), GM.get(dom6),
-                                         GM.get(dom4), GM.get(dom2)))
+                                         GM.get(dom4), GM.get(dom2))),
+        % the tried edges' lines, re-applied (the newest binding
+        % applied last, so a retried edge overwrites its old line)
+        apply_edges(Items, M, N, S)
     end,
     apply_marks(Items, M, N, GM.get(cellbase)),
     % the traversed-edge lines, re-applied from the departed squares
@@ -287,14 +284,52 @@ apply_marks(Items, M, N, CellBase) =>
 dom_shade(D, Dom8, Dom6, Dom4, Dom2) =
     cond(D >= 7, Dom8, cond(D >= 5, Dom6, cond(D >= 3, Dom4, Dom2))).
 
+% re-apply the tried edges' lines to a fresh window copy: each tried
+% binding's (decided square, bound destination) pair points its line
+% item at the destination; the list is newest-first, so the newest
+% binding is applied last and a retried edge overwrites its old line
+apply_edges(Items, M, N, S) =>
+    Len = sqrt(5.0) * S,
+    foreach ([K2, J2] in get_global_map().get(edges))
+        X1 = ((K2 - 1) mod N + 0.5) * S,
+        Y1 = ((K2 - 1) // N + 0.5) * S,
+        Dx = ((J2 - 1) mod N - (K2 - 1) mod N) * S,
+        Dy = ((J2 - 1) // N - (K2 - 1) // N) * S,
+        Ang = atan2(-Dy, Dx) * 180.0 / math.pi,
+        Lit = Items[M - K2 + 2],
+        put(Lit, x, X1),
+        put(Lit, y, Y1),
+        put(Lit, a, Ang),
+        put(Lit, s, Len)
+    end.
+
 % re-apply the edge lines to a fresh window copy: the line item of
-% every departed square (the edges traversed this lap) is scaled back
-% up; the others stay at their hidden setup size
+% every departed square (the edges traversed this lap) is pointed at
+% its successor in the found tour and scaled back up; the others stay
+% at their hidden setup size
 apply_lines(Items, M, N, S) =>
     Shown = get_global_map().get(shown),
+    if Shown != [] then
+        apply_lines_from_tour(Items, M, N, S, Shown)
+    end.
+
+% the departed squares' edge lines from the found tour (only the walk
+% calls this: during the solve the shown list is empty)
+apply_lines_from_tour(Items, M, N, S, Shown) =>
+    Tour = get_global_map().get(tour),
     Len = sqrt(5.0) * S,
     foreach (I in Shown)
-        put(Items[M - I + 2], s, Len)
+        J2 = Tour[I],
+        X1 = ((I - 1) mod N + 0.5) * S,
+        Y1 = ((I - 1) // N + 0.5) * S,
+        Dx = ((J2 - 1) mod N - (I - 1) mod N) * S,
+        Dy = ((J2 - 1) // N - (I - 1) // N) * S,
+        Ang = atan2(-Dy, Dx) * 180.0 / math.pi,
+        Lit = Items[M - I + 2],
+        put(Lit, x, X1),
+        put(Lit, y, Y1),
+        put(Lit, a, Ang),
+        put(Lit, s, Len)
     end.
 
 % after the solve: the found tour animated CONTINUOUSLY (lap after
