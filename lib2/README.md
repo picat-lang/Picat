@@ -118,14 +118,19 @@ the webassembly build:
   Pitch, Dist)` orbits the camera; `gl3d_poll(Win)` drains the X
   events each frame (esc/q/close set the quit flag, mouse drag orbits
   the camera at 0.5 deg/px, resize updates the viewport and aspect,
-  clicks become application events); `gl3d_quit(Win)` reads the quit
+  clicks become application events);   `gl3d_quit(Win)` reads the quit
   flag; `gl3d_take_events(Win) = Es` returns the clicks as
   `[kind = click, x, y]` maps.  `gl3d_draw(Win)` builds the frustum
   and camera matrices (the pull-back translation is the LEFTMOST
   matrix, applied last) and draws every instance;
   `gl3d_dump(Win, File)` writes the frame as a P6 PPM (row-flipped,
   between `gl3d_draw` and `gl3d_show`); `gl3d_show(Win)` swaps the
-  buffers and paces the loop at ~60 fps.  A worked frame loop is in
+  buffers and paces the loop at ~60 fps (the library counts each
+  frame).  The fps facility: `gl3d_fps(Win) = Fps` is a live reading
+  of the current frame rate (the rate since the last call; the next
+  reading starts a new window), `gl3d_fps_report(Win[, Name])` prints
+  the exit report, one line: `"Name: N frames in X s (Y fps)"`.  A
+  worked frame loop is in
   the module header.  It builds on <a href="so.pi" target="_blank" rel="noopener noreferrer">so.pi</a> (dlopen of
   libX11/libGL/libc), so it is native-only.  The 3D animation demo
   <a href="../exs/animation/cubeballs.pi" target="_blank" rel="noopener noreferrer">exs/animation/cubeballs.pi</a> is built on it.
@@ -155,8 +160,14 @@ the webassembly build:
   the library, and an instance with a non-zero `a` gets a
   Picat-built translate-rotate-scale matrix -- `glRotated` takes 4
   doubles, past the FFI cap); `anim_show(Win)` swaps and paces ~60
-  fps; `anim_dump(Win, File)` writes the frame as a P6 PPM;
-  `anim_seed()` seeds the RNG from the wall clock.  A worked frame
+  fps; `anim_dump(Win, File)` writes the frame as a P6
+  PPM; `anim_seed()` seeds the RNG from the wall clock.  The fps
+  facility: `anim_fps(Win) = Fps` is a live reading of the current
+  frame rate (the rate since the last call; the next reading starts a
+  new window), `anim_fps_report(Win[, Name])` prints the exit report,
+  one line: `"Name: N frames in X s (Y fps)"` — the library counts
+  each frame in anim_show, so a user adds both with one call each.  A
+  worked frame
   loop is in the module header.  It builds on
   <a href="gl3d.pi" target="_blank" rel="noopener noreferrer">gl3d.pi</a>, so it is native-only.  The 2D animation demos
   <a href="../exs/animation/balls.pi" target="_blank" rel="noopener noreferrer">exs/animation/balls.pi</a> (bouncing balls) and
@@ -186,7 +197,10 @@ the webassembly build:
   marshalled, the FFI speaks C doubles only); `plot_set_smooth(P,
   0|1)` antialiasing; `plot_set_ylim(P, Lo, Hi)` pins the y range
   (the default is auto: the min/max of the drawn window, 5% padding;
-  `plot_set_yauto(P)` returns to auto).  A worked frame loop is in
+  `plot_set_yauto(P)` returns to auto).  The fps facility:
+  `plot_fps(P) = Fps` is a live reading of the current frame rate,
+  `plot_fps_report(P[, Name])` prints the exit report, one line.  A
+  worked frame loop is in
   the module header.  Native-only (it builds on anim2d/gl3d).  The
   demo <a href="../exs/animation/chirp.pi" target="_blank" rel="noopener noreferrer">exs/animation/chirp.pi</a> is built on it.
 

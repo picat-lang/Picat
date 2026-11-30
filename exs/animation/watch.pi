@@ -47,26 +47,17 @@ serve(T0w, W, H, File) =>
         % LIVE: start at the current wall-clock time, 10x faster
         now_ms(T0),
         mono_ms(T0m),
-        Frame = new_array(1), Frame[1] := 0,
         while (not anim_quit(Win))
             anim_poll(Win),
             if not anim_quit(Win) then
                 mono_ms(Tm),
                 set_hands(HH, T0 + round((Tm - T0m) * 10)),
                 anim_draw(Win),
-                anim_show(Win),
-                Frame[1] := Frame[1] + 1
-            else true
+                anim_show(Win)
             end
         end,
-        mono_ms(T1),
-        Secs = (T1 - T0m) / 1000,
-        F = Frame[1],
-        if Secs > 0 then
-            println(to_fstring("watch: %w frames in %.2f s (%.1f fps)", F, Secs, F / Secs))
-        else
-            println(to_fstring("watch: %w frames", F))
-        end,
+        % the exit report (one library call) and the cleanup
+        anim_fps_report(Win, "watch"),
         anim_close(Win)
     else
         % DUMP: one frame at the fixed time, then a PPM

@@ -87,7 +87,6 @@ run(N, W, H, Yaw, Pitch) =>
         gl3d_draw(Win),
         if Frame[1] + 1 >= Cap then
             gl3d_dump(Win, OutFile)
-        else true
         end,
         gl3d_show(Win),
         Frame[1] := Frame[1] + 1

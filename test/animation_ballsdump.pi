@@ -60,7 +60,6 @@ serve(N, W, H, Cap, OutFile) =>
         anim_draw(Win),
         if Frame[1] + 1 >= Cap then
             anim_dump(Win, OutFile)
-        else true
         end,
         anim_show(Win),
         Frame[1] := Frame[1] + 1

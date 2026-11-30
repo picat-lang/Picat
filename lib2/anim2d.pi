@@ -22,11 +22,12 @@
 %%             anim_poll(Win),
 %%             if not anim_quit(Win) then
 %%                 X = B.get(x) + B.get(vx),
-%%                 (X < 20.0 ; X > 620.0) -> put(B, vx, 0.0 - B.get(vx)),
+%%                 if X < 20.0 ; X > 620.0 then
+%%                     put(B, vx, 0.0 - B.get(vx))
+%%                 end,
 %%                 put(B, x, X),
 %%                 anim_draw(Win),
 %%                 anim_show(Win)
-%%             else true
 %%             end
 %%         end,
 %%         anim_close(Win).
@@ -57,6 +58,13 @@
 %%   anim_close(Win)          -- destroy the window
 %%   anim_seed()              -- seed the RNG from the wall clock so
 %%                            -- every launch starts a different scene
+%% The fps facility (the library counts each frame in anim_show):
+%%   anim_fps(Win) = Fps      -- a live reading of the CURRENT fps (the
+%%                            -- rate since the last call; the next
+%%                            -- reading starts a new window)
+%%   anim_fps_report(Win[, Name])
+%%                            -- the exit report, one line:
+%%                            -- "Name: N frames in X s (Y fps)"
 %%
 %% It builds on gl3d (the window, the events, the dump, the pacing),
 %% so it is native-only like gl3d: no X display, no animation.
@@ -216,6 +224,11 @@ anim_draw(Win) =>
 anim_dump(Win, File) => gl3d_dump(Win, File).
 
 anim_show(Win) => gl3d_show(Win).
+
+% the fps facility (the library counts each frame in anim_show)
+anim_fps(Win) = Fps => Fps = gl3d_fps(Win).
+anim_fps_report(Win) => gl3d_fps_report(Win).
+anim_fps_report(Win, Name) => gl3d_fps_report(Win, Name).
 
 % ---------- misc ----------
 

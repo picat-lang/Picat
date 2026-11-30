@@ -25,7 +25,6 @@
 %%                 plot_draw(P),
 %%                 plot_show(P),
 %%                 Frame[1] := Frame[1] + 1
-%%             else true
 %%             end
 %%         end,
 %%         plot_close(P).
@@ -40,6 +39,13 @@
 %%   plot_size(P) = [W, H]    -- the current pixel size
 %%   plot_dump(P, File)       -- write the last drawn frame as a PPM
 %%   plot_close(P)            -- destroy the window
+%% The fps facility (the library counts each frame in plot_show):
+%%   plot_fps(P) = Fps        -- a live reading of the CURRENT fps (the
+%%                            -- rate since the last call; the next
+%%                            -- reading starts a new window)
+%%   plot_fps_report(P[, Name])
+%%                            -- the exit report, one line:
+%%                            -- "Name: N frames in X s (Y fps)"
 %% Customization (call any time, takes effect at the next draw):
 %%   plot_set_mode(P, 'last'|'all')   -- the display mode ['last']
 %%   plot_set_last(P, N)              -- the last-N window [1200]
@@ -105,7 +111,6 @@ plot_push(P, V) =>
     if Samples.length + 1 > buf_cap() then
         put(P, samples, decimate(P.get(samples))),
         put(P, step, P.get(step) * 2)
-    else true
     end.
 
 % keep every second sample (newest first stays newest first)
@@ -199,7 +204,6 @@ plot_draw(P) =>
         else
             ribbon(Win, W, H, MinC, MaxC, Lo, Range, P.get(width))
         end
-    else true
     end.
 
 % the 1-px line strip: at most two vertices (min then max) per column,
@@ -270,6 +274,11 @@ var_ymax(A) = Y =>
 % ---------- misc ----------
 
 plot_show(P) => anim_show(P.get(win)).
+
+% the fps facility (the library counts each frame in plot_show)
+plot_fps(P) = Fps => Fps = gl3d_fps(P.get(win)).
+plot_fps_report(P) => gl3d_fps_report(P.get(win)).
+plot_fps_report(P, Name) => gl3d_fps_report(P.get(win), Name).
 
 % 0-based list subscript (nth() in this codebase is 0-BASED)
 nth([V|_], 0) = V => true.

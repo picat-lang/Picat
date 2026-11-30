@@ -43,7 +43,7 @@ PICATPATH=lib2 emu/picat exs/animation/cubeballs.pi 10 800 600
 PICATPATH=lib2 emu/picat exs/animation/watch.pi          # 600x600, 10x time
 PICATPATH=lib2 emu/picat exs/animation/watch.pi 700 500
 
-PICATPATH=lib2 emu/picat exs/animation/chirp.pi last     # the last 1200 samples
+PICATPATH=lib2 emu/picat exs/animation/chirp.pi last     # the last 120 samples (1 s, the standard length)
 PICATPATH=lib2 emu/picat exs/animation/chirp.pi last 2400
 PICATPATH=lib2 emu/picat exs/animation/chirp.pi all      # the whole history
 ```
@@ -72,6 +72,29 @@ PICATPATH=lib2 xvfb-run -a -s "-screen 0 1024x768x24" \
 
 On exit the process prints the frame count and the fps (the watch
 also prints it; the chirp just runs until quit).
+
+## The fps facility
+
+All four animations print an exit report — one line, e.g.
+`balls: 300 frames in 5.0 s (60.0 fps)` — from ONE library call, and
+the same call gives a LIVE reading of the current fps anywhere in the
+frame loop.  The library counts each frame in its show function, so a
+user adds both with one call each and no counting of their own:
+
+```picat
+% the exit report, before anim_close/gl3d_close/plot_close:
+anim_fps_report(Win, "balls")          % gl3d_fps_report / plot_fps_report
+                                       % in the 3D and strip-chart libs
+
+% a live reading, anywhere in the frame loop:
+Fps = anim_fps(Win)                    % the rate since the last call;
+                                       % the next reading starts a new window
+```
+
+The facility lives in gl3d (the base window layer); anim2d and plot2d
+re-export it (`anim_fps`/`anim_fps_report`, `plot_fps`/
+`plot_fps_report`).  Measured under Xvfb+llvmpipe: 62.2 fps at 180
+frames (the ~60 fps pacing).
 
 ## Interaction
 
@@ -119,14 +142,19 @@ phase is the integral of the swept frequency,
 `sin(2π·(T + 4.75·T²))` over a 240-sample sweep period (the
 instantaneous frequency 1 → 20 Hz at 120 samples/s), repeating
 forever, with `frand(-0.15, 0.15)` noise.  The mode is a command-line
-argument: `last` (the default, the most recent N samples, N defaults
-to 1200 = 10 s) or `all` (the whole history since start, bounded by
-the library's progressive decimation).  The 5-argument form pushes a
-fixed history and dumps a PPM (the test harness):
+argument: `last` (the default, the most recent N samples — the
+standard length is 120 = 1 s when no other is specified) or `all`
+(the whole history since start, bounded by the library's progressive
+decimation).  The 5-argument form pushes a fixed history and dumps a
+PPM (the test harness):
 
 ```sh
 PICATPATH=lib2 emu/picat exs/animation/chirp.pi last 1200 900 400 out.ppm
 ```
+
+On exit the process prints the frame count and an fps estimation
+(the same exit report as balls.pi; measured 62.2 fps at 180 frames
+under Xvfb+llvmpipe).
 
 ## What it shows (the FFI/OpenGL lessons, all discovered on the way)
 
@@ -144,9 +172,13 @@ PICATPATH=lib2 emu/picat exs/animation/chirp.pi last 1200 900 400 out.ppm
 * **Rebinding uses `:=`, not `=`**: the wall bounce does `X1 := R` —
   `X1 = R` would unify an already-bound `X1` and fail the moment a
   ball reaches a wall.
-* **`if Cond then ... end` FAILS when `Cond` is false**: every
-  conditional in the loop is either `if-then-elseif-...-else true end`
-  or an `(Cond -> Then ; true)` if-then-else.
+* **`if Cond then ... end` SUCCEEDS vacuously when `Cond` is false**
+  (verified with a probe: the condition fails, the if completes, the
+  loop continues), so the loop conditionals are plain `if-then-end`
+  with NO `else true` -- an empty else is useless noise.  The `->`
+  arrow form is avoided altogether (`A ; B -> C` parses as
+  `A ; (B -> C)`, silently different branching — see
+  `test/lint_location_cases/case_a_semi_b_arrow.pi`).
 * **With no matrix transform the vertex coordinates ARE NDC** — pixel
   coordinates are clipped away (the frame renders all black). GL y is
   bottom-up, the model's y is top-down, so the model y is flipped.
@@ -427,3 +459,14 @@ the way:
 * `glLineWidth` is unusable through the FFI (a `GLfloat` parameter,
   the bridge speaks C doubles), so the thick line is a quad ribbon
   built in Picat.
+* **A stale `.qi` cache can bake a WRONG cross-module reference**: the
+  `.qi` files are written by the LOADER at load time (`picat -c` only
+  lints and writes nothing), and a `.qi` produced by a load that ran
+  while an imported module had a syntax error bakes the unresolved
+  call under the standard-library path (`e$$glb$$f$$gl3d_fps` instead
+  of `e$$gl3d$$f$$gl3d_fps` — visible with `strings FILE.qi`).  While
+  the stale `.qi` is NEWER than its `.pi`, every later run loads it and
+  fails at runtime with `Undefined procedure` — deleting the `.qi`
+  fixes it (the loader then compiles fresh against the fixed imports).
+  Symptom: a direct call from a fresh probe module works while the
+  same call from the cached library fails.

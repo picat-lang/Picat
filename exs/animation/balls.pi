@@ -63,8 +63,7 @@ serve(N, W, H) =>
 
     % the frame loop: a Picat `while` (no choice points -- the put/3
     % state mutations survive); the library paces the loop at ~60 fps
-    Frame = new_array(1), Frame[1] := 0,
-    mono_ms(T0),
+    % and counts the frames
     while (not anim_quit(Win))
         anim_poll(Win),
         if not anim_quit(Win) then
@@ -74,26 +73,16 @@ serve(N, W, H) =>
                     B0 = Balls[1],
                     put(B0, x, E.get(x)),
                     put(B0, y, E.get(y))
-                else true
                 end
             end,
             update_balls(Balls, anim_size(Win)),
             anim_draw(Win),
-            anim_show(Win),
-            Frame[1] := Frame[1] + 1
-        else true
+            anim_show(Win)
         end
     end,
 
-    % done: the report and the cleanup
-    mono_ms(T1),
-    Secs = (T1 - T0) / 1000,
-    F = Frame[1],
-    if Secs > 0 then
-        println(to_fstring("balls: %w frames in %.2f s (%.1f fps)", F, Secs, F / Secs))
-    else
-        println(to_fstring("balls: %w frames", F))
-    end,
+    % done: the exit report (one library call) and the cleanup
+    anim_fps_report(Win, "balls"),
     anim_close(Win).
 
 % advance the balls and bounce them off the walls (the model is in

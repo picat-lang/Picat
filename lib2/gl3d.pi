@@ -81,6 +81,14 @@
  *                                the pixel checks)
  *   gl3d_show(Win)            -- swap the buffers and pace at ~60 fps
  *
+ * The fps facility (the library counts each frame in gl3d_show):
+ *   gl3d_fps(Win) = Fps       -- a live reading of the CURRENT fps
+ *                                (the rate since the last call; the
+ *                                next reading starts a new window)
+ *   gl3d_fps_report(Win[, Name])
+ *                             -- the exit report, one line:
+ *                                "Name: N frames in X s (Y fps)"
+ *
  * Example (the bouncing-balls demo, exs/animation/cubeballs.pi):
  *
  *     Win = gl3d_open(640, 480),
@@ -94,6 +102,7 @@
  *         gl3d_draw(Win),
  *         gl3d_show(Win)
  *     end,
+ *     gl3d_fps_report(Win, "cubeballs"),
  *     gl3d_close(Win)
  *
  * The hidden OpenGL/X11 lessons (all discovered on the way, see
@@ -148,7 +157,8 @@ gl3d_open(W, H) = Win =>
                    yaw = 0.0, pitch = 0.0, dist = dflt_dist(),
                    fov_f = dflt_fov_f(), near = dflt_near(), far = dflt_far(),
                    meshes = 0, items = [], events = [], quit = 0,
-                   last_ms = 0]),
+                   last_ms = 0,
+                   frames = 0, fps_t0 = 0, fps_tl = 0, fps_nl = 0]),
     so_open("libX11.so.6", X11),
     so_open("libGL.so", GL),
     so_open("libc.so.6", Libc),
@@ -160,7 +170,6 @@ gl3d_open(W, H) = Win =>
     if Dpy = 0 then
         println("gl3d: XOpenDisplay failed -- no X server (DISPLAY unset, or Wayland without XWayland?)"),
         fail
-    else true
     end,
     put(Win, dpy, Dpy),
     so_sym(X11, "XDefaultRootWindow", FRoot),
@@ -177,7 +186,6 @@ gl3d_open(W, H) = Win =>
     if Vis = 0 then
         println("gl3d: glXChooseVisual returned NULL -- no matching visual"),
         fail
-    else true
     end,
     put(Win, vis_attrs, VisAttrs),
 
@@ -187,7 +195,6 @@ gl3d_open(W, H) = Win =>
     if Ctx = 0 then
         println("gl3d: glXCreateContext returned NULL"),
         fail
-    else true
     end,
     put(Win, ctx, Ctx),
 
@@ -213,7 +220,6 @@ gl3d_open(W, H) = Win =>
     if WinH = 0 then
         println("gl3d: XCreateWindow failed"),
         fail
-    else true
     end,
     put(Win, win, WinH), put(Win, attrs_buf, AttrsBuf),
     so_sym(X11, "XInternAtom", FInternAtom),
@@ -232,7 +238,6 @@ gl3d_open(W, H) = Win =>
     if Mc != 1 then
         println(to_fstring("gl3d: glXMakeCurrent failed (rc %w)", Mc)),
         fail
-    else true
     end,
 
     % the GL and X-event entry points (stored in Win: a helper that
@@ -279,6 +284,8 @@ gl3d_open(W, H) = Win =>
     so_call(void, Win.get(f_viewport), [$i(0), $i(0), $i(W), $i(H)], _),
     mono_ms(Now),
     put(Win, last_ms, Now),
+    put(Win, fps_t0, Now),
+    put(Win, fps_tl, Now),
     Win = Win.
     % NOTE: never end a function clause with a bare variable -- this
     % compiler compiles the tail to call(Var), which for a map tries to
@@ -311,7 +318,6 @@ gl3d_close(Win) =>
     N = Win.get(meshes),
     if N > 0 then
         so_call(void, Win.get(f_deletelists), [$i(1), $i(N)], _)
-    else true
     end,
     buf_free(Win.get(vis_attrs)), buf_free(Win.get(attrs_buf)),
     buf_free(Win.get(proto_buf)), buf_free(Win.get(event_buf)),
@@ -380,7 +386,6 @@ poll_more(Win) =>
             % first disjunct and skip the quit action
             if ( Sym = key_escape() ; Sym = key_q() ) then
                 put(Win, quit, 1)
-            else true
             end
         elseif Type = ev_buttonpress() then
             % XButtonEvent: x@64, y@68 (as KeyPress) -- start the drag
@@ -396,7 +401,6 @@ poll_more(Win) =>
                                            x = Win.get(drag_x),
                                            y = Win.get(drag_y)])
                                   | Win.get(events)])
-            else true
             end,
             put(Win, drag_on, 0)
         elseif Type = ev_motion() then
@@ -409,7 +413,6 @@ poll_more(Win) =>
                 Dy = peek_le(Win.get(event_buf) + 68, 4) - Win.get(drag_y),
                 if abs(Dx) + abs(Dy) > 2 then
                     put(Win, drag_moved, 1)
-                else true
                 end,
                 put(Win, yaw, Win.get(yaw) + Dx * 0.5),
                 Pitch = Win.get(pitch) + Dy * 0.5,
@@ -422,7 +425,6 @@ poll_more(Win) =>
                 end,
                 put(Win, drag_x, Win.get(drag_x) + Dx),
                 put(Win, drag_y, Win.get(drag_y) + Dy)
-            else true
             end
         elseif Type = ev_configure() then
             % XConfigureEvent: width@56, height@60 (offsets 72/76 are
@@ -436,10 +438,8 @@ poll_more(Win) =>
             so_call(void, Win.get(f_viewport), [$i(0), $i(0), $i(Wd), $i(Ht)], _)
         elseif Type = ev_clientmsg() then
             put(Win, quit, 1)
-        else true
         end,
         poll_more(Win)
-    else true
     end.
 
 % consume the application-level events (clicks); the tail is an
@@ -477,13 +477,13 @@ gl3d_draw(Win) =>
         S = It.get(s),
         if S != 1.0 then
             so_call(void, Win.get(f_scaled), [$d(S), $d(S), $d(S)], _)
-        else true
         end,
         so_call(void, Win.get(f_calllist), [$i(It.get(id))], _),
         so_call(void, Win.get(f_popmatrix), [], _)
     end.
 
-% swap the buffers and pace at ~60 fps
+% swap the buffers and pace at ~60 fps (each call is one frame: the
+% library counts frames for the fps facility)
 gl3d_show(Win) =>
     so_sym(Win.get(gl), "glXSwapBuffers", FSwap),
     so_call(void, FSwap, [$p(Win.get(dpy)), $p(Win.get(win))], _),
@@ -491,10 +491,35 @@ gl3d_show(Win) =>
     Dt = Now - Win.get(last_ms),
     if Dt < 16 then
         sleep_ms(16 - Dt)
-    else true
     end,
     mono_ms(T2),
-    put(Win, last_ms, T2).
+    put(Win, last_ms, T2),
+    put(Win, frames, Win.get(frames) + 1).
+
+% the CURRENT fps: a live reading of the frame rate over the window
+% since the last gl3d_fps call (or since the window opened for the
+% first call); the next reading starts a new window
+gl3d_fps(Win) = Fps =>
+    mono_ms(T),
+    N = Win.get(frames),
+    Dt = (T - Win.get(fps_tl)) / 1000,
+    Dn = N - Win.get(fps_nl),
+    put(Win, fps_tl, T),
+    put(Win, fps_nl, N),
+    Fps = cond(Dt > 0, Dn / Dt, 0.0).
+
+% the exit report: the total frame count and the average fps since
+% the window opened, one line (Name defaults to "fps")
+gl3d_fps_report(Win) => gl3d_fps_report(Win, "fps").
+gl3d_fps_report(Win, Name) =>
+    mono_ms(T),
+    Secs = (T - Win.get(fps_t0)) / 1000,
+    F = Win.get(frames),
+    if Secs > 0 then
+        println(to_fstring("%s: %w frames in %.2f s (%.1f fps)", Name, F, Secs, F / Secs))
+    else
+        println(to_fstring("%s: %w frames", Name, F))
+    end.
 
 % write the BACK buffer as a P6 PPM (between draw and show); GL rows
 % are bottom-up, PPM rows are top-down: flip.  Each row is peeked
