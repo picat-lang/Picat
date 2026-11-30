@@ -217,7 +217,16 @@ EVERY full redraw of the found solution (each complete lap) the
 finished tour stays on screen for 3 seconds (~180 frames at 60 fps;
 measured: the lap end at 8.43 s, the pause end at 11.35 s, with the
 complete tour — 64 lines and all 64 squares green — on screen during
-the pause) before the board resets and the next lap begins.
+the pause) before the board resets and the next lap begins.  The
+walk is the animation of the solution found: the knight follows the
+tour's successor function lap after lap.  A bug fixed here: the lap
+end restarted the walk with `walk_tour(Tour[1], [])`, so the first
+hop after the pause jumped from the parked square 1 directly to
+`Tour[Tour[1]]`, SKIPPING square `Tour[1]` (=11) -- every lap after
+the first visited only 63 squares, so the path shown before the 3s
+pause was not even a tour.  The restart is now `walk_tour(1, [])`:
+every lap visits all N*N squares (probe-verified over 8 laps: 64
+visited, 64 shown, no square skipped).
 
 PRUNING IS MADE VISIBLE by the domain sizes: before each decision the
 hook probes the remaining option count (`fd_size/1`) of the variable

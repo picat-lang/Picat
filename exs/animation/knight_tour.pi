@@ -377,7 +377,7 @@ walk_tour(Cur, Lap) =>
             put(GM, visited, []),
             put(GM, shown, []),
             walk_lap_frames(GM.get(pace) * 2, []),
-            walk_tour(Tour[1], [])
+            walk_tour(1, [])
         else
             walk_tour(Next, [Next | Lap])
         end
