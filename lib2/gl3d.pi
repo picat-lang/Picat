@@ -152,7 +152,12 @@ dflt_dist = 10.0.
 
 % open the window + context + fixed-function state; fails loudly (no
 % X server, no matching visual, no context)
+% the 3D window; Title sets the window-manager title (WM_NAME, via
+% XStoreName -- without it a window manager shows "unnamed window")
 gl3d_open(W, H) = Win =>
+    Win = gl3d_open(W, H, "picat 3D").
+
+gl3d_open(W, H, Title) = Win =>
     Win = new_map([w = W, h = H, aspect = W / H,
                    yaw = 0.0, pitch = 0.0, dist = dflt_dist(),
                    fov_f = dflt_fov_f(), near = dflt_near(), far = dflt_far(),
@@ -229,6 +234,10 @@ gl3d_open(W, H) = Win =>
     put(Win, proto_buf, ProtoBuf),
     so_sym(X11, "XSetWMProtocols", FSetWMProtocols),
     so_call(int, FSetWMProtocols, [$p(Dpy), $p(WinH), $p(ProtoBuf), $i(1)], _),
+    % the window-manager title (WM_NAME): without it a window manager
+    % shows "unnamed window"
+    so_sym(X11, "XStoreName", FStoreName),
+    so_call(int, FStoreName, [$p(Dpy), $p(WinH), $s(Title)], _),
     so_sym(X11, "XMapWindow", FMapWindow),
     so_call(void, FMapWindow, [$p(Dpy), $p(WinH)], _),
     so_sym(X11, "XSync", FSync),

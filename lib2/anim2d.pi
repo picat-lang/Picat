@@ -85,9 +85,13 @@ gl_triangle_fan = 6.  gl_quads = 7.  gl_polygon = 9.
 % test and the lighting switched off (2D sprites use raw colors) and
 % the projection and the model-view pinned to the identity (the
 % sprites are drawn in NDC pixels, converted from the application's
-% pixel coordinates at draw time)
+% pixel coordinates at draw time); Title sets the window-manager
+% title (the 2-arg form defaults to "picat animation")
 anim_open(W, H) = Win =>
-    Win = gl3d_open(W, H),
+    Win = anim_open(W, H, "picat animation").
+
+anim_open(W, H, Title) = Win =>
+    Win = gl3d_open(W, H, Title),
     so_call(void, Win.get(f_disable), [$i(gl_depth_test())], _),
     so_call(void, Win.get(f_disable), [$i(gl_lighting())], _),
     IdBytes = identity_bytes(),

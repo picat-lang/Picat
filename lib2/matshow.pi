@@ -26,9 +26,11 @@
 %%
 %% The calls:
 %%   show_matrix(M[, Opts])   -- render and return.  Opts (a map,
-%%                               all optional): wait = Ms waits up to
-%%                               Ms ms after showing (Ms < 0 = until a
-%%                               key is pressed)
+%%                               all optional): title = T names the
+%%                               window (only when matshow opens it;
+%%                               the default is "picat matrix"),
+%%                               wait = Ms waits up to Ms ms after
+%%                               showing (Ms < 0 = until a key)
 %%   wait_key[, Ms]           -- block until any key is pressed (Esc/q
 %%                               also close-flag the window); the
 %%                               1-arg form gives up after Ms ms
@@ -63,7 +65,7 @@ show_matrix(M) =>
     show_matrix(M, new_map()).
 
 show_matrix(M, Opts) =>
-    ms_render(M),
+    ms_render(M, get(Opts, title, "picat matrix")),
     Wait = get(Opts, wait, 0),
     if Wait != 0 then
         wait_key(Wait)
@@ -74,9 +76,9 @@ show_matrix(M, Opts) =>
 % the previous matrix's items, place one square per cell, draw, show,
 % and store the window copy back (the global map's stored value is a
 % deep copy; the FFI pointers round-trip)
-ms_render(M) =>
+ms_render(M, Title) =>
     GM = get_global_map(),
-    Win = ms_ensure_win(),
+    Win = ms_ensure_win(Title),
     [W, H] = anim_size(Win),
     Rows = max(1, M.length),
     Cols = max(1, ms_cols(M, 1, M.length, 0)),
@@ -226,13 +228,13 @@ ms_pal_rgb(K) = RGB =>
 % the active 2d anim window (anim_open registers it in the global
 % map), or a fresh 1024x1024 one; a fresh window restarts the color
 % pools (the old window's sprite ids are gone)
-ms_ensure_win() = Win =>
+ms_ensure_win(Title) = Win =>
     GM = get_global_map(),
     Cur = get(GM, anim_last_win, 0),
     if Cur != 0 then
         Win = Cur
     else
-        Win = anim_open(ms_def(), ms_def()),
+        Win = anim_open(ms_def(), ms_def(), Title),
         put(GM, ms_pal, 0),
         put(GM, ms_npal, 0),
         put(GM, ms_ramp, 0)

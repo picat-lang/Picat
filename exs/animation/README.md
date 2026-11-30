@@ -490,8 +490,9 @@ registers the window in the global map under `anim_last_win`), and
 otherwise a 1024x1024 window is created; the cells are square (1:1),
 scaled to fill, the grid centered, 2 px gaps between the cells (none
 when the cells are tiny).  The other calls: `show_matrix(M, Opts)`
-(Opts: `wait = Ms` waits up to Ms ms after showing, Ms < 0 = until a
-key), `wait_key[, Ms]` (block until ANY key is pressed — gl3d_poll
+(Opts: `title = T` names the window when matshow opens it (the
+default "picat matrix"; a reused window keeps its name), `wait = Ms`
+waits up to Ms ms after showing, Ms < 0 = until a key), `wait_key[, Ms]` (block until ANY key is pressed — gl3d_poll
 now records every keysym under `last_key`, consumed by wait_key; the
 1-arg form gives up after Ms ms), `mat_close` (destroy the window) and
 `mat_win() = Win` (the active window or 0, for tests/dumps).
@@ -636,6 +637,9 @@ identity), `anim_add_sprite(Win, Cr, Cg, Cb, 'disc'|'square') = Id`
 CONVEX unit-space polygon — the watch hands), `anim_add_item(Win, Id,
 X, Y, S) = It` (mutable instance maps in plain PIXEL coordinates — x
 right, y down, `s` = the radius in px, `a` = the rotation in degrees),
+`anim_open(W, H[, Title])` names the window (XStoreName/WM_NAME; the
+2-arg form defaults to "picat animation", gl3d_open's to "picat 3D" —
+without a title a window manager shows "unnamed window"),
 `anim_size(Win) = [W, H]`,
 `anim_poll(Win)` / `anim_quit(Win)` / `anim_take_events(Win)` (events:
 quit keys, clicks as `[kind = click, x, y]` maps, resize), `anim_draw`

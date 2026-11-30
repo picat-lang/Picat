@@ -11,7 +11,11 @@
 %%            (the ramp: 1 = blue, 8 = red); (4) a timed wait
 %%            (wait_key(60) must return quickly without a key).
 %%   "reuse": the user opens a 2d anim window (600x600) first, with a
-%%            disc in it; matshow must REUSE that window.
+%%            disc in it; matshow must REUSE that window.  The window
+%%            stays up 2.5 s so the shell can probe its title (the
+%%            2-arg anim_open default: "picat animation").
+%%   "title": the user names the window at open ("picat title check");
+%%            matshow reuses it; the window stays up 3 s.
 %%
 %% Usage (from test/matshow_check.sh):
 %%   picat matshow_test.pi plain F1 F2 F3 F4
@@ -19,6 +23,7 @@
 
 import matshow.
 import anim2d.
+import timex.
 
 main(["plain", F1, F2, F3, F4]) =>
     % (1) a symbol matrix: a list of lists -- the palette assigned
@@ -61,8 +66,23 @@ main(["reuse", F1]) =>
     anim_show(Win),
     % matshow must reuse that window (the cells scale to 600x600)
     show_matrix([[a,b],[b,a]]),
+    sleep_ms(2500),
     anim_draw(mat_win()),
     anim_dump(mat_win(), F1),
     W1 = mat_win(),
     Dp1 = W1.get(dpy),
     printf("dpy %w\n", Dp1).
+
+% the title mode: the user names the window at open; matshow reuses
+% it (the title stays); the window lives for 3 s so the shell can
+% probe WM_NAME with xwininfo while it is mapped
+main(["title", F1]) =>
+    Win = anim_open(400, 300, "picat title check"),
+    Id = anim_add_sprite(Win, 230, 126, 34, 'disc'),
+    _ = anim_add_item(Win, Id, 200.0, 150.0, 20.0),
+    anim_draw(Win),
+    anim_show(Win),
+    show_matrix([[a,b],[b,a]]),
+    sleep_ms(3000),
+    anim_draw(mat_win()),
+    anim_dump(mat_win(), F1).

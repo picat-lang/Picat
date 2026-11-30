@@ -71,6 +71,43 @@ if [ $RC -ne 0 ] || [ ! -f "$R1" ]; then
     exit 1
 fi
 
+# ---- titles ----
+# a FIXED Xvfb so the window can be probed with xwininfo while mapped:
+# the "title" mode names the window ("picat title check", the user's
+# title survives the matshow reuse) and the "reuse" mode opens with
+# the 2-arg anim_open default ("picat animation")
+Xvfb :91 -screen 0 1024x768x24 > "$LOG/xvfb.log" 2>&1 &
+XV=$!
+sleep 1
+MESE="__GLX_VENDOR_LIBRARY_NAME=mesa LIBGL_ALWAYS_SOFTWARE=1"
+DISPLAY=:91 env $MESE PICATPATH="$SRC/lib2" \
+    "$PICAT" "$SRC/test/matshow_test.pi" title "$LOG/title.ppm" \
+    > "$LOG/title.log" 2>&1 &
+T1=$!
+DISPLAY=:91 env $MESE PICATPATH="$SRC/lib2" \
+    "$PICAT" "$SRC/test/matshow_test.pi" reuse "$R1" \
+    > "$LOG/title_reuse.log" 2>&1 &
+T2=$!
+sleep 2
+DISPLAY=:91 xwininfo -root -tree > "$LOG/tree.txt" 2>&1
+wait $T1 || { echo "FAIL: the title mode exited nonzero"; tail -5 "$LOG/title.log"; kill $XV 2>/dev/null; exit 1; }
+wait $T2 || { echo "FAIL: the reuse mode exited nonzero"; tail -5 "$LOG/title_reuse.log"; kill $XV 2>/dev/null; exit 1; }
+kill $XV 2>/dev/null
+grep -q "picat title check" "$LOG/tree.txt" || {
+    echo "FAIL: the user's window title not found (WM_NAME missing)"
+    grep -i "picat" "$LOG/tree.txt" | head -3
+    exit 1
+}
+grep -q "picat animation" "$LOG/tree.txt" || {
+    echo "FAIL: the default title \"picat animation\" not found"
+    grep -i "picat" "$LOG/tree.txt" | head -3
+    exit 1
+}
+grep -q "unnamed" "$LOG/tree.txt" && {
+    echo "FAIL: an unnamed window exists"
+    exit 1
+}
+
 # ---- pixel validation ----
 if python3 - "$P1" "$P2" "$P3" "$R1" <<'EOF'
 import sys
