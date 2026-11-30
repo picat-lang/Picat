@@ -212,12 +212,14 @@ The 3D demo has the same pair: `test/animation_cube_check.sh` (with
 `test/animation_cubeballsdump.pi`) runs 120 frames, reads the last
 frame's framebuffer and writes `scratch/animation_cube_dump.ppm`; the
 check validates the six lit sphere hues (each by its exact channel
-signature, at least a thousand pixels), the dim gray wireframe cube,
-and a mostly black background:
+signature; the balls are 10x smaller than the original demo, so each
+renders as a 1-10 px cluster of sub-pixel mesh triangles and the check
+requires each hue to be present plus the ball total in a stable band),
+the dim gray wireframe cube, and a mostly black background:
 
 ```sh
 ./test/animation_cube_check.sh
-# PASS: 3D animation demo (640x480 PPM, six lit sphere hues, wireframe cube, GL via GLX, 120 frames)
+# PASS: 3D animation demo (640x480 PPM, six lit sphere hues as small dots, wireframe cube, GL via GLX, 120 frames)
 ```
 
 The 3D dump variant is also runnable by hand:

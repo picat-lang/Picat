@@ -58,10 +58,16 @@ fi
 # EXACT channel signatures, which survive any light factor (red and
 # green have two zero channels, purple and teal have two equal
 # channels plus one zero channel, steel is b>g>r, orange is r>g>b).
-# Each of the six ball-palette hues must cover at least 500 pixels (5
-# balls per hue, projected radii 9-26 px), the dim gray wireframe cube
-# (110,110,110) must be present, and the black background (the default
-# glClearColor) must cover most of the frame.
+# The balls are 10x smaller than the original demo (radii 0.06-0.105
+# model units -> projected radius 1.5-2.6 px at the dump camera), and a
+# sphere that small is a mesh of SUB-PIXEL triangles: a triangle draws
+# only when it covers a pixel center, so each ball renders as a 1-10 px
+# cluster and the per-hue count is position-random (measured: steel
+# 3-5, orange 1-4, green/red/purple/teal 27-54).  The check therefore
+# requires each hue to be PRESENT (>= 1 px) and the ball total to be in
+# a stable band (>= 60; measured 159-164 over four runs), the dim gray
+# wireframe cube (110,110,110) to be present, and the black background
+# (the default glClearColor) to cover most of the frame.
 if python3 - "$PPM" <<'EOF'
 import sys
 from collections import Counter
@@ -94,16 +100,19 @@ for i in range(0, len(px), 3):
     elif (r, g, b) == (0, 0, 0):
         cnt["bg"] += 1
 
+total = 0
 for name in ["steel", "orange", "green", "red", "purple", "teal"]:
     n = cnt.get(name, 0)
-    assert n >= 500, f"{name}: only {n} px"
+    assert n >= 1, f"{name}: absent"
+    total += n
+assert total >= 60, f"ball pixels only {total}"
 
 assert cnt.get("cube", 0) > 200, f"wireframe cube only {cnt.get('cube', 0)} px"
 bg = cnt.get("bg", 0)
 assert bg > w * h * 0.7, f"black background only {100*bg/(w*h):.1f}%"
 EOF
 then
-    echo "PASS: 3D animation demo (640x480 PPM, six lit sphere hues, wireframe cube, GL via GLX, 120 frames)"
+    echo "PASS: 3D animation demo (640x480 PPM, six lit sphere hues as small dots, wireframe cube, GL via GLX, 120 frames)"
     exit 0
 else
     echo "FAIL: pixel validation"

@@ -27,7 +27,7 @@ ball_colors = [[70,120,180], [230,126,34], [0,136,0], [204,0,0],
 
 % the scene: cube half-size, the ball radii and the per-frame speed range
 gl_s = 5.0.
-radii = [0.6, 0.75, 0.9, 1.05].
+radii = [0.06, 0.075, 0.09, 0.105].
 vmin = 0.05.      vmax = 0.12.
 
 % the main clauses are ordered MOST SPECIFIC FIRST: the first clause
