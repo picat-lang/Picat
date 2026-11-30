@@ -86,24 +86,27 @@ def close(a, b, t=30):
     return all(abs(x - y) <= t for x, y in zip(a, b))
 
 DARK_V = (58, 118, 58)
-LIGHT_V = (112, 182, 112)
-DARK_U = (92, 92, 110)
-LIGHT_U = (172, 172, 190)
+# the domain heat map: four blue shades for the undecided squares
+# (the lighter the more options the square had when decided)
+DOM8 = (150, 180, 230)
+DOM6 = (115, 150, 215)
+DOM4 = (85, 120, 195)
+DOM2 = (60, 90, 170)
 
 greens = 0
-unvisited = 0
+undecided = 0
 for r in range(1, 9):
     for c in range(1, 9):
         p = center(r, c)
-        if close(p, DARK_V) or close(p, LIGHT_V):
+        if close(p, DARK_V):
             greens += 1
-        elif close(p, DARK_U) or close(p, LIGHT_U):
-            unvisited += 1
+        elif close(p, DOM8) or close(p, DOM6) or close(p, DOM4) or close(p, DOM2):
+            undecided += 1
 
 # after 12 assignments: 11 green squares visible, the 12th covered by
-# the knight, the other 52 still the checkerboard
+# the knight, the other 52 still blue (the domain heat map)
 assert greens == 11, f"{greens} green squares, expected 11"
-assert unvisited == 52, f"{unvisited} unvisited squares, expected 52"
+assert undecided == 52, f"{undecided} undecided squares, expected 52"
 
 # the knight: the orange disc is present (it covers the 12th square)
 orange = sum(1 for o in range(0, len(px), 3)

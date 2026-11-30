@@ -196,6 +196,22 @@ instance by the library's matrix path and shown by scaling it back
 up from its hidden setup size) — and on esc/q the exit report
 (frames + fps) is printed and the process exits.
 
+PRUNING IS MADE VISIBLE by the domain sizes: before each decision the
+hook probes the remaining option count (`fd_size/1`) of the variable
+being labeled — the propagation has already pruned it — and (a) the
+knight's disc is scaled by it (the knight shrinks as the choices are
+pruned away, grows again on backtrack; radius = freedom × S/16), and
+(b) the decided square carries a four-bucket blue heat map shade of
+it (the lighter the blue, the more options the square still had when
+decided; the initial shading uses each square's knight-feasible
+position count, so the board starts as the freedom landscape: 2 at a
+corner, 4 at an edge, 8 in the middle).  The shade is recorded at
+DECISION time in call order — exact on the first descent, approximate
+when backtracking re-decides squares.  FD variables do NOT survive
+the global map's deep copy (`fd_size` on a copied var dies with
+`dvar_expected`), so only the hook's live variable can be probed:
+the other squares' live domains are unreachable.
+
 The window never exceeds the screen: the square size is clamped to
 `S = min(80, 768 // N)` px, so the board fits a 1024x768 display for
 any N (8x8 stays 640x640; 20x20 shrinks to 760x760; measured).

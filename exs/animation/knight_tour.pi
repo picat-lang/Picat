@@ -55,6 +55,18 @@
 %%
 %%     PICATPATH=lib2 emu/picat exs/animation/knight_tour.pi 8 6 12 out.ppm
 %%
+%% PRUNING IS MADE VISIBLE by the domain sizes: before each decision
+%% the hook probes the remaining option count (fd_size/1) of the
+%% variable being labeled and (a) scales the knight's disc by it -- the
+%% knight shrinks as the propagation prunes the choices away and grows
+%% again on backtrack -- and (b) shades the decided square by it (a
+%% four-bucket blue heat map: the lighter the blue, the more options
+%% the square still had when decided; heavily pruned squares go dark).
+%% The initial shading uses each square's knight-feasible position
+%% count.  The shade is recorded at DECISION time in call order, so it
+%% is exact on the first descent and approximate when backtracking
+%% re-decides squares.
+%%
 %% Interaction: esc or q in the window quits the animation (during
 %% the solve the solve then finishes without frames; during the walk
 %% the walk stops); on exit the process prints the exit report (the
@@ -88,20 +100,26 @@ tour(N, Pace, Limit, File) =>
     % the animation scene, built BEFORE the solve: the label hook
     % animates every assignment while the search runs
     Win = anim_open(N * S, N * S),
-    DarkU = anim_add_sprite(Win, 92, 92, 110, 'square'),
-    LightU = anim_add_sprite(Win, 172, 172, 190, 'square'),
-    % the visited sprite ids are ints: they round-trip through the
-    % global map (the hook re-marks from them; see the header)
-    DarkV = anim_add_sprite(Win, 58, 118, 58, 'square'),
-    LightV = anim_add_sprite(Win, 112, 182, 112, 'square'),
+    % the domain heat map: four blue shades, the lighter the more
+    % options the square still had when decided (the sprite ids are
+    % ints: they round-trip through the global map)
+    Dom8 = anim_add_sprite(Win, 150, 180, 230, 'square'),
+    Dom6 = anim_add_sprite(Win, 115, 150, 215, 'square'),
+    Dom4 = anim_add_sprite(Win, 85, 120, 195, 'square'),
+    Dom2 = anim_add_sprite(Win, 60, 90, 170, 'square'),
+    % the visited squares go green
+    GreenV = anim_add_sprite(Win, 58, 118, 58, 'square'),
     Knight = anim_add_sprite(Win, 230, 90, 30, 'disc'),
 
-    % the board: N*N square items, checkerboard shades; the sprite
-    % spans [-1,1] (2 units), so s = S/2 - 1 leaves a 2 px grid line
+    % the board: N*N square items shaded by the initial domain size
+    % (the knight-feasible position count: 2 at a corner, 8 in the
+    % middle); the sprite spans [-1,1] (2 units), so s = S/2 - 1
+    % leaves a 2 px grid line
     foreach (R in 1..N, C in 1..N)
         X = (C - 0.5) * S,
         Y = (R - 0.5) * S,
-        Uid = cond((R + C) mod 2 =:= 0, LightU, DarkU),
+        D0 = init_dom_size(R, C, N),
+        Uid = dom_shade(D0, Dom8, Dom6, Dom4, Dom2),
         _ = anim_add_item(Win, Uid, X, Y, S / 2 - 1)
     end,
     % the knight on the start square (added last: draws on top)
@@ -120,8 +138,11 @@ tour(N, Pace, Limit, File) =>
     put(GM, frames, 0),
     mono_ms(T0),
     put(GM, t0, T0),
-    put(GM, dark_v, DarkV),
-    put(GM, light_v, LightV),
+    put(GM, dom8, Dom8),
+    put(GM, dom6, Dom6),
+    put(GM, dom4, Dom4),
+    put(GM, dom2, Dom2),
+    put(GM, green_v, GreenV),
     put(GM, visited, []),
     put(GM, shown, []),
     % the board items sit at index CellBase - I in the newest-first
@@ -189,6 +210,10 @@ lb(V) =>
     GM = get_global_map(),
     K = GM.get(k),
     put(GM, k, K + 1),
+    % the pruning probe: the remaining option count of the variable
+    % being labeled (the propagation has already pruned it)
+    D = fd_size(V),
+    put(GM, curdom, D),
     indomain(V),
     J = to_integer(V),
     put(GM, visited, [J | GM.get(visited)]),
@@ -209,13 +234,25 @@ animate_assignment(K, J) =>
     S = GM.get(sq),
     Win = GM.get(win),
     Items = Win.get(items),
-    % the knight jumps to the destination
+    % the knight jumps to the destination; its size is the current
+    % decision's freedom (the remaining option count before the
+    % binding: the knight shrinks as the propagation prunes)
+    D = GM.get(curdom),
     Kit = Items[1],
     put(Kit, x, ((J - 1) mod N + 0.5) * S),
     put(Kit, y, ((J - 1) // N + 0.5) * S),
-    % the visited marks and the traversed-edge lines, re-applied from
-    % the lists of visited squares and departed squares
+    put(Kit, s, max(2.0, D * S / 16.0)),
+    % the decided square (the call index K: exact on the first
+    % descent) carries the heat-map shade of its freedom at decision
+    % time; the visited squares go green AFTER, so a square that is
+    % both decided and visited reads as green
+    if K >= 1 then
+        CB = GM.get(cellbase),
+        put(Items[CB - K], id, dom_shade(D, GM.get(dom8), GM.get(dom6),
+                                         GM.get(dom4), GM.get(dom2)))
+    end,
     apply_marks(Items, M, N, GM.get(cellbase)),
+    % the traversed-edge lines, re-applied from the departed squares
     apply_lines(Items, M, N, S),
     Pace = GM.get(pace),
     foreach (_ in 1..Pace)
@@ -241,14 +278,14 @@ animate_assignment(K, J) =>
 % (Cell_I sits at index CellBase - I in the newest-first items list)
 apply_marks(Items, M, N, CellBase) =>
     Visited = get_global_map().get(visited),
-    LightV = get_global_map().get(light_v),
-    DarkV = get_global_map().get(dark_v),
+    GreenV = get_global_map().get(green_v),
     foreach (I in Visited)
-        R = (I - 1) // N + 1,
-        C = (I - 1) mod N + 1,
-        Vid = cond((R + C) mod 2 =:= 0, LightV, DarkV),
-        put(Items[CellBase - I], id, Vid)
+        put(Items[CellBase - I], id, GreenV)
     end.
+
+% the heat-map shade for a remaining option count (four blue buckets)
+dom_shade(D, Dom8, Dom6, Dom4, Dom2) =
+    cond(D >= 7, Dom8, cond(D >= 5, Dom6, cond(D >= 3, Dom4, Dom2))).
 
 % re-apply the edge lines to a fresh window copy: the line item of
 % every departed square (the edges traversed this lap) is scaled back
@@ -354,6 +391,13 @@ report_and_close() =>
     printf("knight_tour: %w frames in %.2f s (%.1f fps)\n",
            F, Dt, F / Dt),
     anim_close(Win).
+
+% the initial domain size of a square: its knight-feasible position
+% count (2 at a corner, 3 at an edge, 4/6/8 in the middle)
+init_dom_size(R, C, N) = D =>
+    Ps = [(R+1,C+2),(R+1,C-2),(R-1,C+2),(R-1,C-2),
+          (R+2,C+1),(R+2,C-1),(R-2,C+1),(R-2,C-1)],
+    D = sum([1 : (R1,C1) in Ps, R1 >= 1, R1 =< N, C1 >= 1, C1 =< N]).
 
 computeDomain([],_I,_N) => true.
 computeDomain([V|Vs],I,N) =>
