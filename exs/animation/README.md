@@ -494,11 +494,27 @@ when the cells are tiny).  The other calls: `show_matrix(M, Opts)`
 default "picat matrix"; a reused window keeps its name), `wait = Ms`
 waits up to Ms ms after showing, Ms < 0 = until a key), `wait_key[, Ms]` (block until ANY key is pressed — gl3d_poll
 now records every keysym under `last_key`, consumed by wait_key; the
-1-arg form gives up after Ms ms), `mat_close` (destroy the window) and
+1-arg form gives up after Ms ms), `mat_sleep(Ms)` (sleep up to Ms ms
+WHILE servicing the window's event loop, so a resize is redrawn live;
+Ms < 0 = until esc/q), `mat_close` (destroy the window) and
 `mat_win() = Win` (the active window or 0, for tests/dumps).
 `exs/animation/matshow_demo.pi` walks four overwrites: a symbol
 matrix, a numeric array-of-arrays, the same symbols again (the colors
-kept) and a timed wait.
+kept) and a mat_sleep wait.
+
+* The window can be RESIZED: a resize discards the X window's
+  contents, so matshow remembers the last matrix and redraws it with
+  the new geometry (the cells rescale) whenever a size change is
+  detected — in wait_key's event loop, in mat_sleep's sleep, or on
+  the next show_matrix call.  X11 can redraw the window ONLY from an
+  event loop: a resize while the program does not poll (e.g. a plain
+  `sleep_ms`) leaves the window black until the program's next
+  polling call — keep the window up with `mat_sleep(Ms)` (or
+  `wait_key`), not `sleep_ms`.  The live-resize check
+  [`test/matshow_live_resize.sh`](../../test/matshow_live_resize.sh)
+  (with [`test/matshow_live_resize.pi`](../../test/matshow_live_resize.pi))
+  validates the VISIBLE pixels (xwd of the real window) after single,
+  drag-flood and mat_sleep resizes on a real X display.
 
 * The map literal `{wait = 60}` is a TUPLE in this Picat, not a map —
   options are built with `new_map([wait = 60])`; `Map.get(K)` on an

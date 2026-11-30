@@ -34,7 +34,10 @@ bin/picat    the interpreter (dynamically linked, -O3)
 bin/satshim  helper for handing large CNFs to external SAT solvers
 bin/fdn_hook.pi
 lib2/        the runtime modules of the experimental branch
-             (satext, pb, udf, par, ...)
+             (satext, pb, udf, par, ..., the animation libraries
+             anim2d/gl3d/plot2d/matshow)
+exs/         the example programs (sources; compiled .qi files are
+             not shipped -- Picat compiles the .pi at load time)
 README.md    this file
 ```
 
@@ -47,8 +50,14 @@ loadable):
 ```
 tar xzf picat-experimental-linux64-@COMMIT@.tgz
 cd picat-experimental-linux64-@COMMIT@
-./picat examples/hello.pi        # or any .pi file
+./picat exs/animation/matshow_demo.pi   # the matrix shower (needs an
+                                        # X display; try resizing the
+                                        # window while it runs)
+./picat exs/opengl/gltri.pi             # the GLX demo
 ```
+
+The launcher prepends this distribution's `lib2` to `PICATPATH`; an
+existing `PICATPATH` is preserved after it.
 
 The launcher prepends this distribution's `lib2` to `PICATPATH`; an
 existing `PICATPATH` is preserved after it.

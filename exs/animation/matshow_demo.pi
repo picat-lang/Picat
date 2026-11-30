@@ -5,9 +5,12 @@
 %% array of arrays -- the ramp colors the numbers proportionally),
 %% then the same symbols again in a new pattern (a list of arrays --
 %% a and b keep their colors, the palette is cached across calls), and
-%% finally a timed wait (wait_key(1500) gives up after 1.5 s if no key
-%% arrives; a real key press releases the wait immediately).  esc/q in
-%% the window also release the wait.  mat_close destroys the window.
+%% finally a timed wait (mat_sleep(1500) sleeps 1.5 s WHILE servicing
+%% the window's event loop -- THE WAY TO KEEP THE WINDOW UP: a resize
+%% is redrawn live during it, which a plain sleep_ms cannot do, since
+%% X11 redraws the window only from an event loop).  esc/q in the
+%% window also release the wait.  mat_close destroys the window.
+%% Try resizing the window while it runs: the content rescales.
 %%
 %% Run it with a display (native-only like anim2d):
 %%   emu/picat exs/animation/matshow_demo.pi
@@ -32,7 +35,7 @@ main =>
     show_matrix([[c,c,b,a,a,b,c,c],
                  [c,b,a,c,c,a,b,c]]),
     wait_key(1200),
-    % 4. a timed wait: a key press (or esc/q) releases it early
+    % 4. the event-serviced sleep: resizes are redrawn live during it
     show_matrix([[b,b],[a,a]]),
-    wait_key(1500),
+    mat_sleep(1500),
     mat_close.

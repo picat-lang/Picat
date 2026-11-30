@@ -14,8 +14,10 @@
 #      dynamic binary and requires glibc >= 2.38 + libstdc++ (see
 #      tools/release-README.md.in)
 #   2. stages the binary, the fdn_hook.pi file that must sit next to it,
-#      the runtime modules of lib2/, a `picat` wrapper that sets
-#      PICATPATH relative to itself, and a release README
+#      the runtime modules of lib2/, the EXAMPLES (the exs/ sources,
+#      .pi + .md, without the compiled .qi build artifacts), a `picat`
+#      wrapper that sets PICATPATH relative to itself, and a release
+#      README
 #   3. packs everything as releases/picat-experimental-linux64-<commit>.tgz
 #      (the commit is the HEAD the binary was built at; when the tgz is
 #      cut as part of a commit, the name lags one commit behind the
@@ -62,11 +64,14 @@ echo "== README download link: $DL_URL"
 
 echo "== staging"
 rm -rf "$STAGE"
-mkdir -p "$STAGE/$PKGDIR/bin" "$STAGE/$PKGDIR/lib2"
+mkdir -p "$STAGE/$PKGDIR/bin" "$STAGE/$PKGDIR/lib2" "$STAGE/$PKGDIR/exs"
 cp "$EMU/picat" "$STAGE/$PKGDIR/bin/picat"
 cp "$EMU/fdn_hook.pi" "$STAGE/$PKGDIR/bin/fdn_hook.pi"
 cp "$EMU/satshim" "$STAGE/$PKGDIR/bin/satshim"
 cp "$REPO"/lib2/*.pi "$STAGE/$PKGDIR/lib2/"
+# the examples: the full exs/ tree minus the compiled .qi artifacts
+cp -r "$REPO/exs/." "$STAGE/$PKGDIR/exs/"
+find "$STAGE/$PKGDIR/exs" -name "*.qi" -delete
 strip "$STAGE/$PKGDIR/bin/picat" "$STAGE/$PKGDIR/bin/satshim"
 
 cat > "$STAGE/$PKGDIR/picat" <<EOF
@@ -104,6 +109,10 @@ timeout 60 bash -c "'$P' '$CHECK/cptest.pi' | grep -q 3" && echo "  cp example: 
 
 printf 'import satext.\nmain => true.\n' > "$CHECK/modtest.pi"
 timeout 60 bash -c "'$P' '$CHECK/modtest.pi' >/dev/null 2>&1" && echo "  lib2 module via wrapper: rc 0" || { echo "  FAIL: lib2 module"; fail=1; }
+
+# the examples: shipped and runnable from the unpacked copy
+[ -f "$CHECK/$PKGDIR/exs/animation/matshow_demo.pi" ] && echo "  examples shipped: ok" || { echo "  FAIL: examples not shipped"; fail=1; }
+[ -f "$CHECK/$PKGDIR/exs/opengl/gltri.pi" ] || { echo "  FAIL: gltri example missing"; fail=1; }
 printf 'import no_such_module_zz.\nmain => true.\n' > "$CHECK/broken.pi"
 timeout 10 "$P" -c "$CHECK/broken.pi" >/dev/null 2>&1 && { echo "  FAIL: -c broken file"; fail=1; } || echo "  -c broken file (failed import): rc 1"
 

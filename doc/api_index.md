@@ -168,6 +168,7 @@ module — documented in the guides and the example-folder READMEs).
 | `udf.define(Head, Body)` | udf | register a user function for use inside constraints | [guide](udf.md#the-api) |
 | `udf.evaluate(Term)` | udf | evaluate a `$`-quoted udf call outside a constraint | [guide](udf.md#the-api) |
 | `wait_key[, Ms]` | matshow | block until any key is pressed (esc/q also close-flag the window; the key is consumed); the 1-arg form gives up after Ms ms (Ms < 0 = forever) | [guide](matshow.md) · [source](../lib2/matshow.pi) |
+| `mat_sleep(Ms)` | matshow | sleep up to Ms ms (Ms < 0 = until esc/q) WHILE servicing the window's event loop, so a resize is redrawn live; the way to keep the window up (a plain sleep_ms services no events) | [guide](matshow.md) · [source](../lib2/matshow.pi) |
 | `wall_ms() = T` | par | the wall clock (ms) | [guide](parblock.md#data-parallel-thread-layer-pp) · [source](../lib2/par.pi#L19) |
 | `write_dimacs(File, Clauses)` | satext | write a DIMACS CNF file | [guide](satext.md#selecting-a-solver) · [source](../lib2/satext.pi#L39) |
 

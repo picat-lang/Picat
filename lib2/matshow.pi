@@ -39,6 +39,17 @@
 %%                               also close-flag the window); the
 %%                               1-arg form gives up after Ms ms
 %%                               (Ms < 0 = wait forever)
+%%   mat_sleep(Ms)            -- sleep up to Ms ms (Ms < 0 = until
+%%                               Esc/q) WHILE servicing the window's
+%%                               event loop, so a resize is redrawn
+%%                               live; a no-window call falls back to
+%%                               a plain sleep.  THE WAY TO KEEP THE
+%%                               WINDOW UP: X11 can redraw the window
+%%                               only from an event loop, so a resize
+%%                               during a plain sleep (timex's
+%%                               sleep_ms) cannot be redrawn until
+%%                               the program's next polling call
+%%                               (wait_key, mat_sleep, show_matrix)
 %%   mat_close                -- destroy the window (a no-op if none)
 %%   mat_win() = Win          -- the active window, or 0 (tests/dumps)
 %%
@@ -286,28 +297,14 @@ ms_wait(Win, Ms) = Key =>
         if anim_quit(Win) then
             K[1] := -1
         else
-            Lk = Win.get(last_key),
+            Lk = get(Win, last_key, 0),
             if Lk != 0 then
                 K[1] := Lk
             end
         end,
         % a resize discards the window's contents: redraw the last
         % matrix with the new geometry (the cells rescale)
-        [W, H] = anim_size(Win),
-        DW = Win.get(drawn_w),
-        DH = Win.get(drawn_h),
-        if W != DW ; H != DH then
-            % store the updated copy back FIRST so the redraw's
-            % ms_render sees the current size (its own fetch would
-            % otherwise get the stale stored one)
-            put(get_global_map(), anim_last_win, Win),
-            Mat = get(get_global_map(), ms_mat, 0),
-            if Mat != 0 then
-                ms_render(Mat, "")
-            end,
-            put(Win, drawn_w, W),
-            put(Win, drawn_h, H)
-        end,
+        ms_redraw_if_resized(Win),
         mono_ms(T1),
         K[2] := T1 - T0
     end,
@@ -322,6 +319,54 @@ ms_wait(Win, Ms) = Key =>
         put(get_global_map(), anim_last_win, Win2)
     end,
     Key = K[1].
+
+% the resize redraw: if the window's size changed since the last
+% render, re-render the remembered matrix with the new geometry (the
+% cells rescale); the loop's updated copy is stored back FIRST so the
+% redraw's ms_render sees the current size (its own fetch would
+% otherwise get the stale stored one)
+ms_redraw_if_resized(Win) =>
+    [W, H] = anim_size(Win),
+    DW = get(Win, drawn_w, -1),
+    DH = get(Win, drawn_h, -1),
+    if W != DW ; H != DH then
+        put(get_global_map(), anim_last_win, Win),
+        Mat = get(get_global_map(), ms_mat, 0),
+        if Mat != 0 then
+            ms_render(Mat, "")
+        end,
+        put(Win, drawn_w, W),
+        put(Win, drawn_h, H)
+    end.
+
+% sleep up to Ms ms (Ms < 0 = until Esc/q closes the window) WHILE
+% servicing the window's event loop, so a resize is redrawn live; a
+% no-window call falls back to a plain sleep.  THE WAY TO KEEP THE
+% WINDOW UP: X11 can redraw the window only from an event loop, so a
+% resize during a plain sleep (timex's sleep_ms) cannot be redrawn
+% until the program's next polling call
+mat_sleep(Ms) =>
+    GM = get_global_map(),
+    Win = get(GM, anim_last_win, 0),
+    if Win == 0 then
+        sleep_ms(Ms)
+    else
+        mono_ms(T0),
+        El = new_array(2),
+        El[1] := 0,
+        El[2] := 0,
+        Limit = cond(Ms < 0, 999999999999, Ms),
+        while (El[1] =:= 0, El[2] < Limit)
+            anim_poll(Win),
+            if anim_quit(Win) then
+                El[1] := 1
+            else
+                ms_redraw_if_resized(Win)
+            end,
+            mono_ms(T1),
+            El[2] := T1 - T0
+        end
+    end.
 
 mat_close =>
     GM = get_global_map(),

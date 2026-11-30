@@ -39,8 +39,12 @@ example walks it:
 - **resizing** — the window can be resized: a resize discards the X
   window's contents, so matshow remembers the last matrix and redraws
   it with the new geometry (the cells rescale) whenever a size change
-  is detected — in wait_key's event loop, or on the next show_matrix
-  call.
+  is detected — in wait_key's event loop, in mat_sleep's
+  event-serviced sleep, or on the next show_matrix call. X11 can
+  redraw the window ONLY from an event loop: a resize while the
+  program does not poll (e.g. a plain `sleep_ms`) leaves the window
+  black until the program's next polling call — keep the window up
+  with `mat_sleep(Ms)` (or `wait_key`), not `sleep_ms`.
 
 ## The calls
 
@@ -50,6 +54,7 @@ example walks it:
 | `show_matrix(M, Opts)` | the same with options (a map): `title = T` names the window when matshow opens it (the default `picat matrix`), `wait = Ms` waits up to Ms ms after showing (`Ms < 0` = until a key) |
 | `wait_key` | block until any key is pressed (esc/q also set the window's quit flag); the key is consumed, so the next wait waits for a NEW key |
 | `wait_key(Ms)` | the same, giving up after Ms ms (`Ms < 0` = wait forever); the window's `last_key` records every key press ([gl3d](gl3d.md)'s `gl3d_poll` fills it) |
+| `mat_sleep(Ms)` | sleep up to Ms ms (`Ms < 0` = until esc/q) WHILE servicing the window's event loop, so a resize is redrawn live; the way to keep the window up (a plain `sleep_ms` services no events) |
 | `mat_close` | destroy the window (a no-op if none is open) |
 | `mat_win() = Win` | the active window, or 0 (for tests and `anim_dump`) |
 

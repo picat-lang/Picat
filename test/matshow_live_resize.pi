@@ -1,0 +1,51 @@
+%% border), lets matshow's redraw fire during wait_key, and stays up
+%% so the driver script can xwd the VISIBLE window content before and
+%% after.  Three modes:
+%%   single  -- one XResizeWindow from 1024x1024 to 500x400, the
+%%              redraw fires inside wait_key
+%%   drag    -- 20 shrinking steps with short sleeps, flooding the
+%%              event queue like an interactive WM drag
+%%   matsleep -- one XResizeWindow, the redraw must fire inside
+%%              mat_sleep (the event-serviced sleep), which is the
+%%              documented way to keep the window up: a resize during
+%%              a plain sleep_ms cannot be redrawn
+%% The driver test/matshow_live_resize.sh runs this under $DISPLAY,
+%% captures with xwd, and validates the pixels.
+
+import matshow.
+import so.
+import timex.
+
+main([Mode]) =>
+    show_matrix([[a,b],[b,a]]),
+    Win = mat_win(),
+    so_open("libX11.so.6", X11),
+    so_sym(X11, "XResizeWindow", FResize),
+    so_sym(X11, "XSync", FSync),
+    Dpy = Win.get(dpy),
+    XWin = Win.get(win),
+    % phase A: the un-resized frame is up and visible; the driver
+    % xwd's it here
+    sleep_ms(3000),
+    if Mode == "drag" then
+        % a WM drag: many ConfigureNotify events in a flood
+        foreach (S in 1..20)
+            Wi = 1024 - round((1024 - 500) * S / 20),
+            Hi = 1024 - round((1024 - 400) * S / 20),
+            so_call(int, FResize, [$p(Dpy), $p(XWin), $i(Wi), $i(Hi)], _),
+            so_call(void, FSync, [$p(Dpy), $i(0)], _),
+            sleep_ms(40)
+        end
+    else
+        so_call(int, FResize, [$p(Dpy), $p(XWin), $i(500), $i(400)], _),
+        so_call(void, FSync, [$p(Dpy), $i(0)], _)
+    end,
+    % the redraw fires inside the event-serviced wait
+    if Mode == "matsleep" then
+        mat_sleep(5000)
+    else
+        wait_key(4000)
+    end,
+    % phase B: the driver xwd's the resized + redrawn window here
+    sleep_ms(3000),
+    mat_close.
