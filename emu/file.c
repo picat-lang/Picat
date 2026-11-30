@@ -3449,7 +3449,7 @@ int pp_str_to_c_str(BPLONG lst, char *buf, BPLONG buf_size) {
     }
     buf[0] = '\0';
     DEREF(lst);
-    if (ISATOM(lst)) {
+    if (ISATOM(lst) && lst != nil_sym) {
         atom = GET_ATM_SYM_REC(lst);
         used = GET_LENGTH(atom);
         if (used >= buf_size) goto too_long;
