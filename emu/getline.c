@@ -4,6 +4,7 @@
 #include "term.h"
 #ifndef WIN32
 #include <sys/ioctl.h>
+#include <dirent.h>
 #endif
 #include  <stdio.h>
 extern char *string_in;
@@ -122,6 +123,7 @@ static char *hist_page();  /* move several history entries in one go */
 static void gl_kill_word();  /* kill the word before the cursor */
 static void gl_hist_jump();  /* load a history entry and redraw */
 static int gl_word_char();  /* chars that make up an atom name */
+static void gl_match_add();  /* add a sorted, deduped completion match */
 static char *hist_save(char *);  /* makes copy of a string, without NL */
 
 static void search_addchar(int);  /* increment search string */
@@ -710,30 +712,50 @@ bp_getline(prompt)
                 if (c == '[') {
                     c = gl_getc();
                     if (c >= '0' && c <= '9') {
-                        /* a parameterized sequence: digits, optional
-                           ;params, then '~' (the terminator is consumed) */
-                        tmp = 0;
+                        /* a parameterized sequence: the base code, optional
+                           ;modifier params (3 = Alt, 5 = Ctrl), then the final
+                           char ('~' for tilde codes, 'D'/'C'/'H'/'F' for the
+                           letter codes) */
+                        int base = 0, param = 0, in_param = 0;
                         for (;;) {
-                            if (c >= '0' && c <= '9')
-                                tmp = tmp * 10 + (c - '0');
-                            else if (c == ';')
-                                ;
+                            if (c >= '0' && c <= '9') {
+                                if (in_param)
+                                    param = param * 10 + (c - '0');
+                                else
+                                    base = base * 10 + (c - '0');
+                            } else if (c == ';')
+                                in_param = 1;
                             else
                                 break;
                             c = gl_getc();
                         }
-                        switch (tmp) {
-                        case 1: case 7:  /* Home */
-                            gl_fixup(gl_prompt, -1, 0);
-                            break;
-                        case 2:          /* Insert */
-                            gl_overwrite = !gl_overwrite;
-                            break;
-                        case 3:          /* Delete */
-                            gl_del(0);
+                        switch (base) {
+                        case 1: case 7:  /* Home, or the base-1 arrow forms */
+                            if (c == 'D') {
+                                if (param == 3 || param == 5)
+                                    gl_word(-1);      /* alt-left / ctrl-left */
+                                else if (param == 0)
+                                    gl_fixup(gl_prompt, -1, (gl_pos > 0)? gl_u8_prev(gl_pos) : -1);
+                            } else if (c == 'C') {
+                                if (param == 3 || param == 5)
+                                    gl_word(1);       /* alt-right / ctrl-right */
+                                else if (param == 0)
+                                    gl_fixup(gl_prompt, -1, (gl_pos < gl_cnt)? gl_u8_next(gl_pos) : gl_cnt+1);
+                            } else if (c == '~' || c == 'H')
+                                gl_fixup(gl_prompt, -1, 0);   /* Home */
+                            else if (c == 'F')
+                                gl_fixup(gl_prompt, -1, gl_cnt);  /* End */
                             break;
                         case 4: case 8:  /* End */
                             gl_fixup(gl_prompt, -1, gl_cnt);
+                            break;
+                        case 2:          /* Insert */
+                            if (c == '~' && param == 0)
+                                gl_overwrite = !gl_overwrite;
+                            break;
+                        case 3:          /* Delete */
+                            if (c == '~' && param == 0)
+                                gl_del(0);
                             break;
                         case 5:          /* PageUp */
                             gl_hist_jump(-10);
@@ -1276,6 +1298,86 @@ static int gl_screen_width()
     return gl_termw;
 }
 
+#define GL_FS_POOL 32768
+
+static char gl_fs_pool[GL_FS_POOL];  /* copies of file-name candidates */
+static int gl_fs_pool_used;
+
+static char *gl_fs_name(name, len)
+    char *name;
+    int len;
+/* copy a file-name candidate into the pool (the pool is reset per TAB
+   press, so the copies live until the next completion) */
+{
+    char *p;
+
+    if (gl_fs_pool_used + len + 1 > GL_FS_POOL) return 0;
+    p = gl_fs_pool + gl_fs_pool_used;
+    memcpy(p, name, len);
+    p[len] = '\0';
+    gl_fs_pool_used += len + 1;
+    return p;
+}
+
+static void gl_add_file_names(dir, word, wlen)
+    char *dir, *word;
+    int wlen;
+/* add the module file names in dir that start with the word (the .pi/.qi
+   base names) */
+{
+    DIR *d;
+    struct dirent *e;
+    char *name;
+    int len;
+
+    d = opendir(dir);
+    if (d == 0) return;
+    while ((e = readdir(d)) != 0) {
+        name = e->d_name;
+        len = strlen(name);
+        if (len < 4 || len > 200) continue;
+        if (strcmp(name + len - 3, ".pi") == 0 ||
+            strcmp(name + len - 3, ".qi") == 0)
+            len -= 3;
+        else
+            continue;
+        if (len < wlen || strncmp(name, word, wlen) != 0) continue;
+        name = gl_fs_name(name, len);
+        if (name) gl_match_add(name);
+    }
+    closedir(d);
+}
+
+static void gl_fs_candidates(word, wlen)
+    char *word;
+    int wlen;
+/* module file names for the import completion: the current folder and
+   the folders in the PICATPATH environment variable */
+{
+    char *path, *p, *q;
+    char dir[BUF_SIZE];
+    int len;
+
+    gl_add_file_names(".", word, wlen);
+    /* the VM rewrites PICATPATH to its first component at startup and
+       keeps the full list in PICATPATH_LIST (see init.c) */
+    path = getenv("PICATPATH_LIST");
+    if (path == 0) path = getenv("PICATPATH");
+    if (path == 0) return;
+    p = path;
+    while (*p) {
+        q = strchr(p, ':');
+        if (q == 0) q = p + strlen(p);
+        len = (int)(q - p);
+        if (len > 0 && len < BUF_SIZE - 2) {
+            memcpy(dir, p, len);
+            dir[len] = '\0';
+            gl_add_file_names(dir, word, wlen);
+        }
+        p = (*q) ? q + 1 : q;
+    }
+}
+
 static void gl_match_add(name)
     char *name;
 /* keep gl_matches sorted by name, without duplicates */
@@ -1303,7 +1405,8 @@ static void gl_collect_matches(word, wlen, import_context)
     int wlen, import_context;
 /* scan the symbol table: all loaded predicates, functions and builtins
    (arity > 0, or 0-ary with an entry point); in an import context the
-   module names (plain atoms) instead */
+   module names instead: the loaded modules (plain atoms) plus the
+   module file names in the current folder and the PICATPATH folders */
 {
     static char *gl_keywords[] = {
         "import", "include", "module", "end_module", "table", "tablemode", "index",
@@ -1315,10 +1418,13 @@ static void gl_collect_matches(word, wlen, import_context)
     SYM_REC_PTR sym_ptr;
 
     gl_n_matches = 0;
+    gl_fs_pool_used = 0;                     /* reset the file-name pool */
     if (!import_context) {
         for (kw = gl_keywords; *kw != 0; kw++)
             if (strncmp(*kw, word, wlen) == 0)
                 gl_match_add(*kw);
+    } else {
+        gl_fs_candidates(word, wlen);
     }
     for (b = 0; b < BUCKET_CHAIN; b++) {
         sym_ptr = sym_hash_table[b];

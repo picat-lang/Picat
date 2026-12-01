@@ -486,6 +486,7 @@ on TAB.  The full key list:
 | ctrl-R / ctrl-S | incremental history search back / forward; repeat to cycle matches; typing extends the pattern, ctrl-H/DEL unwinds a char, esc (or ctrl-P/ctrl-N) leaves the search, enter accepts |
 | left / right arrows (or ctrl-B / ctrl-F) | cursor left / right (UTF-8 aware) |
 | esc-f / esc-b | cursor one word right / left |
+| alt-right / alt-left (or ctrl-right / ctrl-left) | cursor one word right / left (`esc[1;3C`/`esc[1;3D`, `esc[1;5C`/`esc[1;5D`) |
 | ctrl-A / ctrl-E | cursor to line start / end |
 | Home / End | cursor to line start / end (also `esc[H`/`esc[F`, `esc[1~`/`esc[4~` and application-mode `escOH`/`escOF` forms) |
 | Delete | delete the char at the cursor (`esc[3~`) |
@@ -506,7 +507,10 @@ interpreted predicates) and the compiler keywords.  The longest common
 prefix of the matches is inserted; when nothing more can be inserted and
 more than one name matches, the matches are listed in columns (capped at
 60).  After the keyword `import`, module names are completed from the
-currently loaded modules.  A word starting with an uppercase letter is a
+currently loaded modules AND from the module file names (the `.pi`/`.qi`
+base names) in the current folder and in the folders of the path — the
+full list is `PICATPATH_LIST` when set (the VM rewrites `PICATPATH` to
+its first component at startup), else `PICATPATH`.  A word starting with an uppercase letter is a
 variable and TAB behaves as tabstops there.  Script runs (`picat file.pi`)
 bypass the editor entirely.  Check: [test/completion_check.sh](test/completion_check.sh)
 (drives a real pty).
