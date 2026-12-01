@@ -123,7 +123,10 @@ static char *hist_next();  /* return ptr to next item */
 static char *hist_prev();  /* return ptr to prev item */
 static char *hist_page();  /* move several history entries in one go */
 static void gl_kill_word();  /* kill the word before the cursor */
+static void gl_kill_word_alt();  /* alt-backspace: kill back to the
+                                    previous word, non-word chars included */
 static void gl_hist_jump();  /* load a history entry and redraw */
+static void gl_undo_push();  /* save the line state on the undo stack */
 static int gl_word_char();  /* chars that make up an atom name */
 static void gl_match_add();  /* add a sorted, deduped completion match */
 static char *hist_save(char *);  /* makes copy of a string, without NL */
@@ -152,6 +155,21 @@ static int gl_u8_prev(int);  /* boundary of previous char in gl_buf */
 static int gl_u8_snap(int);  /* round a byte offset down to a boundary */
 static void gl_addbytes(const char *, int);  /* insert one encoded char */
 static void search_addstr(const char *, int);  /* add one char to search */
+
+/*
+ * Undo support.
+ *
+ * The line state (buffer + cursor) is saved on a stack before every
+ * modifying action; ^_ (what ctrl-shift-- sends in a terminal) pops the
+ * stack and restores the saved state.  Consecutive character inserts
+ * share one undo entry, so undo after typing "hello" removes the whole
+ * run; any other key starts a new group.
+ */
+#define GL_UNDO_MAX 32
+static char gl_undo_buf[GL_UNDO_MAX][BUF_SIZE];
+static int gl_undo_pos[GL_UNDO_MAX];
+static int gl_undo_cnt;        /* the number of states on the stack */
+static int gl_undo_ins_group;  /* the last key was a character insert */
 
 /************************ nonportable part *********************************/
 
@@ -591,7 +609,7 @@ char *
 bp_getline(prompt)
     char *prompt;
 {
-    int c, loc, tmp, n, i;
+    int c, loc, tmp, n, i, prev_ins;
     char seq[4];
 
 #ifdef __unix__
@@ -601,11 +619,15 @@ bp_getline(prompt)
     gl_init();
     gl_prompt = (prompt)? prompt : "";
     gl_buf[0] = 0;
+    gl_undo_cnt = 0;             /* a fresh line: a fresh undo history */
+    gl_undo_ins_group = 0;
     if (gl_in_hook)
         gl_in_hook(gl_buf);
     gl_fixup(gl_prompt, -2, BUF_SIZE);
     while ((c = gl_getc()) >= 0) {
         gl_extent = 0;  /* reset to full extent */
+        prev_ins = gl_undo_ins_group;  /* was the previous key an insert? */
+        gl_undo_ins_group = 0;         /* non-insert keys start a new group */
         if (c >= 0x80) {  /* first byte of a UTF-8 encoded character */
             n = gl_u8_seqlen(c);
             seq[0] = (char)c;
@@ -618,8 +640,11 @@ bp_getline(prompt)
             if (n > 0 && i == n && gl_u8_decode(seq, n, &tmp) == n) {
                 if (gl_search_mode)
                     search_addstr(seq, n);
-                else
+                else {
+                    if (!prev_ins) gl_undo_push();
+                    gl_undo_ins_group = 1;
                     gl_addbytes(seq, n);
+                }
             } else {
                 gl_putc('\007');  /* malformed UTF-8, drop it */
             }
@@ -628,8 +653,11 @@ bp_getline(prompt)
         } else if (isprint(c)) {
             if (gl_search_mode)
                 search_addchar(c);
-            else
+            else {
+                if (!prev_ins) gl_undo_push();
+                gl_undo_ins_group = 1;
                 gl_addchar(c);
+            }
         } else {
             if (gl_search_mode) {
                 if (c == '\033' || c == '\016' || c == '\020') {
@@ -668,6 +696,7 @@ bp_getline(prompt)
                     printf("\n");
                     exit(0);
                 } else {
+                    gl_undo_push();
                     gl_del(0);
                 }
                 break;
@@ -676,7 +705,7 @@ bp_getline(prompt)
             case '\006':  /* ^F */
                 gl_fixup(gl_prompt, -1, (gl_pos < gl_cnt)? gl_u8_next(gl_pos) : gl_cnt+1);
                 break;
-            case '\010': case '\177': gl_del(-1);  /* ^H and DEL */
+            case '\010': case '\177': gl_undo_push(); gl_del(-1);  /* ^H and DEL */
                 break;
             case '\t':  /* TAB */
                 if (gl_tab_hook) {
@@ -686,11 +715,12 @@ bp_getline(prompt)
                         gl_fixup(gl_prompt, loc, tmp);
                 }
                 break;
-            case '\013': gl_kill(gl_pos);  /* ^K */
+            case '\013': gl_undo_push(); gl_kill(gl_pos);  /* ^K */
                 break;
             case '\014': gl_redraw();  /* ^L */
                 break;
             case '\016':  /* ^N */
+                gl_undo_push();
                 strcpy(gl_buf, hist_next());
                 if (gl_in_hook)
                     gl_in_hook(gl_buf);
@@ -699,6 +729,7 @@ bp_getline(prompt)
             case '\017': gl_overwrite = !gl_overwrite;  /* ^O */
                 break;
             case '\020':  /* ^P */
+                gl_undo_push();
                 strcpy(gl_buf, hist_prev());
                 if (gl_in_hook)
                     gl_in_hook(gl_buf);
@@ -708,13 +739,22 @@ bp_getline(prompt)
                 break;
             case '\023': search_forw(1);  /* ^S */
                 break;
-            case '\024': gl_transpose();  /* ^T */
+            case '\024': gl_undo_push(); gl_transpose();  /* ^T */
                 break;
-            case '\025': gl_kill(0);  /* ^U */
+            case '\025': gl_undo_push(); gl_kill(0);  /* ^U */
                 break;
-            case '\027': gl_kill_word();  /* ^W */
+            case '\027': gl_undo_push(); gl_kill_word();  /* ^W */
                 break;
-            case '\031': gl_yank();  /* ^Y */
+            case '\031': gl_undo_push(); gl_yank();  /* ^Y */
+                break;
+            case '\037':  /* ^_ (what ctrl-shift-- sends): undo */
+                if (gl_undo_cnt > 0) {
+                    gl_undo_cnt--;
+                    strcpy(gl_buf, gl_undo_buf[gl_undo_cnt]);
+                    gl_pos = gl_undo_pos[gl_undo_cnt];
+                    gl_fixup(gl_prompt, -2, gl_pos);
+                } else
+                    gl_putc('\007');
                 break;
             case '\033':  /* ansi escape sequences */
                 c = gl_getc();
@@ -823,6 +863,9 @@ bp_getline(prompt)
                     default: gl_putc('\007');
                         break;
                     }
+                } else if (c == '\177' || c == '\010') {
+                    gl_undo_push();
+                    gl_kill_word_alt();  /* alt-backspace */
                 } else if (c == 'f' || c == 'F') {
                     gl_word(1);
                 } else if (c == 'b' || c == 'B') {
@@ -1033,6 +1076,50 @@ gl_kill_word()
     for (i = wstart; i + len <= gl_cnt; i++)
         gl_buf[i] = gl_buf[i+len];
     gl_fixup(gl_prompt, wstart, wstart);
+}
+
+static void
+gl_kill_word_alt()
+/* alt-backspace (ESC DEL / ESC ^H): kill back to the start of the
+   previous word; the non-word characters between the cursor and the
+   word are killed too, so a press always deletes something while there
+   is text before the cursor (like bash's backward-kill-word).  The
+   text goes to the kill buffer for ctrl-Y yank-back. */
+{
+    int wstart, i, len;
+
+    wstart = gl_pos;
+    while (wstart > 0 && !gl_word_char((int)(unsigned char)gl_buf[wstart-1]))
+        wstart--;                     /* the non-word chars first */
+    while (wstart > 0 && gl_word_char((int)(unsigned char)gl_buf[wstart-1]))
+        wstart--;                     /* then the word itself */
+    if (wstart == gl_pos) {
+        gl_putc('\007');
+        return;
+    }
+    len = gl_pos - wstart;
+    strncpy(gl_killbuf, gl_buf + wstart, len);
+    gl_killbuf[len] = '\0';
+    for (i = wstart; i + len <= gl_cnt; i++)
+        gl_buf[i] = gl_buf[i+len];
+    gl_fixup(gl_prompt, wstart, wstart);
+}
+
+static void
+gl_undo_push()
+/* save the current line state on the undo stack; called BEFORE a
+   modifying action */
+{
+    if (gl_undo_cnt == GL_UNDO_MAX) {
+        memmove(gl_undo_buf[0], gl_undo_buf[1],
+                (GL_UNDO_MAX - 1) * BUF_SIZE);
+        memmove(gl_undo_pos, gl_undo_pos + 1,
+                (GL_UNDO_MAX - 1) * sizeof(int));
+        gl_undo_cnt--;
+    }
+    strcpy(gl_undo_buf[gl_undo_cnt], gl_buf);
+    gl_undo_pos[gl_undo_cnt] = gl_pos;
+    gl_undo_cnt++;
 }
 
 static void
@@ -1623,6 +1710,7 @@ gl_complete(buf, offset, loc)
             gl_putc('\007');
             return -1;
         }
+        gl_undo_push();                       /* the insert is undoable */
         for (i = gl_cnt; i >= cursor; i--)
             buf[i+diff] = buf[i];
         for (i = 0; i < diff; i++)
@@ -1778,6 +1866,7 @@ static void gl_hist_jump(delta)
 /* replace the line with the history entry delta steps from the current
    position and redraw: -1 up/prev, 1 down/next, -10 PageUp, 10 PageDown */
 {
+    gl_undo_push();               /* the pre-history line is restorable */
     strcpy(gl_buf, hist_page(delta));
     if (gl_in_hook)
         gl_in_hook(gl_buf);

@@ -97,6 +97,9 @@ run_repl(
         "\025cp::so\t", "R2.0",    # the :: form -> "cp::solve"
         "\025sor\t", "R2.0", "\t", "R2.0",  # two tabs: the listing, "sort" not repeated
         "\025cp.\t", "R2.0",       # the listing shows bare names, not cp.acyclic
+        "\025X = 123\033\17755.\n", "R2.0",  # alt-backspace deletes the word: X = 55
+        "\025X = 9\025", "R2.0", "\037", "R2.0", ".\n", "R2.0",  # ^U then undo restores: X = 9 again
+        "\0251+2\037X = 7.\n", "R2.0",      # undo removes the whole typed run: X = 7
         "\025abc", "\033[H", "X", "R1.5",        # Home: line "Xabc"
         "\025hello world", "\027", "\033[H", "X", "R1.5",  # ctrl-W: "Xhello "
         "\025ab", "\033[H", "c", "\033[F", "d", "\033[H", "e", "R1.5",  # End: "ecabd"
@@ -112,7 +115,7 @@ run_repl(
         ("println not completed", lambda t: "println" in t),
         ("printf not in the TAB listing", lambda t: "printf" in t),
         ("plot2d module not completed from the files",
-         lambda t: "Picat> import plot2d" in t.replace("\r", "").replace("\x07", "")),
+         lambda t: t.count("import plot2d") >= 2),
         ("qualified cp completion did not complete to cp.solve",
          lambda t: "cp.solve" in t.replace("\r", "").replace("\x07", "")),
         ("qualified sat completion did not complete to sat.solve",
@@ -127,13 +130,19 @@ run_repl(
          lambda t: "cp.acyclic" not in t.replace("\r", "").replace("\x07", "")),
         ("the qualified listing not bare or not below the line",
          lambda t: "\nacyclic  acyclic_d" in t.replace("\r", "").replace("\x07", "")),
+        ("alt-backspace did not delete the word before the cursor",
+         lambda t: "X = 55" in t.replace("\r", "").replace("\x07", "")),
+        ("undo after ctrl-U did not restore the line",
+         lambda t: t.count("X = 9") >= 2),
+        ("undo did not remove the whole typed run",
+         lambda t: "X = 7" in t.replace("\r", "").replace("\x07", "")),
         ("Home key did not move the cursor", lambda t: "Xabc" in t),
         ("ctrl-W did not kill the word", lambda t: "Xhello" in t),
         ("End key did not move the cursor", lambda t: "ecabd" in t),
         ("alt-right did not move one word", lambda t: "hello Xworld" in t),
         ("alt-left did not move one word", lambda t: "ab Xcd" in t),
         ("PageUp did not recall the oldest entry",
-         lambda t: t.count("import plot2d.") >= 2),
+         lambda t: "Picat> X = 55." in t.replace("\r", "").replace("\x07", "")),
         ("PageDown/up-arrow did not land at the newest entry",
          lambda t: t.count("X = 5.") >= 2),
     ],
@@ -183,7 +192,7 @@ run_repl(
     ],
     "run3")
 
-print("completion: TAB listing, name insert, module completion (PICATPATH + current folder), qualified names (cp.solve, sat.solve, cp::solve), Home/End, ctrl-W, alt-left/right, PageUp/PageDown, name? help (incl. qualified) all ok")
+print("completion: TAB listing, name insert, module completion (PICATPATH + current folder), qualified names (cp.solve, sat.solve, cp::solve), Home/End, ctrl-W, alt-left/right, PageUp/PageDown, alt-backspace, undo (ctrl-shift--), name? help (incl. qualified) all ok")
 PYCHECK
 if [ $? -ne 0 ]; then echo "FAIL: completion"; exit 1; fi
 echo "PASS: completion (the REPL TAB completes loaded preds/functions, lists on ambiguity, completes module names from the PICATPATH and current-folder files after import, Home/End/ctrl-W/PageUp keys)"

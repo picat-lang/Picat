@@ -492,6 +492,7 @@ on TAB.  The full key list:
 | Delete | delete the char at the cursor (`esc[3~`) |
 | Insert | toggle insert / overwrite (`esc[2~`) |
 | ctrl-W | kill the word before the cursor (yankable with ctrl-Y) |
+| alt-backspace (`esc DEL` / `esc ctrl-H`) | kill back to the start of the previous word; the non-word chars between the cursor and the word are killed too, so a press always deletes something while there is text before the cursor, like in bash (yankable with ctrl-Y) |
 | DEL / backspace (ctrl-H) | delete the char left of the cursor |
 | ctrl-D | delete the char at the cursor; exits the REPL on an empty line |
 | ctrl-K | kill (delete) from the cursor to the end of the line |
@@ -499,6 +500,7 @@ on TAB.  The full key list:
 | ctrl-Y | yank (reinsert) the last killed text |
 | ctrl-T | transpose the two chars before the cursor |
 | ctrl-L | clear the screen and redraw the line |
+| ctrl-shift-- (what `ctrl-_` sends) | undo the last edit: kills, deletes, word kills, completion inserts, pastes, transposition and history recall are all undoable; consecutive character inserts undo as one run; 32 levels |
 | ctrl-C / ctrl-Z / ctrl-\\ | interrupt / suspend / quit the process (the editor cleans up the terminal, re-raises the signal and redraws afterwards) |
 
 TAB completes the word at the cursor against the VM symbol table: all
