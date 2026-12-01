@@ -120,6 +120,13 @@ int bprolog_main(int argc, char *argv[])
 #ifdef FDN
         { extern void fdn_init(void); fdn_init(); }
 #endif
+        {   /* the REPL help: a line ending with '?' shows what the .pi
+               sources say about its last word and stays in the line
+               editor; the query is never compiled */
+            extern int (*getline_help_hook)(char *);
+            extern int show_help_if_query(char *);
+            getline_help_hook = show_help_if_query;
+        }
         bp_call_term(ADDTAG(insert_sym("$bp_first_call", 14, 0), ATM));
         // toam(inst_begin,arreg,local_top);
         return (0);

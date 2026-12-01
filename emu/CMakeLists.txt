@@ -7,7 +7,7 @@ set(HEADERS
 )
 
 set(SOURCES
-        arith.c builtins.c clpfd_libs.c dis.c expand_bp.c float1.c getline.c init_sym.c main.c
+        arith.c builtins.c clpfd_libs.c dis.c expand_bp.c float1.c getline.c helpline.c init_sym.c main.c
         toamprofile.c assert_bp.c cfd.c cpreds.c domain.c expand.c gcheap.c global.c
         inst_inf.c kissat_picat.c mic.c table.c token.c assert.c clause.c debug.c espresso_bp.c file.c gcqueue.c
         glpk_bp.c jmp_table.c loader.c numbervars.c sapi.c unify.c bigint.c clpfd.c delay.c event.c findall.c

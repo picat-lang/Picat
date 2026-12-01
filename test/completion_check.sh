@@ -92,6 +92,9 @@ run_repl(
         "\025pri\t", "R3.0",       # ambiguous: lists the matches
         "\025printl\t", "R3.0",    # inserts the common prefix "println"
         "\025import plot2\t", "\033[H", "R1.5",  # module completion from the PICATPATH files; Home forces the full-line redraw
+        "\025cp.so\t", "R2.0",     # qualified completion: cp's own names -> "cp.solve"
+        "\025sat.so\t", "R2.0",    # -> "sat.solve" (sat's own set)
+        "\025cp::so\t", "R2.0",    # the :: form -> "cp::solve"
         "\025abc", "\033[H", "X", "R1.5",        # Home: line "Xabc"
         "\025hello world", "\027", "\033[H", "X", "R1.5",  # ctrl-W: "Xhello "
         "\025ab", "\033[H", "c", "\033[F", "d", "\033[H", "e", "R1.5",  # End: "ecabd"
@@ -108,6 +111,12 @@ run_repl(
         ("printf not in the TAB listing", lambda t: "printf" in t),
         ("plot2d module not completed from the files",
          lambda t: "Picat> import plot2d" in t.replace("\r", "").replace("\x07", "")),
+        ("qualified cp completion did not complete to cp.solve",
+         lambda t: "cp.solve" in t.replace("\r", "").replace("\x07", "")),
+        ("qualified sat completion did not complete to sat.solve",
+         lambda t: "sat.solve" in t.replace("\r", "").replace("\x07", "")),
+        ("the :: completion form did not complete to cp::solve",
+         lambda t: "cp::solve" in t.replace("\r", "").replace("\x07", "")),
         ("Home key did not move the cursor", lambda t: "Xabc" in t),
         ("ctrl-W did not kill the word", lambda t: "Xhello" in t),
         ("End key did not move the cursor", lambda t: "ecabd" in t),
@@ -133,7 +142,38 @@ run_repl(
     ],
     "run2")
 
-print("completion: TAB listing, name insert, module completion (PICATPATH + current folder), Home/End, ctrl-W, alt-left/right, PageUp/PageDown all ok")
+# ---- run 3: the name? help (cwd = the repo root) ----
+# a line ending with '?' + enter shows the help of its last word below the
+# line, the line STAYS in the editor (like the completion listing), and is
+# never sent to the compiler
+run_repl(
+    None,
+    [
+        "\025plot?\n", "R3.0",       # help for plot from the sources; the line stays
+        "\025?\n", "R2.0",           # bare ?: the hint, line stays
+        "\025X = plot?\n", "R2.0",   # the last word is plot
+        "\025cp.solve?\n", "R3.0",   # qualified help: from cp.pi only
+        "\025sat.solve?\n", "R3.0",  # from sat.pi only
+        "\025cp::solve?\n", "R3.0",  # the :: form
+        "\025X = 1.\n", "R1.5",      # editing proceeds: a normal command compiles
+    ],
+    [
+        ("no help shown for plot", lambda t: "=== plot ===" in t),
+        ("the help line did not stay in the editor",
+         lambda t: t.replace("\r", "").replace("\x07", "").count("Picat> plot?") >= 2),
+        ("no hint for the bare ?", lambda t: "no name before ?" in t),
+        ("the bare ? line did not stay",
+         lambda t: t.replace("\r", "").replace("\x07", "").count("Picat> ?") >= 1),
+        ("no help for the last word", lambda t: t.count("=== plot ===") >= 2),
+        ("no qualified help for cp.solve", lambda t: "=== cp.solve ===" in t),
+        ("no qualified help for sat.solve", lambda t: "=== sat.solve ===" in t),
+        ("no qualified help for the :: form", lambda t: "=== cp::solve ===" in t),
+        ("editing did not proceed after the help", lambda t: "X = 1" in t),
+        ("the help line reached the compiler", lambda t: "***" not in t),
+    ],
+    "run3")
+
+print("completion: TAB listing, name insert, module completion (PICATPATH + current folder), qualified names (cp.solve, sat.solve, cp::solve), Home/End, ctrl-W, alt-left/right, PageUp/PageDown, name? help (incl. qualified) all ok")
 PYCHECK
 if [ $? -ne 0 ]; then echo "FAIL: completion"; exit 1; fi
 echo "PASS: completion (the REPL TAB completes loaded preds/functions, lists on ambiguity, completes module names from the PICATPATH and current-folder files after import, Home/End/ctrl-W/PageUp keys)"

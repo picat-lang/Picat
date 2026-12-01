@@ -515,6 +515,35 @@ variable and TAB behaves as tabstops there.  Script runs (`picat file.pi`)
 bypass the editor entirely.  Check: [test/completion_check.sh](test/completion_check.sh)
 (drives a real pty).
 
+**Qualified names.**  A word containing a `.` or `::` (e.g. `cp.solve`,
+`sat.solve`, `cp::so`) is completed from the module's OWN source only:
+the part before the separator names the module, and the candidates come
+from the clauses defined in `<module>.pi` (searched in the current
+folder and the path folders), so `cp.so` + TAB completes to `cp.solve`
+while `sat.so` + TAB completes to `sat.solve` — the module qualification
+is kept in the inserted text.  A `mod.` word with an empty name lists
+the module's defined names.  The help understands the same forms:
+`cp.solve?` shows the clauses that define `solve` in `cp.pi` (with
+their comment blocks), falling back to the symbol table when the module
+source is not found.
+
+**Online help: `name?`.**  A line that ends with `?` (submitted with
+enter) is intercepted inside the line editor: the help for the LAST word
+of the line is printed below, and the line itself stays in the editor so
+editing can proceed — exactly like the TAB completion listing.  The
+query is never handed to the picat compiler and not added to the
+history.  `X = plot?` looks up `plot` (the last word), a bare `?` prints
+a usage hint and keeps the line.  The help comes live from the picat
+path's `.pi` sources (the same list the completion walks): a file
+`NAME.pi` in the current folder or a path folder contributes its leading
+comment block (the module doc); otherwise the clauses that define `NAME`
+in the `.pi` sources on the path are shown, each with the comment block
+right above it (the clause body capped at 6 lines, up to 3 clauses);
+when nothing is found, the arities the running system knows for the name
+are reported from the symbol table.  Without the line editor the line is
+swallowed and re-read instead.  Check: [test/completion_check.sh](test/completion_check.sh)
+(run 3).
+
 
 ## 9. Pseudo-Boolean constraints — new module `pb` (not preloaded)
 

@@ -2,7 +2,7 @@ OBJ = fdn.o err_hook.o fdn_solver.o dis.o init.o init_sym.o loader.o inst_inf.o 
 	file.o domain.o cfd.o float1.o arith.o token.o global.o \
 	builtins.o mic.o numbervars.o cpreds.o univ.o assert_bp.o findall.o clause.o \
     delay.o clpfd.o clpfd_libs.o event.o toamprofile.o \
-    kapi.o getline.o table.o gcstack.o gcheap.o gcqueue.o debug.o \
+    kapi.o getline.o helpline.o table.o gcstack.o gcheap.o gcqueue.o debug.o \
     par.o parvm.o thread.o satext.o expand_bp.o bigint.o sapi.o generic.o kissat_picat.o espresso_bp.o \
 	picat_utilities.o fann.o fann_cascade.o fann_error.o fann_io.o fann_train.o fann_train_data.o fann_interface.o
 
@@ -96,6 +96,8 @@ clpfd_libs.o : clpfd_libs.c term.h basic.h bapi.h event.h frame.h
 	$(CCC) $(CFLAGS) clpfd_libs.c
 kapi.o : kapi.c term.h basic.h bapi.h kapi.h
 	$(CCC) $(CFLAGS) kapi.c
+helpline.o : helpline.c basic.h getline.h term.h
+	$(CCC) $(CFLAGS) helpline.c
 ki.o : kapi.c term.h basic.h bapi.h kapi.h
 	$(CCC) $(CFLAGS) kapi.c
 event.o : event.c term.h basic.h bapi.h kapi.h event.h

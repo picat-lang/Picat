@@ -44,6 +44,7 @@ static int gl_complete(char *buf, int offset, int *loc);  /* tab completion agai
 #include <ctype.h>
 #include <errno.h>
 #include <signal.h>
+#include "helpline.h"
 
 #if defined(WIN32) && defined(M64BITS)
 #define sys_write(a, b, c) _write(a, b, c)
@@ -72,6 +73,7 @@ void gl_strwidth(size_t (*)(const char *));  /* to bind gl_strlen */
 
 int (*gl_in_hook)(char *) = 0;
 int (*gl_out_hook)(char *) = 0;
+int (*getline_help_hook)(char *) = 0;   /* set at startup: the REPL line-reader help hook */
 int (*gl_tab_hook)(char *, int, int *) = gl_complete;
 
 /******************** internal interface *********************************/
@@ -642,6 +644,13 @@ bp_getline(prompt)
             }
             switch (c) {
             case '\n': case '\r':  /* newline */
+                if (getline_help_hook && getline_help_hook(gl_buf)) {
+                    /* the line ends with '?': the help was printed below,
+                       the line stays and editing proceeds (like the
+                       completion listing) */
+                    gl_fixup(gl_prompt, -2, gl_pos);
+                    break;
+                }
                 gl_newline();
                 gl_cleanup();
                 return gl_buf;
@@ -1289,6 +1298,15 @@ static int gl_word_char(c)
     return isalnum(c) || c == '_' || c == '\'' || c == '#' || c == '$';
 }
 
+static int gl_qword_char(c)
+    int c;
+/* chars that make up a possibly qualified atom name (module.name,
+   module::name); used for the completion word extraction, not for
+   cursor motion */
+{
+    return gl_word_char(c) || c == '.' || c == ':';
+}
+
 static int gl_screen_width()
 {
 #ifdef TIOCGWINSZ
@@ -1400,13 +1418,44 @@ static void gl_match_add(name)
        prefix over the kept ones is then an approximation */
 }
 
+#define GL_QUAL_POOL 32768
+
+static char gl_qual_pool[GL_QUAL_POOL];  /* copies of qualified-name candidates */
+static int gl_qual_pool_used;
+static char gl_qual_mod[256];            /* the module part being completed */
+static char gl_qual_sep[8];              /* the separator the user typed */
+
+static void gl_qual_add(name, ctx)
+    const char *name;
+    void *ctx;
+/* build module + sep + name into the pool and add it as a match (the
+   pool is reset per TAB press, so the copies live until the next
+   completion) */
+{
+    int mlen, slen, len;
+    char *p;
+
+    mlen = strlen(gl_qual_mod);
+    slen = strlen(gl_qual_sep);
+    len = strlen(name);
+    if (gl_qual_pool_used + mlen + slen + len + 1 > GL_QUAL_POOL) return;
+    p = gl_qual_pool + gl_qual_pool_used;
+    memcpy(p, gl_qual_mod, mlen);
+    memcpy(p + mlen, gl_qual_sep, slen);
+    memcpy(p + mlen + slen, name, len + 1);
+    gl_qual_pool_used += mlen + slen + len + 1;
+    gl_match_add(p);
+}
+
 static void gl_collect_matches(word, wlen, import_context)
     char *word;
     int wlen, import_context;
 /* scan the symbol table: all loaded predicates, functions and builtins
    (arity > 0, or 0-ary with an entry point); in an import context the
    module names instead: the loaded modules (plain atoms) plus the
-   module file names in the current folder and the PICATPATH folders */
+   module file names in the current folder and the PICATPATH folders;
+   a qualified word (module.name or module::name) completes from the
+   module's own <module>.pi source only */
 {
     static char *gl_keywords[] = {
         "import", "include", "module", "end_module", "table", "tablemode", "index",
@@ -1420,6 +1469,20 @@ static void gl_collect_matches(word, wlen, import_context)
     gl_n_matches = 0;
     gl_fs_pool_used = 0;                     /* reset the file-name pool */
     if (!import_context) {
+        int i = 0, j;
+        while (i < wlen && word[i] != '.' && word[i] != ':') i++;
+        if (i > 0 && i < wlen) {
+            j = i;
+            while (j < wlen && (word[j] == '.' || word[j] == ':')) j++;
+            memcpy(gl_qual_mod, word, i);
+            gl_qual_mod[i] = '\0';
+            memcpy(gl_qual_sep, word + i, j - i);
+            gl_qual_sep[j - i] = '\0';
+            gl_qual_pool_used = 0;           /* reset the qualified pool */
+            helpline_module_names(gl_qual_mod, word + j, wlen - j,
+                                  gl_qual_add, 0);
+            return;
+        }
         for (kw = gl_keywords; *kw != 0; kw++)
             if (strncmp(*kw, word, wlen) == 0)
                 gl_match_add(*kw);
@@ -1510,7 +1573,7 @@ gl_complete(buf, offset, loc)
 
     cursor = *loc;
     wstart = cursor;
-    while (wstart > 0 && gl_word_char((int)(unsigned char)buf[wstart-1]))
+    while (wstart > 0 && gl_qword_char((int)(unsigned char)buf[wstart-1]))
         wstart--;
     wlen = cursor - wstart;
     if (wlen == 0 || isupper((int)(unsigned char)buf[wstart]))
@@ -1926,6 +1989,8 @@ int c_GET_NONEMPTY_LINE() {
             string_in = bp_getline(prompt);
         else
             string_in = nogl_getline(prompt);
+        if (getline_help_hook && getline_help_hook(string_in))
+            string_in = NULL;      /* a help line: already handled, read on */
     }
     if (use_gl_getline) gl_histadd(string_in);
     lastc = ' ';
