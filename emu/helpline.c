@@ -329,8 +329,12 @@ int
 helpline_module_names(const char *module, const char *prefix, int plen,
                       void (*add)(const char *name, void *ctx), void *ctx)
 {
+    static char *directives[] = {
+        "module", "import", "include", "end_module", "table", "tablemode",
+        "index", "external", 0 };
     char key[1024], path[8192], nm[512], line[4096];
     FILE *f;
+    char **d;
     int n = 0;
 
     snprintf(key, sizeof(key), "%s.pi", module);
@@ -343,6 +347,10 @@ helpline_module_names(const char *module, const char *prefix, int plen,
         if (*s == '%') continue;               /* a comment line */
         if (line[0] == ' ' || line[0] == '\t') continue;   /* not a head */
         if (!head_name(s, nm, sizeof(nm))) continue;
+        for (d = directives; *d != 0; d++)     /* a file directive, not a
+                                                  predicate definition */
+            if (strcmp(nm, *d) == 0) break;
+        if (*d != 0) continue;
         if (plen == 0 || (strlen(nm) >= (size_t)plen &&
                           strncmp(nm, prefix, plen) == 0)) {
             add(nm, ctx);

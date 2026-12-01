@@ -95,6 +95,8 @@ run_repl(
         "\025cp.so\t", "R2.0",     # qualified completion: cp's own names -> "cp.solve"
         "\025sat.so\t", "R2.0",    # -> "sat.solve" (sat's own set)
         "\025cp::so\t", "R2.0",    # the :: form -> "cp::solve"
+        "\025sor\t", "R2.0", "\t", "R2.0",  # two tabs: the listing, "sort" not repeated
+        "\025cp.\t", "R2.0",       # the listing shows bare names, not cp.acyclic
         "\025abc", "\033[H", "X", "R1.5",        # Home: line "Xabc"
         "\025hello world", "\027", "\033[H", "X", "R1.5",  # ctrl-W: "Xhello "
         "\025ab", "\033[H", "c", "\033[F", "d", "\033[H", "e", "R1.5",  # End: "ecabd"
@@ -117,6 +119,14 @@ run_repl(
          lambda t: "sat.solve" in t.replace("\r", "").replace("\x07", "")),
         ("the :: completion form did not complete to cp::solve",
          lambda t: "cp::solve" in t.replace("\r", "").replace("\x07", "")),
+        ("the listing repeated the word on the line (sortsort)",
+         lambda t: "sortsort" not in t.replace("\r", "").replace("\x07", "")),
+        ("the sort listing missing or not below the line",
+         lambda t: "\nsort_down  sort_down_remove_dups" in t.replace("\r", "").replace("\x07", "")),
+        ("the qualified listing kept the module prefix (cp.acyclic)",
+         lambda t: "cp.acyclic" not in t.replace("\r", "").replace("\x07", "")),
+        ("the qualified listing not bare or not below the line",
+         lambda t: "\nacyclic  acyclic_d" in t.replace("\r", "").replace("\x07", "")),
         ("Home key did not move the cursor", lambda t: "Xabc" in t),
         ("ctrl-W did not kill the word", lambda t: "Xhello" in t),
         ("End key did not move the cursor", lambda t: "ecabd" in t),

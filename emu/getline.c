@@ -1424,6 +1424,8 @@ static char gl_qual_pool[GL_QUAL_POOL];  /* copies of qualified-name candidates 
 static int gl_qual_pool_used;
 static char gl_qual_mod[256];            /* the module part being completed */
 static char gl_qual_sep[8];              /* the separator the user typed */
+static int gl_qual_plen;                 /* the shared module+sep prefix length
+                                            of the matches, 0 = plain names */
 
 static void gl_qual_add(name, ctx)
     const char *name;
@@ -1467,6 +1469,7 @@ static void gl_collect_matches(word, wlen, import_context)
     SYM_REC_PTR sym_ptr;
 
     gl_n_matches = 0;
+    gl_qual_plen = 0;                        /* plain names unless qualified */
     gl_fs_pool_used = 0;                     /* reset the file-name pool */
     if (!import_context) {
         int i = 0, j;
@@ -1478,6 +1481,7 @@ static void gl_collect_matches(word, wlen, import_context)
             gl_qual_mod[i] = '\0';
             memcpy(gl_qual_sep, word + i, j - i);
             gl_qual_sep[j - i] = '\0';
+            gl_qual_plen = strlen(gl_qual_mod) + strlen(gl_qual_sep);
             gl_qual_pool_used = 0;           /* reset the qualified pool */
             helpline_module_names(gl_qual_mod, word + j, wlen - j,
                                   gl_qual_add, 0);
@@ -1528,18 +1532,35 @@ static void gl_compute_prefix()
     }
 }
 
-static void gl_list_matches()
-/* print the matches in columns, capped */
+static void gl_list_matches(word, wlen)
+    char *word;
+    int wlen;
+/* print the matches in columns, capped.  A name already fully on the
+   line is not repeated in the listing, and qualified candidates are
+   shown without their module prefix (the module is already typed). */
 {
-    int i, col, len, shown, width;
+    int i, col, dlen, listed, hidden, width;
     char tail[64];
+    char *disp;
 
     width = gl_screen_width();
-    shown = (gl_n_matches > GL_MAX_LISTED) ? GL_MAX_LISTED : gl_n_matches;
+    gl_puts("\n");                       /* the listing goes below the line */
     col = 0;
-    for (i = 0; i < shown; i++) {
-        len = strlen(gl_matches[i]);
-        if (col > 0 && col + len + 2 > width - 2) {
+    listed = 0;
+    hidden = 0;
+    for (i = 0; i < gl_n_matches; i++) {
+        if (wlen > 0 && strncmp(gl_matches[i], word, wlen) == 0 &&
+            gl_matches[i][wlen] == '\0')
+            continue;                    /* already on the line */
+        if (listed == GL_MAX_LISTED) {
+            hidden++;
+            continue;
+        }
+        disp = gl_matches[i];
+        if (gl_qual_plen > 0 && strlen(disp) > (size_t)gl_qual_plen)
+            disp += gl_qual_plen;
+        dlen = strlen(disp);
+        if (col > 0 && col + dlen + 2 > width - 2) {
             gl_puts("\n");
             col = 0;
         }
@@ -1547,12 +1568,13 @@ static void gl_list_matches()
             gl_puts("  ");
             col += 2;
         }
-        gl_puts(gl_matches[i]);
-        col += len;
+        gl_puts(disp);
+        col += dlen;
+        listed++;
     }
     gl_puts("\n");
-    if (gl_n_matches > shown) {
-        sprintf(tail, "... and %d more\n", gl_n_matches - shown);
+    if (hidden > 0) {
+        sprintf(tail, "... and %d more\n", hidden);
         gl_puts(tail);
     }
 }
@@ -1609,7 +1631,7 @@ gl_complete(buf, offset, loc)
         return cursor;                        /* the changes start at the cursor */
     }
     if (gl_n_matches > 1) {                   /* no progress to insert: list */
-        gl_list_matches();
+        gl_list_matches(buf + wstart, wlen);
         gl_fixup(gl_prompt, -2, gl_pos);      /* redraw the prompt and the line */
         return -1;                            /* the caller must not redraw again */
     }

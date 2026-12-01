@@ -522,7 +522,12 @@ from the clauses defined in `<module>.pi` (searched in the current
 folder and the path folders), so `cp.so` + TAB completes to `cp.solve`
 while `sat.so` + TAB completes to `sat.solve` — the module qualification
 is kept in the inserted text.  A `mod.` word with an empty name lists
-the module's defined names.  The help understands the same forms:
+the module's defined names (the file's `module`/`import`/`include`/...
+directive lines are not counted as definitions).  When TAB lists the
+candidates, the listing is printed below the prompt line, a name that is
+already fully on the line is not repeated in the listing, and qualified
+candidates are shown without their module prefix (the module is already
+typed on the line).  The help understands the same forms:
 `cp.solve?` shows the clauses that define `solve` in `cp.pi` (with
 their comment blocks), falling back to the symbol table when the module
 source is not found.
