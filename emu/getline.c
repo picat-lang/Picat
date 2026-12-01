@@ -1,6 +1,10 @@
 #include <stdlib.h>
 #include <time.h>
 #include "basic.h"
+#include "term.h"
+#ifndef WIN32
+#include <sys/ioctl.h>
+#endif
 #include  <stdio.h>
 extern char *string_in;
 
@@ -31,6 +35,7 @@ extern char *string_in;
 
 #include       "getline.h"
 static int gl_tab(char *buf, int offset, int *loc);  /* forward reference needed for gl_tab_hook */
+static int gl_complete(char *buf, int offset, int *loc);  /* tab completion against the symbol table */
 
 /******************** imported interface *********************************/
 
@@ -66,7 +71,7 @@ void gl_strwidth(size_t (*)(const char *));  /* to bind gl_strlen */
 
 int (*gl_in_hook)(char *) = 0;
 int (*gl_out_hook)(char *) = 0;
-int (*gl_tab_hook)(char *, int, int *) = gl_tab;
+int (*gl_tab_hook)(char *, int, int *) = gl_complete;
 
 /******************** internal interface *********************************/
 
@@ -1152,6 +1157,203 @@ gl_tab(buf, offset, loc)
     i = *loc;
     *loc = i + count;
     return i;
+}
+
+/******************* tab completion **************************************/
+
+#define GL_MAX_MATCHES 500
+#define GL_MAX_LISTED 60
+
+static char *gl_matches[GL_MAX_MATCHES];
+static int gl_n_matches;
+static char gl_prefix[BUF_SIZE];  /* longest common prefix of the matches */
+static int gl_prefix_len;
+
+static int gl_word_char(c)
+    int c;
+{
+    return isalnum(c) || c == '_' || c == '\'' || c == '#' || c == '$';
+}
+
+static int gl_screen_width()
+{
+#ifdef TIOCGWINSZ
+    struct winsize ws;
+    if (ioctl(1, TIOCGWINSZ, &ws) == 0 && ws.ws_col > 20) return ws.ws_col;
+#endif
+    return gl_termw;
+}
+
+static void gl_match_add(name)
+    char *name;
+/* keep gl_matches sorted by name, without duplicates */
+{
+    int lo = 0, hi = gl_n_matches, mid, cmp, i;
+
+    while (lo < hi) {
+        mid = (lo + hi) / 2;
+        cmp = strcmp(name, gl_matches[mid]);
+        if (cmp == 0) return;
+        if (cmp < 0) hi = mid; else lo = mid + 1;
+    }
+    if (gl_n_matches < GL_MAX_MATCHES) {
+        for (i = gl_n_matches; i > lo; i--)
+            gl_matches[i] = gl_matches[i-1];
+        gl_matches[lo] = name;
+        gl_n_matches++;
+    }
+    /* when more than GL_MAX_MATCHES match, the extras are dropped: the
+       prefix over the kept ones is then an approximation */
+}
+
+static void gl_collect_matches(word, wlen, import_context)
+    char *word;
+    int wlen, import_context;
+/* scan the symbol table: all loaded predicates, functions and builtins
+   (arity > 0, or 0-ary with an entry point); in an import context the
+   module names (plain atoms) instead */
+{
+    static char *gl_keywords[] = {
+        "import", "include", "module", "end_module", "table", "tablemode", "index",
+        "external", "foreach", "foreach_from", "while", "do", "end", "once", "if",
+        "then", "elseif", "else", "catch", "finally", "throw", "try", 0 };
+    char **kw;
+    int b, len, arity, is_cand;
+    char *name;
+    SYM_REC_PTR sym_ptr;
+
+    gl_n_matches = 0;
+    if (!import_context) {
+        for (kw = gl_keywords; *kw != 0; kw++)
+            if (strncmp(*kw, word, wlen) == 0)
+                gl_match_add(*kw);
+    }
+    for (b = 0; b < BUCKET_CHAIN; b++) {
+        sym_ptr = sym_hash_table[b];
+        while (sym_ptr) {
+            arity = (int)GET_ARITY(sym_ptr);
+            len = (int)GET_LENGTH(sym_ptr);
+            name = GET_NAME(sym_ptr);
+            if (import_context) {
+                is_cand = (arity == 0);
+            } else {
+                is_cand = (arity > 0 || GET_ETYPE(sym_ptr) == C_PRED ||
+                           (CHAR_PTR)GET_EP(sym_ptr) != (CHAR_PTR)nil_sym);
+            }
+            if (is_cand && len >= wlen && strncmp(name, word, wlen) == 0)
+                gl_match_add(name);
+            sym_ptr = GET_NEXT(sym_ptr);
+        }
+    }
+}
+
+static void gl_compute_prefix()
+/* the longest common prefix of the matches (never shorter than the word) */
+{
+    int i, j;
+    char *name;
+
+    if (gl_n_matches == 0) return;
+    strncpy(gl_prefix, gl_matches[0], BUF_SIZE - 1);
+    gl_prefix[BUF_SIZE-1] = '\0';
+    gl_prefix_len = strlen(gl_prefix);
+    if (gl_prefix_len > BUF_SIZE / 2) gl_prefix_len = BUF_SIZE / 2;
+    for (i = 1; i < gl_n_matches; i++) {
+        name = gl_matches[i];
+        for (j = 0; j < gl_prefix_len; j++)
+            if (name[j] != gl_prefix[j]) break;
+        gl_prefix_len = j;
+        if (gl_prefix_len == 0) return;
+    }
+}
+
+static void gl_list_matches()
+/* print the matches in columns, capped */
+{
+    int i, col, len, shown, width;
+    char tail[64];
+
+    width = gl_screen_width();
+    shown = (gl_n_matches > GL_MAX_LISTED) ? GL_MAX_LISTED : gl_n_matches;
+    col = 0;
+    for (i = 0; i < shown; i++) {
+        len = strlen(gl_matches[i]);
+        if (col > 0 && col + len + 2 > width - 2) {
+            gl_puts("\n");
+            col = 0;
+        }
+        if (col > 0) {
+            gl_puts("  ");
+            col += 2;
+        }
+        gl_puts(gl_matches[i]);
+        col += len;
+    }
+    gl_puts("\n");
+    if (gl_n_matches > shown) {
+        sprintf(tail, "... and %d more\n", gl_n_matches - shown);
+        gl_puts(tail);
+    }
+}
+
+static int
+gl_complete(buf, offset, loc)
+    char *buf;
+    int offset;
+    int *loc;
+/* tab completion against the symbol table: complete the word at the cursor
+   to the longest common prefix of all loaded predicates, functions and
+   builtins that start with it; when nothing more can be inserted and more
+   than one name matches, list the matches.  After the keyword "import",
+   module names are completed.  A word starting with an uppercase letter is
+   a variable and gets the default tab behaviour (tabstops). */
+{
+    int cursor, wstart, wlen, diff, i, import_context, prev_end;
+
+    cursor = *loc;
+    wstart = cursor;
+    while (wstart > 0 && gl_word_char((int)(unsigned char)buf[wstart-1]))
+        wstart--;
+    wlen = cursor - wstart;
+    if (wlen == 0 || isupper((int)(unsigned char)buf[wstart]))
+        return gl_tab(buf, offset, loc);      /* nothing to complete, or a variable */
+
+    import_context = 0;
+    prev_end = wstart;
+    while (prev_end > 0 && (buf[prev_end-1] == ' ' || buf[prev_end-1] == '\t'))
+        prev_end--;
+    i = prev_end;
+    while (i > 0 && gl_word_char((int)(unsigned char)buf[i-1]))
+        i--;
+    if (prev_end - i == 6 && strncmp(buf + i, "import", 6) == 0)
+        import_context = 1;
+
+    gl_collect_matches(buf + wstart, wlen, import_context);
+    if (gl_n_matches == 0) {
+        gl_putc('\007');
+        return -1;
+    }
+    gl_compute_prefix();
+    if (gl_prefix_len > wlen) {               /* insert the common prefix */
+        diff = gl_prefix_len - wlen;
+        if (gl_cnt + diff >= BUF_SIZE - 1) {
+            gl_putc('\007');
+            return -1;
+        }
+        for (i = gl_cnt; i >= cursor; i--)
+            buf[i+diff] = buf[i];
+        for (i = 0; i < diff; i++)
+            buf[cursor+i] = gl_prefix[wlen+i];
+        *loc = cursor + diff;
+        return cursor;                        /* the changes start at the cursor */
+    }
+    if (gl_n_matches > 1) {                   /* no progress to insert: list */
+        gl_list_matches();
+        gl_fixup(gl_prompt, -2, gl_pos);      /* redraw the prompt and the line */
+        return -1;                            /* the caller must not redraw again */
+    }
+    gl_putc('\007');                          /* one match, fully typed */
+    return -1;
 }
 
 /******************* strlen stuff **************************************/

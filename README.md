@@ -467,7 +467,28 @@ and `${PICAT:-picat}` as the interpreter. Design, installation and
 tests: [tools/picat-run.md](tools/picat-run.md).
 
 
-## 8. Pseudo-Boolean constraints — new module `pb` (not preloaded)
+## 8. Tab completion in the interactive REPL
+
+The interactive REPL (`picat` with no file argument) reads each command
+line through a raw-mode line editor compiled into the VM
+([emu/getline.c](emu/getline.c)).  It has history (up/down arrows), an
+incremental search (ctrl-R, repeated ctrl-R/ctrl-S to cycle, enter to
+accept), ctrl-A/ctrl-E/ctrl-F/ctrl-B cursor motion, ctrl-K/ctrl-U/ctrl-W
+kills, ctrl-L redraw, UTF-8 input and word completion on TAB.
+
+TAB completes the word at the cursor against the VM symbol table: all
+loaded predicates and functions (builtins, imported module exports,
+interpreted predicates) and the compiler keywords.  The longest common
+prefix of the matches is inserted; when nothing more can be inserted and
+more than one name matches, the matches are listed in columns (capped at
+60).  After the keyword `import`, module names are completed from the
+currently loaded modules.  A word starting with an uppercase letter is a
+variable and TAB behaves as tabstops there.  Script runs (`picat file.pi`)
+bypass the editor entirely.  Check: [test/completion_check.sh](test/completion_check.sh)
+(drives a real pty).
+
+
+## 9. Pseudo-Boolean constraints — new module `pb` (not preloaded)
 
 `import pb.` lets a solver see pseudo-Boolean constraints in their
 native form: the OPB text is emitted directly from the store, so an
@@ -486,7 +507,7 @@ against direct clausal encodings. Requirements, usage and examples:
 [exs/pb/README.md](exs/pb/README.md).
 
 
-## 9. Check mode: `picat -c`
+## 10. Check mode: `picat -c`
 
 The native build of this branch accepts a `-c` flag: `picat -c FILE.pi`
 compiles and lints the file — reporting compiler errors as usual plus a
@@ -496,7 +517,7 @@ running the program. The exit code is nonzero when the compile fails or
 the lint finds errors, which makes the flag usable in editors, scripts
 and CI as a syntax/style check.
 
-## 10. Generic building blocks — [emu/generic.c](emu/generic.c) + the `lib2` modules
+## 11. Generic building blocks — [emu/generic.c](emu/generic.c) + the `lib2` modules
 
 The native binary now carries a small generic primitive layer
 ([emu/generic.c](emu/generic.c), compiled with `-DGENERIC`) with ten Picat modules
@@ -557,7 +578,7 @@ native-only vs pure-Picat split and the wasm caveats are in
 [lib2/README.md](lib2/README.md).
 
 
-## 11. Charts — the `surface` contract and the `gog` mini grammar of graphics
+## 12. Charts — the `surface` contract and the `gog` mini grammar of graphics
 
 A renderer-agnostic drawing surface ([lib2/surface.pi](lib2/surface.pi)): a 2D
 matrix of packed colors with clipping, the drawing primitives
