@@ -118,6 +118,10 @@ static void gl_word(int);  /* move a word */
 static void hist_init();  /* initializes hist pointers */
 static char *hist_next();  /* return ptr to next item */
 static char *hist_prev();  /* return ptr to prev item */
+static char *hist_page();  /* move several history entries in one go */
+static void gl_kill_word();  /* kill the word before the cursor */
+static void gl_hist_jump();  /* load a history entry and redraw */
+static int gl_word_char();  /* chars that make up an atom name */
 static char *hist_save(char *);  /* makes copy of a string, without NL */
 
 static void search_addchar(int);  /* increment search string */
@@ -697,23 +701,81 @@ bp_getline(prompt)
                 break;
             case '\025': gl_kill(0);  /* ^U */
                 break;
+            case '\027': gl_kill_word();  /* ^W */
+                break;
             case '\031': gl_yank();  /* ^Y */
                 break;
-            case '\033':  /* ansi arrow keys */
+            case '\033':  /* ansi escape sequences */
                 c = gl_getc();
                 if (c == '[') {
-                    switch(c = gl_getc()) {
+                    c = gl_getc();
+                    if (c >= '0' && c <= '9') {
+                        /* a parameterized sequence: digits, optional
+                           ;params, then '~' (the terminator is consumed) */
+                        tmp = 0;
+                        for (;;) {
+                            if (c >= '0' && c <= '9')
+                                tmp = tmp * 10 + (c - '0');
+                            else if (c == ';')
+                                ;
+                            else
+                                break;
+                            c = gl_getc();
+                        }
+                        switch (tmp) {
+                        case 1: case 7:  /* Home */
+                            gl_fixup(gl_prompt, -1, 0);
+                            break;
+                        case 2:          /* Insert */
+                            gl_overwrite = !gl_overwrite;
+                            break;
+                        case 3:          /* Delete */
+                            gl_del(0);
+                            break;
+                        case 4: case 8:  /* End */
+                            gl_fixup(gl_prompt, -1, gl_cnt);
+                            break;
+                        case 5:          /* PageUp */
+                            gl_hist_jump(-10);
+                            break;
+                        case 6:          /* PageDown */
+                            gl_hist_jump(10);
+                            break;
+                        default:         /* unknown: consumed silently */
+                            break;
+                        }
+                    } else {
+                        switch (c) {
+                        case 'A':  /* up */
+                            gl_hist_jump(-1);
+                            break;
+                        case 'B':  /* down */
+                            gl_hist_jump(1);
+                            break;
+                        case 'C':  /* right */
+                            gl_fixup(gl_prompt, -1, (gl_pos < gl_cnt)? gl_u8_next(gl_pos) : gl_cnt+1);
+                            break;
+                        case 'D':  /* left */
+                            gl_fixup(gl_prompt, -1, (gl_pos > 0)? gl_u8_prev(gl_pos) : -1);
+                            break;
+                        case 'H':  /* Home */
+                            gl_fixup(gl_prompt, -1, 0);
+                            break;
+                        case 'F':  /* End */
+                            gl_fixup(gl_prompt, -1, gl_cnt);
+                            break;
+                        default: gl_putc('\007');  /* who knows */
+                            break;
+                        }
+                    }
+                } else if (c == 'O') {  /* application-mode arrows, Home/End */
+                    c = gl_getc();
+                    switch (c) {
                     case 'A':  /* up */
-                        strcpy(gl_buf, hist_prev());
-                        if (gl_in_hook)
-                            gl_in_hook(gl_buf);
-                        gl_fixup(gl_prompt, 0, BUF_SIZE);
+                        gl_hist_jump(-1);
                         break;
                     case 'B':  /* down */
-                        strcpy(gl_buf, hist_next());
-                        if (gl_in_hook)
-                            gl_in_hook(gl_buf);
-                        gl_fixup(gl_prompt, 0, BUF_SIZE);
+                        gl_hist_jump(1);
                         break;
                     case 'C':  /* right */
                         gl_fixup(gl_prompt, -1, (gl_pos < gl_cnt)? gl_u8_next(gl_pos) : gl_cnt+1);
@@ -721,7 +783,13 @@ bp_getline(prompt)
                     case 'D':  /* left */
                         gl_fixup(gl_prompt, -1, (gl_pos > 0)? gl_u8_prev(gl_pos) : -1);
                         break;
-                    default: gl_putc('\007');  /* who knows */
+                    case 'H':  /* Home */
+                        gl_fixup(gl_prompt, -1, 0);
+                        break;
+                    case 'F':  /* End */
+                        gl_fixup(gl_prompt, -1, gl_cnt);
+                        break;
+                    default: gl_putc('\007');
                         break;
                     }
                 } else if (c == 'f' || c == 'F') {
@@ -910,6 +978,30 @@ gl_kill(pos)
         gl_fixup(gl_prompt, pos, pos);
     } else
         gl_putc('\007');
+}
+
+static void
+gl_kill_word()
+/* kill the word before the cursor (ctrl-W): the text goes to the kill
+   buffer for ctrl-Y yank-back */
+{
+    int wstart, i, len;
+
+    wstart = gl_pos;
+    while (wstart > 0 && (gl_buf[wstart-1] == ' ' || gl_buf[wstart-1] == '\t'))
+        wstart--;
+    while (wstart > 0 && gl_word_char((int)(unsigned char)gl_buf[wstart-1]))
+        wstart--;
+    if (wstart == gl_pos) {
+        gl_putc('\007');
+        return;
+    }
+    len = gl_pos - wstart;
+    strncpy(gl_killbuf, gl_buf + wstart, len);
+    gl_killbuf[len] = '\0';
+    for (i = wstart; i + len <= gl_cnt; i++)
+        gl_buf[i] = gl_buf[i+len];
+    gl_fixup(gl_prompt, wstart, wstart);
 }
 
 static void
@@ -1451,6 +1543,54 @@ hist_next()
         gl_putc('\007');
     }
     return p;
+}
+
+static char *
+hist_page(delta)
+    int delta;
+/* move several history entries in one go: delta < 0 back (up to the
+   oldest), delta > 0 forward (up to the newest, the empty line); beeps
+   once if the end was hit before all steps were consumed */
+{
+    int i, left = (delta < 0) ? -delta : delta;
+    int step = (delta < 0) ? -1 : 1;
+    char *p = hist_buf[hist_pos];
+
+    if (p == 0) p = "";
+    for (i = 0; i < left; i++) {
+        if (step < 0) {
+            int next = (hist_pos - 1 + HIST_SIZE) % HIST_SIZE;
+            if (hist_buf[next] != 0 && *hist_buf[next] != 0) {
+                hist_pos = next;
+                p = hist_buf[hist_pos];
+            } else {
+                gl_putc('\007');
+                break;
+            }
+        } else {
+            if (hist_pos != hist_last) {
+                hist_pos = (hist_pos + 1) % HIST_SIZE;
+                p = hist_buf[hist_pos];
+            } else {
+                gl_putc('\007');
+                break;
+            }
+        }
+    }
+    if (p == 0)  /* the page moved past the oldest entry into an empty slot */
+        p = "";
+    return p;
+}
+
+static void gl_hist_jump(delta)
+    int delta;
+/* replace the line with the history entry delta steps from the current
+   position and redraw: -1 up/prev, 1 down/next, -10 PageUp, 10 PageDown */
+{
+    strcpy(gl_buf, hist_page(delta));
+    if (gl_in_hook)
+        gl_in_hook(gl_buf);
+    gl_fixup(gl_prompt, 0, BUF_SIZE);
 }
 
 static char *

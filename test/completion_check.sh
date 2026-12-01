@@ -68,6 +68,41 @@ send("\025")
 send("import plot\t")   # module completion from the loaded module names
 read_for(3.0)
 send("\025")
+# Home key: cursor to the line start, then insert before the line
+send("\025")
+send("abc")
+send("\033[H")          # Home
+send("X")               # line: "Xabc"
+read_for(1.5)
+# ctrl-W: kill the word before the cursor
+send("\025")
+send("hello world")
+send("\027")            # ctrl-W kills "world"
+send("\033[H")          # Home
+send("X")               # line: "Xhello "
+read_for(1.5)
+# End key: cursor to the line end
+send("\025")
+send("ab")
+send("\033[H")          # Home
+send("c")               # "cab"
+send("\033[F")          # End
+send("d")               # "cabd"
+send("\033[H")          # Home
+send("e")               # "ecabd"
+read_for(1.5)
+# PageUp: page back through the history
+send("\025")
+send("X = 5.\n")        # a history entry (the REPL answers X = 5)
+read_for(1.5)
+send("\025")
+send("\033[5~")         # PageUp pages back to the oldest entry: "import plot2d."
+read_for(1.5)
+send("\033[6~")         # PageDown pages forward to the newest (the empty line)
+read_for(1.5)
+send("\033[A")          # up-arrow: recall the newest entry: "X = 5."
+read_for(1.5)
+send("\025")
 send("halt.\n")
 read_for(3.0)
 rc = p.wait(timeout=20)
@@ -77,7 +112,12 @@ assert rc == 0, f"REPL rc={rc}"
 assert "println" in text, "println not completed"
 assert "printf" in text, "printf not in the TAB listing"
 assert "plot2d" in text, "plot2d module not completed"
-print("completion: TAB listing, name insert, module completion all ok")
+assert "Xabc" in text, "Home key did not move the cursor"
+assert "Xhello" in text, "ctrl-W did not kill the word"
+assert "ecabd" in text, "End key did not move the cursor"
+assert text.count("import plot2d.") >= 2, "PageUp did not recall the oldest entry"
+assert text.count("X = 5.") >= 2, "PageDown/up-arrow did not land at the newest entry"
+print("completion: TAB listing, name insert, module completion, Home/End, ctrl-W, PageUp/PageDown all ok")
 PYCHECK
 if [ $? -ne 0 ]; then echo "FAIL: completion"; exit 1; fi
 echo "PASS: completion (the REPL TAB completes loaded preds/functions, lists on ambiguity, completes module names after import)"

@@ -473,8 +473,32 @@ The interactive REPL (`picat` with no file argument) reads each command
 line through a raw-mode line editor compiled into the VM
 ([emu/getline.c](emu/getline.c)).  It has history (up/down arrows), an
 incremental search (ctrl-R, repeated ctrl-R/ctrl-S to cycle, enter to
-accept), ctrl-A/ctrl-E/ctrl-F/ctrl-B cursor motion, ctrl-K/ctrl-U/ctrl-W
-kills, ctrl-L redraw, UTF-8 input and word completion on TAB.
+accept), ctrl-A/ctrl-E/ctrl-F/ctrl-B cursor motion, esc-f/esc-b word
+motion, ctrl-K/ctrl-U kills with ctrl-Y yank-back, ctrl-T transpose,
+ctrl-O overwrite toggle, ctrl-L redraw, UTF-8 input and word completion
+on TAB.  The full key list:
+
+| key | action |
+|---|---|
+| TAB | complete the word at the cursor (see above) |
+| up / down arrows (or ctrl-P / ctrl-N) | previous / next history entry (the line keeps its content at the ends instead of clearing) |
+| PageUp / PageDown | 10 history entries back / forward in one go, clamped at the oldest entry / the empty line |
+| ctrl-R / ctrl-S | incremental history search back / forward; repeat to cycle matches; typing extends the pattern, ctrl-H/DEL unwinds a char, esc (or ctrl-P/ctrl-N) leaves the search, enter accepts |
+| left / right arrows (or ctrl-B / ctrl-F) | cursor left / right (UTF-8 aware) |
+| esc-f / esc-b | cursor one word right / left |
+| ctrl-A / ctrl-E | cursor to line start / end |
+| Home / End | cursor to line start / end (also `esc[H`/`esc[F`, `esc[1~`/`esc[4~` and application-mode `escOH`/`escOF` forms) |
+| Delete | delete the char at the cursor (`esc[3~`) |
+| Insert | toggle insert / overwrite (`esc[2~`) |
+| ctrl-W | kill the word before the cursor (yankable with ctrl-Y) |
+| DEL / backspace (ctrl-H) | delete the char left of the cursor |
+| ctrl-D | delete the char at the cursor; exits the REPL on an empty line |
+| ctrl-K | kill (delete) from the cursor to the end of the line |
+| ctrl-U | kill the whole line |
+| ctrl-Y | yank (reinsert) the last killed text |
+| ctrl-T | transpose the two chars before the cursor |
+| ctrl-L | clear the screen and redraw the line |
+| ctrl-C / ctrl-Z / ctrl-\\ | interrupt / suspend / quit the process (the editor cleans up the terminal, re-raises the signal and redraws afterwards) |
 
 TAB completes the word at the cursor against the VM symbol table: all
 loaded predicates and functions (builtins, imported module exports,
