@@ -69,9 +69,11 @@ cp "$EMU/picat" "$STAGE/$PKGDIR/bin/picat"
 cp "$EMU/fdn_hook.pi" "$STAGE/$PKGDIR/bin/fdn_hook.pi"
 cp "$EMU/satshim" "$STAGE/$PKGDIR/bin/satshim"
 cp "$REPO"/lib2/*.pi "$STAGE/$PKGDIR/lib2/"
-# the examples: the full exs/ tree minus the compiled .qi artifacts
+# the examples: the full exs/ tree minus the compiled .qi artifacts and
+# the pixel dumps the check runs leave behind (.ppm)
 cp -r "$REPO/exs/." "$STAGE/$PKGDIR/exs/"
 find "$STAGE/$PKGDIR/exs" -name "*.qi" -delete
+find "$STAGE/$PKGDIR/exs" -name "*.ppm" -delete
 strip "$STAGE/$PKGDIR/bin/picat" "$STAGE/$PKGDIR/bin/satshim"
 
 cat > "$STAGE/$PKGDIR/picat" <<EOF
