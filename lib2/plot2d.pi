@@ -30,14 +30,42 @@
 %%         plot_close(P).
 %%
 %% The calls (defaults in brackets):
-%%   plot_open(W, H) = P      -- a strip chart on a new 2D window
+%%   plot(V[, Opts])          -- THE ONE-CALL VECTOR SHOWER: render a
+%%                            -- vector of numbers (a list or array) as
+%%                            -- a strip chart in a persistent window
+%%                            -- and RETURN IMMEDIATELY; the next call
+%%                            -- OVERWRITES it.  Opts (a map, all
+%%                            -- optional): title = T names the window
+%%                            -- (only when the one-call opens it; the
+%%                            -- default "picat plot"), wait = Ms waits
+%%                            -- up to Ms ms after showing (Ms < 0 =
+%%                            -- until a key)
+%%   plot_wait_key[, Ms]      -- block until any key is pressed (esc/q
+%%                            -- also close-flag the window); Ms < 0 =
+%%                            -- forever, otherwise the timeout in ms.
+%%                            -- THE WAY TO KEEP THE WINDOW UP: the
+%%                            -- wait services the event loop, so a
+%%                            -- resize is redrawn live (X11 can redraw
+%%                            -- only from an event loop -- the plot is
+%%                            -- drawn ONCE by plot(V), so a resize
+%%                            -- during a plain sleep leaves it black
+%%                            -- until the next polling call)
+%%   plot_win() = P           -- the active one-call plot window, or 0
+%%                            -- (tests/dumps)
+%%   plot_open(W, H[, Title]) = P
+%%                            -- a strip chart on a new 2D window
 %%   plot_push(P, V)          -- add one sample (newest first)
 %%   plot_draw(P)             -- clear and draw the line
 %%   plot_show(P)             -- swap the buffers, pace ~60 fps
+%%                            -- (a draw is INVISIBLE until show: the
+%%                            -- draw renders into the back buffer)
 %%   plot_poll(P)             -- drain the X events (esc/q/close quit)
 %%   plot_quit(P)             -- the quit flag
 %%   plot_size(P) = [W, H]    -- the current pixel size
 %%   plot_dump(P, File)       -- write the last drawn frame as a PPM
+%%                            -- (call plot_draw first: the dump reads
+%%                            -- the CURRENT buffer, not the swapped
+%%                            -- front one)
 %%   plot_close(P)            -- destroy the window
 %% The fps facility (the library counts each frame in plot_show):
 %%   plot_fps(P) = Fps        -- a live reading of the CURRENT fps (the
@@ -85,7 +113,10 @@ buf_cap = 9000.
 % ---------- the plot ----------
 
 plot_open(W, H) = P =>
-    Win = anim_open(W, H),
+    P = plot_open(W, H, "picat plot").
+
+plot_open(W, H, Title) = P =>
+    Win = anim_open(W, H, Title),
     P = new_map([win = Win,
                  mode = 'last', n_last = 1200,
                  cr = 0, cg = 170, cb = 70,
@@ -279,6 +310,117 @@ plot_show(P) => anim_show(P.get(win)).
 plot_fps(P) = Fps => Fps = gl3d_fps(P.get(win)).
 plot_fps_report(P) => gl3d_fps_report(P.get(win)).
 plot_fps_report(P, Name) => gl3d_fps_report(P.get(win), Name).
+
+% ---------- the one-call vector shower ----------
+
+% plot(V): render a vector of numbers as a strip chart in a persistent
+% window and RETURN IMMEDIATELY; calling it again OVERWRITES the
+% window (the buffer is reset and the new vector pushed).  The mode is
+% forced to 'all' (the whole vector is the point).
+plot(V) =>
+    plot(V, new_map()).
+
+plot(V, Opts) =>
+    P = plot_ensure(get(Opts, title, "picat plot")),
+    % drain the events first so a resize that happened while the
+    % program was busy is processed and the size is current
+    plot_poll(P),
+    plot_set_mode(P, 'all'),
+    put(get_global_map(), plot_vec, V),
+    plot_render_vec(P),
+    [W, H] = plot_size(P),
+    put(P, drawn_w, W),
+    put(P, drawn_h, H),
+    put(get_global_map(), plot_last, P),
+    Wait = get(Opts, wait, 0),
+    if Wait != 0 then
+        plot_wait_key(Wait)
+    end.
+
+% the active one-call plot window, or 0 (tests/dumps)
+plot_win() = P =>
+    P = get(get_global_map(), plot_last, 0).
+
+% the one-call's window: reuse the previous plot window, else open a
+% fresh 1024x512 one
+plot_ensure(Title) = P =>
+    GM = get_global_map(),
+    Cur = get(GM, plot_last, 0),
+    if Cur != 0 then
+        P = Cur
+    else
+        P = plot_open(1024, 512, Title)
+    end.
+
+% reset the buffer, push the remembered vector, draw and SHOW (the
+% draw alone is invisible: it renders into the back buffer)
+plot_render_vec(P) =>
+    put(P, samples, []),
+    put(P, count, 0),
+    put(P, step, 1),
+    Vec = get(get_global_map(), plot_vec, []),
+    foreach (X in Vec)
+        plot_push(P, X)
+    end,
+    plot_draw(P),
+    plot_show(P).
+
+% the resize redraw: a resize discards the X window's contents and the
+% one-call drew only once, so re-render the remembered vector with the
+% new geometry when the size changes
+plot_redraw_if_resized(P) =>
+    [W, H] = plot_size(P),
+    DW = get(P, drawn_w, -1),
+    DH = get(P, drawn_h, -1),
+    if W != DW ; H != DH then
+        plot_render_vec(P),
+        put(P, drawn_w, W),
+        put(P, drawn_h, H),
+        put(get_global_map(), plot_last, P)
+    end.
+
+plot_wait_key =>
+    plot_wait_key(-1).
+
+% block until any key is pressed and return the keysym; esc/q set the
+% window's quit flag and return -1; the key is consumed; a resize of
+% the window is redrawn live during the wait
+plot_wait_key(Ms) =>
+    GM = get_global_map(),
+    P = get(GM, plot_last, 0),
+    if P == 0 then
+        println("plot2d: plot_wait_key with no plot open -- no-op")
+    else
+        mono_ms(T0),
+        Limit = cond(Ms < 0, 999999999999, Ms),
+        K = new_array(2),
+        K[1] := 0,
+        K[2] := 0,
+        while (K[1] =:= 0, K[2] < Limit)
+            plot_poll(P),
+            if plot_quit(P) then
+                K[1] := -1
+            else
+                Lk = get(P.get(win), last_key, 0),
+                if Lk != 0 then
+                    K[1] := Lk
+                end
+            end,
+            plot_redraw_if_resized(P),
+            mono_ms(T1),
+            K[2] := T1 - T0
+        end,
+        % consume the key so the next wait waits for a NEW key -- on
+        % both the loop's handle and the stored one (a resize redraw
+        % replaced the stored handle, and the loop's copy must not
+        % clobber it)
+        put(P.get(win), last_key, 0),
+        P2 = get(get_global_map(), plot_last, 0),
+        if P2 != 0 then
+            put(P2.get(win), last_key, 0),
+            put(get_global_map(), plot_last, P2)
+        end
+    end.
 
 % 0-based list subscript (nth() in this codebase is 0-BASED)
 nth([V|_], 0) = V => true.

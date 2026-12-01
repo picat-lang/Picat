@@ -111,7 +111,8 @@ module — documented in the guides and the example-folder READMEs).
 | `p_sem(S)` / `v_sem(S)` | thread | semaphore P/V | [guide](parblock.md#data-parallel-thread-layer-pp) · [source](../lib2/thread.pi#L43) |
 | `pfib(N) = R` / `pfib_at(N) = F` | pp | the functional front end over `par` | [guide](parblock.md#data-parallel-thread-layer-pp) · [source](../lib2/pp.pi#L31) |
 | `pipe(Fs, X) = Y` | fp | n-ary pipeline, left-to-right | [guide](fp.md#summary) · [source](../lib2/fp.pi#L72) |
-| `plot_close(P)` / `plot_open(W, H) = P` | plot2d | a dynamic strip chart for very fast advancing time series / teardown | [guide](plot2d.md) · [source](../lib2/plot2d.pi) |
+| `plot_close(P)` / `plot_open(W, H[, Title]) = P` | plot2d | a dynamic strip chart for very fast advancing time series / teardown | [guide](plot2d.md) · [source](../lib2/plot2d.pi) |
+| `plot(V[, Opts])` / `plot_wait_key[, Ms]` / `plot_win() = P` | plot2d | the one-call vector shower: render a vector of numbers as a strip chart and return immediately (Opts: title, wait); plot_wait_key blocks until a key and redraws on resize (the way to keep the window up); plot_win is the active window (tests/dumps) | [guide](plot2d.md) · [source](../lib2/plot2d.pi) |
 | `plot_draw(P)` / `plot_show(P)` | plot2d | min/max-decimate the drawn window to at most two vertices per pixel column and draw (a GL line strip at width 1, a quad ribbon above) / swap + pace ~60 fps (counts the frame) | [guide](plot2d.md) · [source](../lib2/plot2d.pi) |
 | `plot_dump(P, File)` / `plot_push(P, V)` / `plot_size(P) = [W, H]` | plot2d | the frame as a PPM / add one sample (O(1), newest first; the buffer is decimated progressively so 'all' runs forever) / the pixel size | [guide](plot2d.md) · [source](../lib2/plot2d.pi) |
 | `plot_fps(P) = Fps` / `plot_fps_report(P[, Name])` | plot2d | a live fps reading / the exit report, one line | [guide](plot2d.md) · [source](../lib2/plot2d.pi) |

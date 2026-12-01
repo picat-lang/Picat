@@ -28,7 +28,10 @@ walks it: [exs/animation/chirp.pi](../exs/animation/chirp.pi)
 
 | call | meaning |
 |---|---|
-| `plot_open(W, H) = P` | open the strip chart (an [anim2d](anim2d.md) window underneath; the window title defaults to `picat animation`) |
+| `plot(V[, Opts])` | THE ONE-CALL VECTOR SHOWER: render a vector of numbers (a list or array) as a strip chart in a persistent window and return immediately; the next call overwrites it. Opts (a map, all optional): `title = T` names the window (only when the one-call opens it; the default `picat plot`), `wait = Ms` waits up to Ms ms after showing (Ms < 0 = until a key). The mode is forced to `all` |
+| `plot_wait_key[, Ms]` | block until any key is pressed (esc/q also close-flag the window); Ms < 0 = forever, otherwise the timeout in ms. THE WAY TO KEEP THE WINDOW UP: the wait services the event loop, so a resize is redrawn live (a resize during a plain sleep leaves the window black until the next polling call — the plot is drawn ONCE by `plot(V)`) |
+| `plot_win() = P` | the active one-call plot window, or 0 (tests/dumps) |
+| `plot_open(W, H[, Title]) = P` | open the strip chart (an [anim2d](anim2d.md) window underneath; the window title defaults to `picat plot`) |
 | `plot_push(P, V)` | add one sample (O(1), newest first) |
 | `plot_draw(P)` | min/max-decimate the drawn window and draw (a GL line strip at width 1, and a quad ribbon above when the thickness is > 1) |
 | `plot_show(P)` | swap the buffers, pace ~60 fps (counts the frame) |
@@ -71,8 +74,16 @@ main =>
 
 - The window title can be named at open time with the
   [anim2d](anim2d.md) three-argument `anim_open(W, H,
-  Title)`; `plot_open` itself uses the two-argument default
-  (`picat animation`).
+  Title)`; `plot_open(W, H, Title)` passes it through, and the
+  one-call `plot(V, Opts)` takes `title = T` (the default
+  `picat plot`).
+- **Resizing**: the window can be resized; the one-call `plot(V)`
+  remembers the vector and redraws it with the new geometry whenever
+  a size change is detected (in plot_wait_key's event loop, or on the
+  next `plot(V)` call). X11 can redraw the window only from an event
+  loop: a resize while the program does not poll leaves the window
+  black until the program's next polling call — keep the window up
+  with `plot_wait_key` (or the `wait` option), not a plain sleep.
 - Native-only: an X display is required.
 - **One window per process**: `plot_open` opens its own
   [anim2d](anim2d.md) window — see the notes there about the

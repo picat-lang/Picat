@@ -27,6 +27,17 @@ the webasm build).
   1 → 20 Hz over a 2 s period, repeating forever, with noise; built
   on the lib2 [`plot2d.pi`](../../lib2/plot2d.pi) strip-chart library — two display modes:
   the last N samples or the whole history since start).
+* **the plot2d ONE-CALL VECTOR SHOWER**: `plot(V)` renders a vector of
+  numbers as a strip chart in a persistent window and returns
+  immediately (the next call overwrites it; the mode is forced to
+  `all`); follow it with `plot_wait_key` to block until any key — the
+  wait services the event loop, so a resize is redrawn live (a plain
+  sleep cannot redraw: the plot is drawn ONCE, and X11 redraws only
+  from an event loop).  `plot(V, Opts)` takes `title = T` and
+  `wait = Ms`; `plot_win() = P` is the window handle for tests/dumps
+  (a dump needs a `plot_draw` first — the dump reads the CURRENT
+  buffer, not the swapped front one).  NOTE: `plot_draw` renders into
+  the back buffer — a draw is INVISIBLE until `plot_show`.
 * **[`knight_tour.pi`](knight_tour.pi)** — the **knight's tour solved with CP and
   animated WHILE THE SOLVE RUNS**: the solver is a copy of
   [`exs/cp/knightTour.pi`](../cp/knightTour.pi) (Vars[I] = the square the knight moves to

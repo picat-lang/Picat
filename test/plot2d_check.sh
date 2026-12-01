@@ -6,6 +6,9 @@
 # rendered pixels: the line color, the full-width coverage, the chirp
 # shape (the high-frequency end fills a much taller band than the
 # low-frequency start), the thicker ribbon and the pinned ylim.
+# Also runs the ONE-CALL vector shower check (test/plot2d_oncall.pi:
+# plot(V) renders the initial frame and the live resize redraw fires
+# inside plot_wait_key) and validates both frames.
 #
 # Usage:
 #   ./test/plot2d_check.sh
@@ -49,7 +52,7 @@ done
 cd "$SRC"
 
 # Pixel validation per kind.
-if python3 - "$D" <<'EOF'
+python3 - "$D" <<'EOF'
 import sys, os
 from collections import Counter
 
@@ -124,10 +127,50 @@ for y in range(h):
             ys.add(y)
 assert len(ys) < 0.75 * h, f"fixed: band {len(ys)} px, expected under 0.75*h"
 EOF
-then
-    echo "PASS: plot2d (5 dumps: last/all/ribbon/smooth/fixed, the chirp shape, thickness, ylim)"
-    exit 0
-else
-    echo "FAIL: pixel validation"
+if [ $? -ne 0 ]; then echo "FAIL: pixel validation"; exit 1; fi
+echo "ok: 5 dumps pixel validation"
+
+# the one-call vector shower: the initial 1024x512 frame and the
+# 600x300 live-resize redraw fired inside plot_wait_key, both with the
+# green line present (never all black)
+F1="$D/plot2d_oncall_f1.ppm"
+F2="$D/plot2d_oncall_f2.ppm"
+rm -f "$F1" "$F2"
+PICATPATH="$SRC/lib2" timeout 120 \
+    xvfb-run -a -s "-screen 0 1024x768x24" \
+    env __GLX_VENDOR_LIBRARY_NAME=mesa LIBGL_ALWAYS_SOFTWARE=1 \
+    "$PICAT" "$SRC/test/plot2d_oncall.pi" "$F1" "$F2" \
+    > "$LOG/oncall.log" 2>&1
+if [ $? -ne 0 ] || [ ! -f "$F1" ] || [ ! -f "$F2" ]; then
+    echo "FAIL: plot2d oncall (see $LOG/oncall.log)"
+    tail -5 "$LOG/oncall.log"
     exit 1
 fi
+python3 - "$F1" "$F2" <<'PYEND'
+import sys
+from collections import Counter
+
+def load(p):
+    d = open(p, "rb").read()
+    parts = d.split(b"\n", 3)
+    w, h = map(int, parts[1].split())
+    px = parts[3]
+    c = Counter()
+    for o in range(0, len(px), 3):
+        c[(px[o], px[o+1], px[o+2])] += 1
+    return w, h, c
+
+for path, dims in [(sys.argv[1], (1024, 512)), (sys.argv[2], (600, 300))]:
+    w, h, c = load(path)
+    assert (w, h) == dims, f"{path}: dims {w}x{h}, expected {dims}"
+    green = sum(n for (r, g, b), n in c.items() if g > 120 and r < 60 and 30 < b < 110)
+    black = sum(n for (r, g, b), n in c.items() if r < 10 and g < 10 and b < 10)
+    total = w * h
+    assert green > 500, f"{path}: only {green} line px"
+    assert black < total * 0.999, f"{path}: all black"
+print("oncall: initial frame + the live resize redraw both ok")
+PYEND
+if [ $? -ne 0 ]; then echo "FAIL: plot2d oncall pixels"; exit 1; fi
+echo "ok: plot2d oncall (the one-call shower + the live resize redraw)"
+echo "PASS: plot2d (5 dumps: last/all/ribbon/smooth/fixed, the chirp shape, thickness, ylim; the one-call shower + the live resize redraw)"
+exit 0
