@@ -188,6 +188,18 @@
     border-radius: 10px;
     overflow: hidden;
   }
+  /* ---- full-screen modes --------------------------------------------- */
+  /* one pane can take the whole window: edit-full hides the terminal,
+     term-full hides the editor.  The editor toolbar (with Run) stays
+     visible in edit-full mode, so a program can be run there and its
+     output shown full screen with one button, without leaving the mode */
+  body.edit-full main section:last-child { display: none; }
+  body.term-full main section:first-child { display: none; }
+  #showoutput, #termedit { display: none; }   /* visible only in their mode */
+  body.edit-full #showoutput { display: inline-block; }
+  body.term-full #termedit { display: inline-block; }
+  .fsbtn { color: var(--dim); font-size: 14px; line-height: 1; }
+  .fsbtn:hover { color: var(--text); }
   .pane-title {
     padding: 6px 12px;
     font-size: 11px;
@@ -349,6 +361,19 @@
   }
   footer .ok  { color: var(--ok); }
   footer .err { color: var(--err); }
+
+  /* ---- small screens (phones) ----------------------------------------- */
+  /* the two panes stack instead of sitting side by side, the toolbar
+     wraps and the touch targets grow */
+  @media (max-width: 720px) {
+    header { flex-wrap: wrap; gap: 8px; padding: 8px 12px; }
+    main { flex-direction: column; padding: 8px; gap: 8px; }
+    .toolbar { flex-wrap: wrap; gap: 6px; padding: 6px 8px; }
+    #argsbox { flex: 1 1 100%; width: auto; }
+    select, button { padding: 8px 12px; }
+    button.run { padding: 8px 16px; }
+    footer { flex-wrap: wrap; gap: 8px; padding: 6px 12px; }
+  }
 </style>
 </head>
 <body>
@@ -374,8 +399,11 @@
         </div>
       </div>
       <div class="pane-title grow" id="srcname">source</div>
+      <button type="button" class="fsbtn" id="editfull"
+              title="full-screen editor (click again to go back to the split)">&#x26F6;</button>
       <input type="text" id="argsbox" spellcheck="false"
              placeholder="arguments, e.g. -g goal2(2)">
+      <button type="button" id="showoutput" title="show the output full screen">Show output</button>
       <button type="button" class="run" id="run" disabled>&#9654; Run</button>
     </div>
     <div class="editor-wrap">
@@ -388,7 +416,10 @@
   </section>
   <section>
     <div class="pane-title" id="termttl"><span>terminal</span>
+      <button type="button" id="termedit" title="back to the editor">&#10005; editor</button>
       <span id="buildid">__PICAT_BUILD_ID__</span>
+      <button type="button" class="fsbtn" id="termfull"
+              title="full-screen terminal (click again to go back to the split)">&#x26F6;</button>
     </div>
     <pre id="terminal"></pre>
   </section>
@@ -701,6 +732,31 @@ function renderHl() {
    clear on an edit and are re-rendered after every run. */
 var lintgutter = $('lintgutter'), lintmarks = $('lintmarks'), lintrows = $('lintrows'),
     linttip = $('linttip'), editorWrap = document.querySelector('.editor-wrap');
+
+/* ---- full-screen modes ------------------------------------------------
+   The editor or the terminal can take the whole window (body classes
+   edit-full / term-full hide the other pane).  In edit-full the
+   toolbar keeps Run and gains Show output (switches to the full-screen
+   terminal); in term-full the title bar gains a back-to-editor
+   button.  The .fsbtn buttons toggle their pane's mode. */
+function setPaneMode(mode) {
+  document.body.classList.toggle('edit-full', mode === 'edit');
+  document.body.classList.toggle('term-full', mode === 'term');
+  /* the pane's dimensions changed: re-flow the colored text overlay in
+     step with the textarea and re-place the lint artifacts (their rows
+     depend on the wrap) */
+  hl.scrollTop = editor.scrollTop;
+  hl.scrollLeft = editor.scrollLeft;
+  if (!lintgutter.hidden) renderLintMarks();
+}
+$('editfull').addEventListener('click', function () {
+  setPaneMode(document.body.classList.contains('edit-full') ? '' : 'edit');
+});
+$('showoutput').addEventListener('click', function () { setPaneMode('term'); });
+$('termfull').addEventListener('click', function () {
+  setPaneMode(document.body.classList.contains('term-full') ? '' : 'term');
+});
+$('termedit').addEventListener('click', function () { setPaneMode('edit'); });
 
 /* the lint tooltip: show a dot's message near the dot (left of the
    gutter, vertically centered on the row); positioned relative to

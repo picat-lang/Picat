@@ -58,8 +58,20 @@ Prerequisites:
   in a small dialog: paste the full link (or the bare encoded text)
   and it is decoded locally — useful when a link is too long for the
   server to accept as a request.
- * the **terminal** (right) shows the program's stdout/stderr.
- * the **lint gutter** (a thin strip at the editor's right edge) flags
+  * the **terminal** (right) shows the program's stdout/stderr.
+  * the **full-screen buttons**: the `⛶` button in the editor toolbar
+    makes the editor take the whole window (the terminal is hidden, the
+    toolbar keeps **Run** and gains **Show output**, which switches to
+    the full-screen terminal); the `⛶` button in the terminal title bar
+    makes the terminal take the whole window (it gains a **✕ editor**
+    button back).  Clicking the active `⛶` again returns to the split.
+    The lint artifacts are re-placed after every mode change (their
+    rows depend on the wrap).
+  * on **phones** (viewport ≤ 720px) the two panes stack vertically
+    instead of sitting side by side, the toolbars wrap and the touch
+    targets grow — combined with the full-screen modes the page is
+    usable on a narrow screen: edit full screen, Run, Show output.
+  * the **lint gutter** (a thin strip at the editor's right edge) flags
    the rows the source-level lint (emu/err_hook.c) points at: after
    every Run the page calls `browser_lint()`, which dumps the run's
    error messages and prints the `*** lint: line N: ...` diagnostics
