@@ -72,9 +72,9 @@ $(GIT_STAMP): FORCE
 CORE_O := dis init init_sym loader inst_inf main toam unify file domain \
           cfd float1 arith token global builtins mic numbervars cpreds \
           univ assert_bp findall clause delay clpfd clpfd_libs event \
-          toamprofile kapi getline table gcstack gcheap gcqueue debug par \
-          parvm expand_bp bigint picat_utilities kissat_picat espresso_bp \
-          err_hook
+          toamprofile kapi getline helpline table gcstack gcheap gcqueue \
+          debug par parvm expand_bp bigint picat_utilities kissat_picat \
+          espresso_bp err_hook
 # the native KISSAT_OBJ (emu/common.mak): kis_<name>.o <- kissat/src/<name>.c
 KISSAT_O := kis_allocate.o kis_analyze.o kis_ands.o kis_application.o \
             kis_arena.o kis_assign.o kis_autarky.o kis_averages.o \
@@ -120,9 +120,15 @@ FANN_CPP_O := $(STAGE)/fann/fann_interface.o
 # stubbed out in browser_stub.c.
 CFLAGS := -O2 -DGC -DGCC -DPICAT -DSAT -Dunix -DPOSIX -DFANN_NO_DLL -DFANN \
           -DERRHOOK \
-          -DPICAT_BUILD_COMMIT='"$(shell cat $(GIT_STAMP) 2>/dev/null || echo unknown)"' \
+          -DPICAT_BUILD_COMMIT="\"$$(cat $(GIT_STAMP) 2>/dev/null || echo unknown)\"" \
           -DPICAT_BUILD_DATE='"$(shell date +%Y/%m/%d)"' \
           -I$(STAGE) -I$(STAGE)/espresso -I$(STAGE)/fann/src/include
+# the build commit is read with a shell substitution AT RECIPE TIME, not
+# with $(shell) at parse time: parse time is BEFORE the $(GIT_STAMP) rule
+# regenerates the stamp file, so the compiled-in commit would always lag
+# one build behind HEAD.  The double-quote+backslash quoting lets the
+# shell evaluate the substitution while still passing C string quotes
+# (single quotes would block the substitution entirely).
 # glibc drags UINT_MAX/INT_MIN in implicitly (kissat's headers use them
 # without including <stdint.h>/<limits.h>); force the sysroot limits.h
 # by ABSOLUTE path, since a bare -include limits.h would resolve to
@@ -263,7 +269,11 @@ all:
 #  adding/removing a patch run `make clean` first)
 $(STAGE)/stamp: $(CORE_C) $(ESP_C) $(FANN_C) $(FANN_CPP) $(KISSAT_SRC) \
                 $(DATA_SRC) \
-                browser_stub.c $(wildcard patches/*.patch)
+                browser_stub.c $(wildcard patches/*.patch) $(GIT_STAMP)
+# $(GIT_STAMP) is a prerequisite so a commit bump recreates the stage and
+# recompiles every object with the CURRENT commit baked in (the gitstamp
+# rule only rewrites the file when the value changes, so an unchanged
+# commit does not force this rebuild)
 	rm -rf $(STAGE)
 	mkdir -p $(STAGE)/espresso $(STAGE)/fann/src/include $(STAGE)/kissat/src
 	cp $(CORE_C) $(STAGE)/

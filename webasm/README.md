@@ -18,6 +18,15 @@ make serve      # serve dist/ on http://localhost:8000  -> open index.html
 make clean
 ```
 
+or, to build AND verify in one step (recommended before deploying):
+
+```sh
+bash tools/make_webasm.sh
+# -> builds dist/, then checks: the four dist files exist, the badge id
+#    and the compiled-in PICAT_BUILD_COMMIT are the current git HEAD,
+#    and three example programs run headlessly under node (exit 0)
+```
+
 Prerequisites:
 
 * an emsdk activation (`EMSDK`, default `~/emsdk`; `emcc` must be in
