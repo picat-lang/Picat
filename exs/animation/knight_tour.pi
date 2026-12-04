@@ -28,10 +28,12 @@
 %% ASP-competition benchmark): Vars[I] = the square the knight moves
 %% to from square I, circuit/1 makes the moves a Hamiltonian cycle,
 %% and the domain of Vars[I] is the knight-feasible positions.  The
-%% animation is built on the lib2 anim2d library (the GLX window, the
-%% X-event drain, the frame pacing and the PPM dump all live there --
-%% no X11 calls, raw OpenGL, NDC math or C pointers appear here); the
-%% example keeps the solver, the checkerboard and the labeling loop.
+%% animation is built on the lib2 graphics library (the GLX window,
+%% the X-event drain, the frame pacing and the PPM dump all live
+%% there -- no X11 calls, raw OpenGL, NDC math or C pointers appear
+%% here); the example keeps the solver, the checkerboard and the
+%% labeling loop.  The board is drawn in the top view's Y-UP window
+%% pixels: row 1 (the top row) sits at the HIGHEST y.
 %%
 %% NOTE: the program is deliberately a SCRIPT (no module line): a
 %% $label/$report hook passed to solve/2 is resolved ONLY in the
@@ -46,8 +48,10 @@
 %% reach the drawn scene (see handover.md, the global-map deep-copy
 %% trap).  The label hook therefore re-renders each frame from a
 %% fresh copy of the window (GM.get(win)), finding the board items in
-%% the window's own item list (newest first) and re-applying the
-%% visited marks from the list of visited squares.
+%% the window's own scene list (newest first) and re-applying the
+%% visited marks from the list of visited squares.  The frame commands
+%% are the EXPLICIT-WINDOW forms (draw(Win)/poll(Win)/quit(Win)/...):
+%% they operate on the object they are given, here the fresh copy.
 %%
 %% Run from the repo root with PICATPATH including lib2 (needs an X
 %% display: DISPLAY, or a virtual server via xvfb-run):
@@ -91,7 +95,7 @@
 %% INCONSISTENT).
 
 import cp.
-import anim2d.
+import graphics.
 import util.
 import timex.
 
@@ -115,47 +119,56 @@ tour(N, Pace, Limit, File) =>
 
     % the animation scene, built BEFORE the solve: the label hook
     % animates every assignment while the search runs
-    Win = anim_open(N * S, N * S),
+    Win = window(N * S, N * S),
     % the domain heat map: four blue shades, the lighter the more
-    % options the square still had when decided (the sprite ids are
+    % options the square still had when decided (the mesh ids are
     % ints: they round-trip through the global map)
-    Dom8 = anim_add_sprite(Win, 150, 180, 230, 'square'),
-    Dom6 = anim_add_sprite(Win, 115, 150, 215, 'square'),
-    Dom4 = anim_add_sprite(Win, 85, 120, 195, 'square'),
-    Dom2 = anim_add_sprite(Win, 60, 90, 170, 'square'),
+    color(Win, 150, 180, 230),
+    Dom8 = mesh(Win, 'square', 1.0),
+    color(Win, 115, 150, 215),
+    Dom6 = mesh(Win, 'square', 1.0),
+    color(Win, 85, 120, 195),
+    Dom4 = mesh(Win, 'square', 1.0),
+    color(Win, 60, 90, 170),
+    Dom2 = mesh(Win, 'square', 1.0),
     % the visited squares go green
-    GreenV = anim_add_sprite(Win, 58, 118, 58, 'square'),
-    Knight = anim_add_sprite(Win, 230, 90, 30, 'disc'),
-    % the edge lines: one thin-rect 'poly' sprite (a line from the
+    color(Win, 58, 118, 58),
+    GreenV = mesh(Win, 'square', 1.0),
+    color(Win, 230, 90, 30),
+    Knight = mesh(Win, 'disc', 1.0),
+    % the edge lines: one thin-rect 'poly' mesh (a line from the
     % origin pointing right, unit length, ~2 px wide) -- all knight
-    % moves have the same length sqrt(5)*S, so one sprite serves
+    % moves have the same length sqrt(5)*S, so one mesh serves
     % every edge; the items are created below, hidden, and each
     % binding points its edge's item at the destination
     Len = sqrt(5.0) * S,
     T = 1.0 / Len,
-    LineSpr = anim_add_sprite(Win, 200, 160, 60, 'poly',
-                              [[0.0, -T], [1.0, -T], [1.0, T], [0.0, T]]),
+    color(Win, 200, 160, 60),
+    LineSpr = mesh(Win, 'poly',
+                   [[0.0, 0.0 - T], [1.0, 0.0 - T], [1.0, T], [0.0, T]]),
 
     % the board: N*N square items shaded by the initial domain size
     % (the knight-feasible position count: 2 at a corner, 8 in the
-    % middle); the sprite spans [-1,1] (2 units), so s = S/2 - 1
-    % leaves a 2 px grid line
+    % middle); the mesh spans [-1,1] (2 units), so s = S/2 - 1
+    % leaves a 2 px grid line.  The y is UP: row 1 (the top row) at
+    % the highest y.
     foreach (R in 1..N, C in 1..N)
         X = (C - 0.5) * S,
-        Y = (R - 0.5) * S,
+        Y = (N - R + 0.5) * S,
         D0 = init_dom_size(R, C, N),
         Uid = dom_shade(D0, Dom8, Dom6, Dom4, Dom2),
-        _ = anim_add_item(Win, Uid, X, Y, S / 2 - 1)
+        _ = item(Win, Uid, X, Y, 0.0, S / 2 - 1)
     end,
     % the M hidden line items, one per edge (added BEFORE the knight:
-    % the list is newest-first and drawn in reverse, so the knight
-    % draws on top of the lines and the lines on top of the cells);
-    % each binding points its edge's item at the destination
+    % the scene list is newest-first and painted in insertion order,
+    % so the knight draws on top of the lines and the lines on top
+    % of the cells); each binding points its edge's item at the
+    % destination
     foreach (I in 1..M)
-        _ = anim_add_item(Win, LineSpr, 0.5 * S, 0.5 * S, 0.0001)
+        _ = item(Win, LineSpr, 0.5 * S, (N - 0.5) * S, 0.0, 0.0001)
     end,
     % the knight on the start square (added last: draws on top)
-    _ = anim_add_item(Win, Knight, 0.5 * S, 0.5 * S, S / 4),
+    _ = item(Win, Knight, 0.5 * S, (N - 0.5) * S, 0.0, S / 4),
 
     % the shared state for the label hook: INT PRIMITIVES in the
     % global map (the window is stored once; the hook re-renders from
@@ -187,7 +200,7 @@ tour(N, Pace, Limit, File) =>
     % fresh window copies would otherwise show the initial paint)
     put(GM, freedom, []),
     % the board items sit at index CellBase - I in the newest-first
-    % items list (the M line items sit at M - I + 2, the knight at 1)
+    % scene list (the M line items sit at M - I + 2, the knight at 1)
     put(GM, cellbase, 2 * M + 2),
     put(GM, limit, Limit),
     put(GM, file, File),
@@ -203,7 +216,7 @@ tour(N, Pace, Limit, File) =>
         finish()
     else
         println("INCONSISTENT"),
-        anim_close(Win)
+        winclose(Win)
     end.
 
 % the manual labeling loop: the CP engine's search, exposed one
@@ -243,7 +256,7 @@ uf_list([R|Rest], I, Acc) = uf_list(Rest, I + 1, [(I, fd_size(R)) | Acc]).
 % jump the knight there, then Pace paced frames (drain the events so
 % esc/q work during the solve).  The frame is rendered from a FRESH
 % deep copy of the window (the global map copies on get): the board
-% items are found in the window's item list (newest first, so board
+% items are found in the window's scene list (newest first, so board
 % item I of M sits at index M - I + 2, the knight at 1) and the
 % visited marks are re-applied from the list of visited squares.
 animate_assignment(K, J) =>
@@ -252,7 +265,7 @@ animate_assignment(K, J) =>
     M = N * N,
     S = GM.get(sq),
     Win = GM.get(win),
-    Items = Win.get(items),
+    Items = Win.get(scene),
     CB = GM.get(cellbase),
     % the knight jumps to the destination; its size is the current
     % decision's freedom (the remaining option count before the
@@ -260,7 +273,7 @@ animate_assignment(K, J) =>
     D = GM.get(curdom),
     Kit = Items[1],
     put(Kit, x, ((J - 1) mod N + 0.5) * S),
-    put(Kit, y, ((J - 1) // N + 0.5) * S),
+    put(Kit, y, (N - ((J - 1) // N) - 0.5) * S),
     put(Kit, s, max(2.0, D * S / 16.0)),
     % the live freedom landscape, re-applied per frame: each
     % still-undecided cell shows the remaining option count of its
@@ -285,26 +298,25 @@ animate_assignment(K, J) =>
     apply_lines(Items, M, N, S),
     Pace = GM.get(pace),
     foreach (_ in 1..Pace)
-        anim_poll(Win),
-        anim_draw(Win),
+        poll(Win),
         % esc/q sets quit on the FRESH COPY; persist it in the global
         % map so it survives the next hop's fresh copy
-        if anim_quit(Win) then
+        if quit(Win) then
             put(GM, quit, 1)
         else
-            anim_show(Win),
+            show(Win),
             put(GM, frames, GM.get(frames) + 1)
         end
     end,
     % the mid-solve dump target: dump this frame once
     if GM.get(limit) >= 0, K >= GM.get(limit), GM.get(file) != "" then
-        anim_draw(Win),
-        anim_dump(Win, GM.get(file)),
+        draw(Win),
+        dump(Win, GM.get(file)),
         put(GM, file, "")
     end.
 
 % re-apply the visited marks to a fresh window copy's board items
-% (Cell_I sits at index CellBase - I in the newest-first items list)
+% (Cell_I sits at index CellBase - I in the newest-first scene list)
 apply_marks(Items, M, N, CellBase) =>
     Visited = get_global_map().get(visited),
     GreenV = get_global_map().get(green_v),
@@ -331,7 +343,7 @@ apply_edges(Items, M, N, S) =>
         Dy = abs((J2 - 1) // N - (K2 - 1) // N),
         if Dx * Dy =:= 2 then
             X1 = ((K2 - 1) mod N + 0.5) * S,
-            Y1 = ((K2 - 1) // N + 0.5) * S,
+            Y1 = (N - ((K2 - 1) // N) - 0.5) * S,
             Fdx = ((J2 - 1) mod N - (K2 - 1) mod N) * S,
             Fdy = ((J2 - 1) // N - (K2 - 1) // N) * S,
             Ang = atan2(-Fdy, Fdx) * 180.0 / math.pi,
@@ -361,7 +373,7 @@ apply_lines_from_tour(Items, M, N, S, Shown) =>
     foreach (I in Shown)
         J2 = Tour[I],
         X1 = ((I - 1) mod N + 0.5) * S,
-        Y1 = ((I - 1) // N + 0.5) * S,
+        Y1 = (N - ((I - 1) // N) - 0.5) * S,
         Dx = ((J2 - 1) mod N - (I - 1) mod N) * S,
         Dy = ((J2 - 1) // N - (I - 1) // N) * S,
         Ang = atan2(-Dy, Dx) * 180.0 / math.pi,
@@ -430,11 +442,11 @@ walk_lap_frames(Frames, Lap) =>
     M = N * N,
     S = GM.get(sq),
     Win = GM.get(win),
-    Items = Win.get(items),
+    Items = Win.get(scene),
     % the knight parked on the start square
     Kit = Items[1],
     put(Kit, x, 0.5 * S),
-    put(Kit, y, 0.5 * S),
+    put(Kit, y, (N - 0.5) * S),
     Old = GM.get(visited),
     put(GM, visited, Lap),
     apply_marks(Items, M, N, GM.get(cellbase)),
@@ -442,12 +454,11 @@ walk_lap_frames(Frames, Lap) =>
     F = new_array(1),
     F[1] := 0,
     while (F[1] < Frames, GM.get(quit) =:= 0)
-        anim_poll(Win),
-        anim_draw(Win),
-        if anim_quit(Win) then
+        poll(Win),
+        if quit(Win) then
             put(GM, quit, 1)
         else
-            anim_show(Win),
+            show(Win),
             put(GM, frames, GM.get(frames) + 1)
         end,
         F[1] := F[1] + 1
@@ -455,7 +466,7 @@ walk_lap_frames(Frames, Lap) =>
     put(GM, visited, Old).
 
 % the exit report: printed manually -- the hook draws on fresh copies
-% of the window, so anim_fps_report's window counter would miss every
+% of the window, so the fps counter's window map would miss every
 % solve frame
 report_and_close() =>
     GM = get_global_map(),
@@ -465,7 +476,7 @@ report_and_close() =>
     F = GM.get(frames),
     printf("knight_tour: %w frames in %.2f s (%.1f fps)\n",
            F, Dt, F / Dt),
-    anim_close(Win).
+    winclose(Win).
 
 % the initial domain size of a square: its knight-feasible position
 % count (2 at a corner, 3 at an edge, 4/6/8 in the middle)

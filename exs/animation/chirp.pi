@@ -1,5 +1,5 @@
 %% chirp.pi -- a dynamic strip chart of a noisy repeating radar chirp,
-%% built on the lib2 plot2d library (the GLX window, the X-event
+%% built on the lib2 graphics library (the GLX window, the X-event
 %% drain, the frame pacing, the buffer management and the PPM dump
 %% all live there -- no X11 calls, raw OpenGL, NDC math or C pointers
 %% appear here).  The example keeps only the signal and the mode
@@ -12,15 +12,22 @@
 %% decimated by the library) or 'last N' (the most recent N samples;
 %% the standard length is 120 = 1 s when no other is specified).
 %%
-%% Run from the repo root with PICATPATH including lib2 (needs an X
+%% The live loop is the EXPLICIT-WINDOW form: the window returned by
+%% window(W, H) is passed to every command, so the plot pushes and the
+%% events stay on that object (the global-map registered copy is a
+%% deep copy -- a push between commands would never reach it; see
+%% lib2/graphics.pi, the explicit-window section).  The dump mode uses
+%% the one-call flow (plot renders and returns, then draw + dump).
+%%
+%% Run from the repo root with PICATPATH including lib:lib2 (needs an X
 %% display: DISPLAY, or a virtual server via xvfb-run):
 %%
-%%     PICATPATH=lib2 emu/picat exs/animation/chirp.pi [all|last [N]]
+%%     PICATPATH=lib:lib2 emu/picat exs/animation/chirp.pi [all|last [N]]
 %%
 %% With five arguments it pushes a fixed history and dumps a PPM (the
 %% test harness; N samples at the given window size):
 %%
-%%     PICATPATH=lib2 emu/picat exs/animation/chirp.pi last 1200 900 400 out.ppm
+%%     PICATPATH=lib:lib2 emu/picat exs/animation/chirp.pi last 1200 900 400 out.ppm
 %%
 %% Interaction: esc or q in the window quits, the window's close
 %% button quits.  On exit the process prints the frame count and an
@@ -28,7 +35,7 @@
 
 module chirp.
 
-import plot2d.
+import graphics.
 import util.
 import timex.
 
@@ -39,44 +46,43 @@ main([Mode,N|_]) => live(Mode, to_integer(N)).
 main([Mode|_]) => live(Mode, 120).
 main => live("last", 120).
 
-% the display mode: "all" shows the whole history, anything else (the
-% default) shows the last N samples
-mode_of(P, "all", _) =>
-    plot_set_mode(P, 'all').
-mode_of(P, _, N) =>
-    plot_set_mode(P, 'last'),
-    plot_set_last(P, N).
+% the display mode opts: mode "all" shows the whole history, anything
+% else (the default) shows the last N samples
+opts_of("all", _) = new_map([mode = 'all']).
+opts_of(_, N) = new_map([mode = 'last', samples = N]).
 
 live(Mode, N) =>
-    P = plot_open(900, 400),
-    mode_of(P, Mode, N),
+    Win = window(900, 400),
+    % the first frame renders the initial two samples, the rest are
+    % pushed (O(1) each, progressive decimation beyond 9000); the
+    % explicit-window plot form creates the plot primitive ON the held
+    % window, so the loop's plot_push calls find it
+    plot(Win, [chirp(0), chirp(1)], opts_of(Mode, N)),
     % the sample counter (two samples per frame at 120 values/s)
-    Frame = new_array(1), Frame[1] := 0,
-    while (not plot_quit(P))
-        plot_poll(P),
-        if not plot_quit(P) then
+    Frame = new_array(1), Frame[1] := 1,
+    while (not quit(Win))
+        poll(Win),
+        if not quit(Win) then
             I = Frame[1] * 2,
-            plot_push(P, chirp(I)),
-            plot_push(P, chirp(I + 1)),
-            plot_draw(P),
-            plot_show(P),
+            plot_push(chirp(I), Win),
+            plot_push(chirp(I + 1), Win),
+            plot_update(Win),
+            show(Win),
             Frame[1] := Frame[1] + 1
         end
     end,
     % the exit report (one library call) and the cleanup
-    plot_fps_report(P, "chirp"),
-    plot_close(P).
+    fps_report(Win, "chirp"),
+    winclose(Win).
 
 % push a fixed history of N samples (one draw, one dump)
 dump(Mode, N, W, H, File) =>
-    P = plot_open(W, H),
-    mode_of(P, Mode, N),
-    foreach (I in 0..N - 1)
-        plot_push(P, chirp(I))
-    end,
-    plot_draw(P),
-    plot_dump(P, File),
-    plot_close(P).
+    _ = window(W, H),
+    plot([chirp(I) : I in 0..N - 1], opts_of(Mode, N)),
+    draw(),                     % the back buffer: dump reads it (a
+                                % show would swap first)
+    dump(File),
+    winclose().
 
 % the signal: a sine whose instantaneous frequency sweeps 1 -> 20 Hz
 % over the 2 s sweep period (240 samples at 120 samples/s), repeating

@@ -1,0 +1,1296 @@
+/*
+ * Copyright (C) 2026, the Picat experimental contributors.
+ *
+ * graphics.pi -- THE unified graphics library: one window, one scene,
+ * 2D and 3D are the same thing.
+ *
+ *   - 2D IS 3D seen from above: the default camera is an orthographic
+ *     top view mapping the window pixels directly (x right, y UP, the
+ *     origin at the bottom-left corner).  A program never switches
+ *     between "a 2D library" and "a 3D library" -- it opens one window,
+ *     places primitives, and looks at them from the top or from an
+ *     orbiting perspective camera.
+ *   - ONE layering key: every primitive carries a z.  In the top view
+ *     the depth test is off and the scene is painted in z order
+ *     (painter's algorithm), so a HIGHER z paints ON TOP -- setz(Z)
+ *     changes the z of every subsequent draw, which makes layered
+ *     plots trivial (z=0: plot A, z=1: plot B, both visible, B on top).
+ *     In the perspective camera the depth test is on and z is the real
+ *     third coordinate.
+ *   - ONE scene: the primitives are RETAINED.  A window resize
+ *     re-renders the same scene with the new geometry (the plot
+ *     re-strips per pixel column, the matrix re-grids), so there is no
+ *     per-library resize bookkeeping anywhere.
+ *   - ONE window lifecycle: every command reuses the active window and
+ *     only opens one (1024x640) when none is window.  One wait_for_key
+ *     predicate, one sleep-with-events predicate, one dump, one fps
+ *     facility -- not one per library.
+ *
+ * Native only (the .so FFI is not in the webasm build).
+ *
+ * Window (every command reuses the active window, or opens one):
+ *
+ *   window(W, H) = Win / window(W, H, Title) = Win
+ *       -- the GLX window (gl3d's proven plumbing), the unit disc and
+ *          square display lists compiled, the TOP-VIEW camera.  A
+ *          second window closes the first (one window per process: one
+ *          GLX context per thread).
+ *   window() = Win          -- reuse the active window or open
+ *                                   1024x640 "picat graphics"
+ *   window(Title) = Win
+ *   winexists() = Win             -- the active window, 0 if none
+ *   winclose()                 -- destroy the active window (no-op
+ *                                   if none)
+ *   winsize() = [W, H]         -- the current pixel size (follows a
+ *                                   resize)
+ *
+ * Defaults (they affect every subsequent primitive):
+ *
+ *   setz(Z)                 -- the layer for subsequent draws,
+ *                                   clamped to [-9, 9] (the ortho box is
+ *                                   [-10, 10]); default 0.0.  HIGHER z
+ *                                   PAINTS ON TOP in the top view.
+ *   color(R, G, B)          -- the color; default (0,170,70)
+ *   color(Kind)             -- a named color: 'red' 'green' 'blue'
+ *                                   'yellow' 'cyan' 'magenta' 'white'
+ *                                   'black' 'gray' 'lgray' 'dgray'
+ *                                   'steel' 'orange' 'purple' 'teal'
+ *                                   'brown'
+ *   width(Px)               -- the line width for lines and plots
+ *                                   (default 1; > 1 draws a quad ribbon,
+ *                                   because glLineWidth takes a GLfloat
+ *                                   the FFI cannot marshal)
+ *
+ * 2D shapes (window pixels, x right, y UP, at the current z and color):
+ *
+ *   disc(X, Y, R)           -- a filled disc of radius R centered
+ *                                   at (X, Y)
+ *   rect(X, Y, W, H)        -- a filled rectangle centered at
+ *                                   (X, Y)
+ *   line(X1, Y1, X2, Y2)    -- a straight line of the current
+ *                                   width
+ *   text(X, Y, Str)         -- a 5x7 bitmap font text, left
+ *                                   baseline at (X, Y), the glyph scale
+ *                                   2 (10x14 pixels per glyph)
+ *   text(X, Y, Str, Scale)  -- an explicit glyph scale
+ *
+ * The scene is cleared with clear(); the shapes ACCUMULATE until
+ * then, which is what makes layered drawings work.
+ *
+ *   clear()                 -- remove every primitive (the next
+ *                                   show shows an empty window)
+ *
+ * Plots (the strip chart, replacing the old plot2d):
+ *
+ *   plot(V) / plot(V, Opts)
+ *       -- render the vector V as a strip chart and RETURN IMMEDIATELY.
+ *          The plot primitive replaces the plot at the CURRENT z (a
+ *          re-plot at the same z overwrites it, a new z adds a layer).
+ *          Opts (a map, every key optional):
+ *            title  -- the window-manager title (only when a window is
+ *                      opened by this call)
+ *            wait   -- Ms to keep the window up with the event loop
+ *                      serviced (wait < 0: until a key; default 0 =
+ *                      return at once)
+ *            mode   -- 'all' (the whole vector, the default) or 'last'
+ *            samples-- the newest-N window for mode 'last' (default
+ *                      1200)
+ *            ymin, ymax -- a pinned y range (default: auto min/max with
+ *                      a 5% pad)
+ *            smooth -- 1 = antialiased lines (default 0)
+ *   plot_push(V)            -- append V to the most recent plot's
+ *                                   buffer (O(1), progressive decimation
+ *                                   beyond 9000 samples); show
+ *                                   re-renders
+ *   plot_update()             -- re-render the scene (after pushes)
+ *
+ * Matrices (replacing the old matshow):
+ *
+ *   matrix(M) / matrix(M, Opts)
+ *       -- render any matrix (a list/array of lists/arrays, any mix) as
+ *          a centered grid of colored cells and return immediately.
+ *          Numeric cells take the 3-stop ramp blue -> near-white ->
+ *          red over the matrix's [min, max]; other terms take stable
+ *          palette colors (the same term always keeps its color).
+ *          Opts: title, wait.
+ *
+ * 3D:
+ *
+ *   camera_top()            -- the ortho top view (the DEFAULT
+ *                                   after window)
+ *   camera(Yaw, Pitch, Dist)-- the perspective orbit camera in
+ *                                   degrees: the depth test on, the
+ *                                   items lit; the mouse drag turns
+ *                                   this camera (0.5 deg/pixel)
+ *   examination()           -- the scene examination mode: the orbit
+ *                                   camera and a blocking loop of
+ *                                   poll / render / show until esc/q
+ *                                   or the WM close ends it; the
+ *                                   drag ROTATES the scene the whole
+ *                                   time, a resize re-renders live
+ *   mesh(Kind, Size) = Id   -- compile a mesh display list with
+ *                                   the current color baked in: Kind in
+ *                                   {'sphere', 'wire_cube'}
+ *   item(Id, X, Y, Z) / item(Id, X, Y, Z, S)
+ *       -- place one instance of mesh Id at (x, y, z) with the scale S
+ *          (default 1.0); It is a MUTABLE map (id/x/y/z/s): the
+ *          application mutates it every frame and show sees the
+ *          new values
+ *
+ * Frame loop (the application owns it; the shapes accumulate, so a
+ * loop mutates and shows):
+ *
+ *   show()                  -- render the scene and swap the
+ *                                   buffers, paced at ~60 fps (the fps
+ *                                   facility counts it)
+ *   draw()                  -- render into the BACK buffer only
+ *                                   (before a dump)
+ *   poll()                  -- drain the X events: esc/q and the
+ *                                   WM close button set the quit flag,
+ *                                   a drag orbits the perspective
+ *                                   camera, a resize follows the
+ *                                   viewport
+ *   wait(Ms)                -- sleep up to Ms ms (Ms < 0: until
+ *                                   esc/q closes the window) WHILE
+ *                                   servicing the event loop: a resize
+ *                                   is re-rendered live (the scene
+ *                                   survives).  The way to keep a
+ *                                   window up.
+ *   wait_key() / wait_key(Ms)
+ *       -- block until a key is pressed in the window and return the
+ *          keysym (esc/q -> -1, and the quit flag is set); the key is
+ *          consumed; a resize is re-rendered live during the wait.
+ *          THE one wait-for-key predicate of the library.
+ *   dump(File)              -- write the BACK buffer as a P6 PPM
+ *                                   (call between draw and
+ *                                   show; used by the pixel
+ *                                   checks)
+ *   fps() = Fps / fps_report([Name])
+ *   quit()                  -- true when esc/q/close was seen
+ *
+ * The EXPLICIT-WINDOW forms (the frame loop): the no-arg commands
+ * above render the global-map registered copy, which is a DEEP COPY
+ * re-stored at every one-call command -- the global map copies values,
+ * so a put/3 mutation on an item map between commands never reaches
+ * it, and the event flags poll() sets on one copy do not survive to
+ * quit()'s fresh copy.  A FRAME LOOP therefore holds the window
+ * returned by window(W, H) and passes it to every command; the same
+ * names with the window as the FIRST argument operate on that object:
+ *
+ *   setz(W, Z) / color(W, R, G, B) / color(W, Kind) / width(W, Px)
+ *   clear(W)
+ *   mesh(W, Kind, Size) = Id / item(W, Id, X, Y, Z[, S[, A]]) = It
+ *   camera_top(W) / camera(W, Yaw, Pitch, Dist)
+ *   poll(W) / quit(W) / take_events(W) / winsize(W) = [W2, H2]
+ *   show(W) / draw(W) / dump(W, File) / fps_report(W[, Name])
+ *   plot(W, V, Opts) / plot_push(V, W) / plot_update(W) / winclose(W)
+ *
+ * Do not mix the two styles on one window: the no-arg commands after
+ * an explicit-frame-loop setup render the stale registration (an
+ * empty scene).
+ *
+ * Example (the layered-plot idea, the whole point of the z key):
+ *
+ *     plot(V1),                      % z 0.0: the green layer
+ *     z(1), color('orange'),
+ *     plot(V2),                      % z 1: on top, both visible
+ *     wait_key().
+ *
+ * Example (3D is the same library):
+ *
+ *     Id = mesh('sphere', 2.0),
+ *     It = item(Id, 0.0, 0.0, 0.0),
+ *     camera(30, 20, 10),
+ *     while (not quit()) poll(), put(It, x, It.get(x)+0.05),
+ *         show() end,
+ *     winclose().
+ *
+ * The retained-scene resize trick: the primitives store DATA (the plot
+ * buffer, the matrix), never pixels -- render rebuilds the ortho
+ * box from the CURRENT window size and re-strips/re-grids, so a resize
+ * re-renders the whole scene with no per-library bookkeeping.
+ */
+
+module graphics.
+
+import gl3d.
+import so.
+import util.
+import timex.
+import surface.
+
+% the GL constants graphics adds on top of gl3d's
+gl_quads = 7.  gl_triangle_fan = 6.  gl_line_strip = 3.
+gl_line_smooth = 0x0B20.  gl_blend = 0x0BE2.
+
+% the ortho box's z range (the layers); z clamps into it
+zmin = 0.0 - 9.0.  zmax = 9.0.
+
+% the default window and the one-call plot buffer cap
+def_w = 1024.  def_h = 640.
+plot_cap = 9000.
+
+% the text palette (the named colors -> rgb)
+color_table() = T =>
+    T = new_map([
+        'red' = [204,0,0], 'green' = [0,136,0], 'blue' = [0,68,170],
+        'yellow' = [238,204,0], 'cyan' = [0,170,204],
+        'magenta' = [204,0,170], 'white' = [255,255,255],
+        'black' = [0,0,0], 'gray' = [128,128,128],
+        'lgray' = [216,216,216], 'dgray' = [64,64,64],
+        'steel' = [70,120,180], 'orange' = [230,130,30],
+        'purple' = [120,60,160], 'teal' = [0,150,140],
+        'brown' = [150,100,60]]).
+
+% ---------- window and lifecycle ----------
+
+% one window per process: a second window closes the first (one GLX
+% context is current per thread; two live windows cannot be drawn to
+% interleaved)
+window(W, H) = Win =>
+    Win = window(W, H, "picat graphics").
+
+window(W, H, Title) = Win =>
+    winclose(),
+    Win = gl3d_open(W, H, Title),
+    % the live state on the gl3d window map (the gl3d keys -- w, h,
+    % aspect, the f_ entry points -- stay untouched)
+    put(Win, scene, []),
+    put(Win, ordn, 0),                 % the insertion order counter
+    put(Win, zcur, 0.0),
+    put(Win, colr, 0), put(Win, colg, 170), put(Win, colb, 70),
+    put(Win, lw, 1),
+    put(Win, cam, 'top'),
+    put(Win, pal, 0), put(Win, npal, 0),
+    % the base unit sprites: display list 1 = the unit disc (radius 1,
+    % a 32-segment fan), 2 = the unit square (-1..1); the gl3d mesh
+    % counter continues from 3
+    so_call(void, Win.get(f_newlist), [$i(1), $i(gl_compile())], _),
+    so_call(void, Win.get(f_begin), [$i(gl_triangle_fan())], _),
+    so_call(void, Win.get(f_vertex3d), [$d(0.0), $d(0.0), $d(0.0)], _),
+    foreach (I in 0..32)
+        Th = I * 2.0 * math.pi / 32,
+        X = cos(Th),
+        Y = sin(Th),
+        so_call(void, Win.get(f_vertex3d), [$d(X), $d(Y), $d(0.0)], _)
+    end,
+    so_call(void, Win.get(f_end), [], _),
+    so_call(void, Win.get(f_endlist), [], _),
+    so_call(void, Win.get(f_newlist), [$i(2), $i(gl_compile())], _),
+    so_call(void, Win.get(f_begin), [$i(gl_quads())], _),
+    foreach ([SX, SY] in [[0.0-1.0, 0.0-1.0], [1.0, 0.0-1.0],
+                          [1.0, 1.0], [0.0-1.0, 1.0]])
+        so_call(void, Win.get(f_vertex3d), [$d(SX), $d(SY), $d(0.0)], _)
+    end,
+    so_call(void, Win.get(f_end), [], _),
+    so_call(void, Win.get(f_endlist), [], _),
+    put(Win, meshes, 2),
+    % the 2D flat-color state for the top view: the lighting off (the
+    % shapes' colors are their own, not lit); render toggles the
+    % lighting and the depth test per camera mode
+    so_call(void, Win.get(f_disable), [$i(gl_lighting())], _),
+    so_call(void, Win.get(f_disable), [$i(gl_depth_test())], _),
+    % register the active window (the global map's stored value is a
+    % deep copy -- the FFI pointers round-trip -- so every mutating
+    % command re-stores at the end)
+    put(get_global_map(), graphics_last_win, Win),
+    Win = Win.
+    % NOTE: never end a function clause with a bare variable -- this
+    % compiler compiles the tail to call(Var), which for a map tries to
+    % call the map's functor and dies with existence_error
+
+% reuse the active window or window the default one
+window() = Win =>
+    Win = window("picat graphics").
+
+window(Title) = Win =>
+    GM = get_global_map(),
+    Cur = get(GM, graphics_last_win, 0),
+    if Cur != 0 then
+        Win = Cur
+    else
+        Win = window(def_w(), def_h(), Title)
+    end.
+
+% the active window, 0 if none (tests/dumps)
+winexists() = Win =>
+    Win = get(get_global_map(), graphics_last_win, 0).
+
+winclose() =>
+    GM = get_global_map(),
+    Win = get(GM, graphics_last_win, 0),
+    if Win != 0 then
+        gl3d_close(Win),
+        put(GM, graphics_last_win, 0)
+    end.
+
+% the current pixel size (follows a resize)
+winsize() = [W, H] =>
+    Win = window(),
+    poll(),
+    [W, H] = [Win.get(w), Win.get(h)].
+
+% ---------- the defaults ----------
+
+% the layer for every subsequent primitive; clamped into the ortho
+% box's z range (a z outside [-10, 10] would clip)
+setz(Z) =>
+    Win = window(),
+    Zc = cond(Z > zmax(), zmax(),
+              cond(Z < zmin(), zmin(), Z * 1.0)),
+    put(Win, zcur, Zc),
+    put(get_global_map(), graphics_last_win, Win).
+
+color(R, G, B) =>
+    Win = window(),
+    put(Win, colr, R), put(Win, colg, G), put(Win, colb, B),
+    put(get_global_map(), graphics_last_win, Win).
+
+color(Kind) =>
+    T = color_table(),
+    RGB = T.get(Kind, [0,170,70]),
+    color(RGB[1], RGB[2], RGB[3]).
+
+width(Px) =>
+    Win = window(),
+    put(Win, lw, Px),
+    put(get_global_map(), graphics_last_win, Win).
+
+% ---------- the scene ----------
+
+% a fresh scene
+clear() =>
+    Win = window(),
+    put(Win, scene, []),
+    put(get_global_map(), graphics_last_win, Win).
+
+% append one primitive (the defaults baked in at append time)
+add_prim(Win, Prim) =>
+    Ord = Win.get(ordn) + 1,
+    put(Win, ordn, Ord),
+    P = Prim,
+    put(P, z, Win.get(zcur)),
+    put(P, ord, Ord),
+    put(Win, scene, [P | Win.get(scene)]).
+
+% ---------- 2D shapes ----------
+
+disc(X, Y, R) =>
+    Win = window(),
+    add_prim(Win, new_map([kind = 'disc', cr = Win.get(colr),
+                           cg = Win.get(colg), cb = Win.get(colb),
+                           x = X, y = Y, r = R])),
+    put(get_global_map(), graphics_last_win, Win).
+
+rect(X, Y, W, H) =>
+    Win = window(),
+    add_prim(Win, new_map([kind = 'rect', cr = Win.get(colr),
+                           cg = Win.get(colg), cb = Win.get(colb),
+                           x = X, y = Y, w = W, h = H])),
+    put(get_global_map(), graphics_last_win, Win).
+
+line(X1, Y1, X2, Y2) =>
+    Win = window(),
+    add_prim(Win, new_map([kind = 'line', cr = Win.get(colr),
+                           cg = Win.get(colg), cb = Win.get(colb),
+                           x1 = X1, y1 = Y1, x2 = X2, y2 = Y2,
+                           wd = Win.get(lw)])),
+    put(get_global_map(), graphics_last_win, Win).
+
+text(X, Y, Str) =>
+    text(X, Y, Str, 2).
+
+text(X, Y, Str, Scale) =>
+    Win = window(),
+    add_prim(Win, new_map([kind = 'text', cr = Win.get(colr),
+                           cg = Win.get(colg), cb = Win.get(colb),
+                           x = X, y = Y, s = Scale, str = Str])),
+    put(get_global_map(), graphics_last_win, Win).
+
+% ---------- the plot ----------
+
+% render the vector V as a strip chart and return immediately; the
+% plot primitive replaces the plot at the current z (a re-plot at the
+% same z overwrites, a new z adds a layer)
+plot(V) =>
+    plot(V, new_map()).
+
+plot(V, Opts) =>
+    Win = window(get(Opts, title, "picat graphics")),
+    plot(Win, V, Opts),
+    Wait = get(Opts, wait, 0),
+    if Wait != 0 then
+        wait_key(Wait)
+    end.
+
+% the explicit-window form: render the vector V as a strip chart on
+% the held window and return immediately (no wait handling -- the
+% frame loop owns the timing); the plot primitive replaces the plot at
+% the current z (a re-plot at the same z overwrites, a new z adds a
+% layer)
+plot(Win, V, Opts) =>
+    % drain the events first so a resize that happened while the
+    % program was busy is processed and the size is current
+    gl3d_poll(Win),
+    P = new_map([kind = 'plot', cr = Win.get(colr), cg = Win.get(colg),
+                 cb = Win.get(colb),
+                 samples = [], count = 0, step = 1,
+                 mode = get(Opts, mode, 'all'),
+                 n_last = get(Opts, samples, 1200),
+                 ymode = 'auto', ylo = 0.0, yhi = 1.0,
+                 wd = Win.get(lw),
+                 smooth = get(Opts, smooth, 0)]),
+    Yl = get(Opts, ymin, none),
+    if Yl != none then
+        put(P, ymode, 'fixed'),
+        put(P, ylo, Yl),
+        put(P, yhi, get(Opts, ymax, Yl + 1.0))
+    end,
+    foreach (X in V)
+        plot_push_prim(P, X)
+    end,
+    % replace the plot at the current z, keep everything else
+    Z = Win.get(zcur),
+    Scene = [Q : Q in Win.get(scene),
+             not (Q.get(kind) == 'plot', Q.get(z) == Z)],
+    put(Win, scene, Scene),
+    add_prim(Win, P),
+    put(get_global_map(), graphics_last_win, Win),
+    render(Win),
+    gl3d_show(Win).
+
+% add one sample to the most recent plot's buffer (O(1) push, newest
+% first; progressive decimation beyond the cap)
+plot_push(V) =>
+    Win = window(),
+    Last = plot_find_last(Win.get(scene)),
+    if Last != 0 then
+        plot_push_prim(Last, V),
+        put(get_global_map(), graphics_last_win, Win)
+    end.
+
+% the most recent plot primitive in the scene (0 if none)
+plot_find_last([P|Rest]) = Found =>
+    if P.get(kind) == 'plot' then
+        Found = P
+    else
+        Found = plot_find_last(Rest)
+    end.
+plot_find_last([]) = 0 => true.
+
+plot_push_prim(P, V) =>
+    Samples = P.get(samples),
+    Count = P.get(count) + 1,
+    put(P, samples, [V | Samples]),
+    put(P, count, Count),
+    if Samples.length + 1 > plot_cap() then
+        put(P, samples, plot_decimate(P.get(samples))),
+        put(P, step, P.get(step) * 2)
+    end.
+
+% keep every second sample (newest first stays newest first)
+plot_decimate([V, _ | Rest]) = [V | plot_decimate(Rest)] => true.
+plot_decimate(L) = L => true.
+
+% re-render the scene (after pushes)
+plot_update() =>
+    Win = window(),
+    render(Win),
+    gl3d_show(Win).
+
+% ---------- the matrix ----------
+
+% render any matrix as a centered grid of colored cells, return
+% immediately; the matrix primitive replaces the one at the current z
+matrix(M) =>
+    matrix(M, new_map()).
+
+matrix(M, Opts) =>
+    Win = window(get(Opts, title, "picat graphics")),
+    gl3d_poll(Win),
+    P = new_map([kind = 'matrix', m = M]),
+    Z = Win.get(zcur),
+    Scene = [Q : Q in Win.get(scene),
+             not (Q.get(kind) == 'matrix', Q.get(z) == Z)],
+    put(Win, scene, Scene),
+    add_prim(Win, P),
+    put(get_global_map(), graphics_last_win, Win),
+    render(Win),
+    gl3d_show(Win),
+    Wait = get(Opts, wait, 0),
+    if Wait != 0 then
+        wait_key(Wait)
+    end.
+
+% ---------- 3D ----------
+
+% the ortho top view (the default)
+camera_top() =>
+    Win = window(),
+    put(Win, cam, 'top'),
+    put(get_global_map(), graphics_last_win, Win).
+
+% the perspective orbit camera (degrees); the depth test on, the items
+% lit
+camera(Yaw, Pitch, Dist) =>
+    Win = window(),
+    put(Win, cam, 'orbit'),
+    % gl3d's yaw/pitch/dist keys: the DRAG (button 1 + motion) rotates
+    % exactly these, so the mouse turns the orbit camera
+    gl3d_set_camera(Win, Yaw, Pitch, Dist),
+    put(get_global_map(), graphics_last_win, Win).
+
+% the scene examination mode: the perspective orbit camera and a
+% blocking loop of poll / render / show until esc/q or the WM close
+% ends it.  The mouse drag ROTATES the scene (the drag turns the orbit
+% camera); a resize re-renders live (the render rebuilds the camera
+% from the current size every frame).  The way to LOOK at a scene.
+examination() =>
+    Win = window(),
+    % start fresh: esc/q in an earlier examination left the quit flag
+    % set; a new examination must run
+    put(Win, quit, 0),
+    if Win.get(cam) == 'top' then
+        % a pleasant examination start: above and to the side, at the
+        % current distance
+        put(Win, cam, 'orbit'),
+        gl3d_set_camera(Win, 30.0, 20.0, Win.get(dist))
+    end,
+    put(get_global_map(), graphics_last_win, Win),
+    Done = new_array(1),
+    Done[1] := 0,
+    while (Done[1] =:= 0)
+        gl3d_poll(Win),
+        if gl3d_quit(Win) then
+            Done[1] := 1
+        else
+            render(Win),
+            gl3d_show(Win)
+        end
+    end,
+    % re-store the loop's mutated handle: the global map keeps a deep
+    % copy (a snapshot), so the drag's camera turns survive it
+    put(get_global_map(), graphics_last_win, Win).
+
+% compile a mesh display list with the CURRENT color baked in
+mesh(Kind, Size) = Id =>
+    Win = window(),
+    Id = gl3d_add_mesh(Win, Win.get(colr), Win.get(colg), Win.get(colb),
+                       Kind, Size),
+    put(get_global_map(), graphics_last_win, Win).
+
+% place one instance of mesh Id: a mutable map the application keeps
+% and mutates every frame.  Two styles, kept apart by the integer(Id)
+% guard on the id-first clauses: the ID-FIRST forms (the one-call
+% flow -- the item is added to the global-map registered window) and
+% the WINDOW-FIRST forms (the frame loop -- the item is added to the
+% given window, so show(Win) sees later put/3 mutations; see the
+% explicit-window section at the end).
+
+item(Id, X, Y, Z) = It, integer(Id) =>
+    It = item(Id, X, Y, Z, 1.0, 0.0).
+
+item(Id, X, Y, Z, S) = It, integer(Id) =>
+    It = item(Id, X, Y, Z, S, 0.0).
+
+item(Win, Id, X, Y, Z) = It =>
+    It = item(Win, Id, X, Y, Z, 1.0, 0.0).
+
+% the rotation A is in degrees around the z axis (the screen normal in
+% the top view: 0 = unrotated, positive = counterclockwise on screen,
+% so a clock hand at fraction f of its circle from 12 uses a = 90 -
+% 360*f); A scales and rotates the unit-space mesh
+item(Id, X, Y, Z, S, A) = It, integer(Id) =>
+    Win = window(),
+    New = new_map([kind = 'item', id = Id, x = X, y = Y, z3 = Z, s = S,
+                   a = A]),
+    add_prim(Win, New),
+    put(get_global_map(), graphics_last_win, Win),
+    It = New.
+
+item(Win, Id, X, Y, Z, S) = It =>
+    It = item(Win, Id, X, Y, Z, S, 0.0).
+
+item(Win, Id, X, Y, Z, S, A) = It =>
+    New = new_map([kind = 'item', id = Id, x = X, y = Y, z3 = Z, s = S,
+                   a = A]),
+    add_prim(Win, New),
+    It = New.
+
+% ---------- events ----------
+
+poll() =>
+    Win = winexists(),
+    if Win != 0 then
+        gl3d_poll(Win)
+    end.
+
+quit() =>
+    Win = winexists(),
+    (Win == 0 -> false ; gl3d_quit(Win)).
+
+% take the click events seen since the last take
+take_events() = Es =>
+    Win = winexists(),
+    (Win == 0 -> Es = [] ; Es = gl3d_take_events(Win)).
+
+% ---------- render ----------
+
+% render the scene into the BACK buffer (the projection and the
+% model-view rebuilt from the CURRENT size: a resize re-renders the
+% whole scene with no per-library bookkeeping)
+render(Win) =>
+    W = Win.get(w), H = Win.get(h),
+    so_call(void, Win.get(f_matrixmode), [$i(gl_projection())], _),
+    if Win.get(cam) == 'orbit' then
+        so_call(void, Win.get(f_enable), [$i(gl_depth_test())], _),
+        so_call(void, Win.get(f_enable), [$i(gl_lighting())], _),
+        Bytes = frustum_bytes(Win.get(fov_f), Win.get(near), Win.get(far),
+                              Win.get(aspect)),
+        buf_poke(Win.get(matrix), Bytes),
+        so_call(void, Win.get(f_loadmatrixd), [$p(Win.get(matrix))], _),
+        OrbitBytes = orbit_bytes(Win.get(yaw), Win.get(pitch),
+                                 Win.get(dist)),
+        % glLoadMatrixd copies synchronously: the buffer is reused
+        buf_poke(Win.get(matrix), OrbitBytes),
+        so_call(void, Win.get(f_matrixmode), [$i(gl_modelview())], _),
+        so_call(void, Win.get(f_loadmatrixd), [$p(Win.get(matrix))], _)
+    else
+        so_call(void, Win.get(f_disable), [$i(gl_depth_test())], _),
+        so_call(void, Win.get(f_disable), [$i(gl_lighting())], _),
+        % the top view: the ortho box is the window itself, x right, y
+        % UP, the origin at the bottom-left corner; the z layers live
+        % in [-10, 10]
+        OB = ortho_bytes(0.0, W * 1.0, 0.0, H * 1.0,
+                         zmin() - 1.0, zmax() + 1.0),
+        buf_poke(Win.get(matrix), OB),
+        so_call(void, Win.get(f_loadmatrixd), [$p(Win.get(matrix))], _),
+        so_call(void, Win.get(f_matrixmode), [$i(gl_modelview())], _),
+        ID = identity_bytes(),
+        buf_poke(Win.get(matrix), ID),
+        so_call(void, Win.get(f_loadmatrixd), [$p(Win.get(matrix))], _)
+    end,
+    Mask = gl_color_buffer_bit() + gl_depth_buffer_bit(),
+    so_call(void, Win.get(f_clear), [$i(Mask)], _),
+    % the scene in z order (painter's algorithm): a HIGHER z paints ON
+    % TOP; ties keep the insertion order (the ord counter makes the
+    % sort deterministic)
+    Scene = Win.get(scene),
+    if Scene.length > 0 then
+        Order = sort([(P.get(z), P.get(ord), P) : P in Scene]),
+        foreach ((_, _, P) in Order)
+            draw_prim(Win, P)
+        end
+    end.
+
+% one primitive
+draw_prim(Win, P) =>
+    Kind = P.get(kind),
+    if Kind == 'disc' then
+        so_call(void, Win.get(f_color3ub),
+                [$i(P.get(cr)), $i(P.get(cg)), $i(P.get(cb))], _),
+        so_call(void, Win.get(f_pushmatrix), [], _),
+        so_call(void, Win.get(f_translated),
+                [$d(P.get(x)), $d(P.get(y)), $d(P.get(z))], _),
+        R = P.get(r) * 1.0,
+        so_call(void, Win.get(f_scaled), [$d(R), $d(R), $d(1.0)], _),
+        so_call(void, Win.get(f_calllist), [$i(1)], _),
+        so_call(void, Win.get(f_popmatrix), [], _)
+    elseif Kind == 'rect' then
+        so_call(void, Win.get(f_color3ub),
+                [$i(P.get(cr)), $i(P.get(cg)), $i(P.get(cb))], _),
+        so_call(void, Win.get(f_pushmatrix), [], _),
+        so_call(void, Win.get(f_translated),
+                [$d(P.get(x)), $d(P.get(y)), $d(P.get(z))], _),
+        SX = P.get(w) / 2.0,
+        SY = P.get(h) / 2.0,
+        so_call(void, Win.get(f_scaled), [$d(SX), $d(SY), $d(1.0)], _),
+        so_call(void, Win.get(f_calllist), [$i(2)], _),
+        so_call(void, Win.get(f_popmatrix), [], _)
+    elseif Kind == 'line' then
+        draw_line_prim(Win, P)
+    elseif Kind == 'text' then
+        draw_text_prim(Win, P)
+    elseif Kind == 'plot' then
+        draw_plot_prim(Win, P)
+    elseif Kind == 'matrix' then
+        draw_matrix_prim(Win, P)
+    elseif Kind == 'item' then
+        so_call(void, Win.get(f_pushmatrix), [], _),
+        so_call(void, Win.get(f_translated),
+                [$d(P.get(x)), $d(P.get(y)), $d(P.get(z3))], _),
+        A = P.get(a, 0.0),
+        if A != 0.0 then
+            % glRotated is unusable (4 all-double args, past the FFI's
+            % 3-arg cap): the scale+rotation is a column-major matrix
+            % built in Picat and post-multiplied with glMultMatrixd
+            % (the rotation is around the z axis, the screen normal in
+            % the top view, about the item's own position)
+            Bytes = rzs_bytes(P.get(s), A),
+            buf_poke(Win.get(matrix), Bytes),
+            so_call(void, Win.get(f_multmatrixd), [$p(Win.get(matrix))], _)
+        else
+            S = P.get(s),
+            if S != 1.0 then
+                so_call(void, Win.get(f_scaled), [$d(S), $d(S), $d(S)], _)
+            end
+        end,
+        so_call(void, Win.get(f_calllist), [$i(P.get(id))], _),
+        so_call(void, Win.get(f_popmatrix), [], _)
+    end.
+
+% a straight line as a quad ribbon: the perpendicular of the direction,
+% widened by half the width on each side (glLineWidth takes a GLfloat
+% the FFI cannot marshal); works for every width, so there is no
+% GL_LINES special case
+draw_line_prim(Win, P) =>
+    X1 = P.get(x1) * 1.0, Y1 = P.get(y1) * 1.0,
+    X2 = P.get(x2) * 1.0, Y2 = P.get(y2) * 1.0,
+    Dx = X2 - X1, Dy = Y2 - Y1,
+    Len = max(1.0e-9, sqrt(Dx * Dx + Dy * Dy)),
+    Hw = P.get(wd) / 2.0,
+    PX = (0.0 - Dy) / Len * Hw,
+    PY = Dx / Len * Hw,
+    so_call(void, Win.get(f_color3ub),
+            [$i(P.get(cr)), $i(P.get(cg)), $i(P.get(cb))], _),
+    so_call(void, Win.get(f_begin), [$i(gl_quads())], _),
+    % bind before the $-quotes: the FFI does not evaluate arithmetic
+    % inside them
+    Pz = P.get(z),
+    Ax1 = X1 + PX, Ay1 = Y1 + PY,
+    Ax2 = X2 + PX, Ay2 = Y2 + PY,
+    Bx2 = X2 - PX, By2 = Y2 - PY,
+    Bx1 = X1 - PX, By1 = Y1 - PY,
+    so_call(void, Win.get(f_vertex3d),
+            [$d(Ax1), $d(Ay1), $d(Pz)], _),
+    so_call(void, Win.get(f_vertex3d),
+            [$d(Ax2), $d(Ay2), $d(Pz)], _),
+    so_call(void, Win.get(f_vertex3d),
+            [$d(Bx2), $d(By2), $d(Pz)], _),
+    so_call(void, Win.get(f_vertex3d),
+            [$d(Bx1), $d(By1), $d(Pz)], _),
+    so_call(void, Win.get(f_end), [], _).
+
+% the 5x7 bitmap font (surface.pi's table): the glyph scale S means SxS
+% pixels per font pixel; (X, Y) is the left baseline
+draw_text_prim(Win, P) =>
+    S = P.get(s) * 1.0,
+    X0 = P.get(x) * 1.0,
+    Y0 = P.get(y) * 1.0,
+    Str = P.get(str),
+    so_call(void, Win.get(f_color3ub),
+            [$i(P.get(cr)), $i(P.get(cg)), $i(P.get(cb))], _),
+    so_call(void, Win.get(f_begin), [$i(gl_quads())], _),
+    foreach (I in 1..Str.length)
+        Ch = Str[I],
+        if Ch != ' ' then
+            Glyph = surface.font_glyph(ord(Ch)),
+            foreach (R in 0..6)
+                RowVal = Glyph[R + 1],
+                foreach (C in 0..4)
+                    if RowVal /\ (1 << (4 - C)) =\= 0 then
+                        % bind before the $-quotes: the FFI does not
+                        % evaluate arithmetic inside them
+                        Px = X0 + (I - 1) * 6 * S + C * S,
+                        Py = Y0 + (6 - R) * S,
+                        Pxs = Px + S,
+                        Pys = Py + S,
+                        Pz = P.get(z),
+                        so_call(void, Win.get(f_vertex3d),
+                                [$d(Px), $d(Py), $d(Pz)], _),
+                        so_call(void, Win.get(f_vertex3d),
+                                [$d(Pxs), $d(Py), $d(Pz)], _),
+                        so_call(void, Win.get(f_vertex3d),
+                                [$d(Pxs), $d(Pys), $d(Pz)], _),
+                        so_call(void, Win.get(f_vertex3d),
+                                [$d(Px), $d(Pys), $d(Pz)], _)
+                    end
+                end
+            end
+        end
+    end,
+    so_call(void, Win.get(f_end), [], _).
+
+% the strip chart: the drawn window (ALL: the whole history; LAST: the
+% newest n_last original samples) decimated to at most two vertices
+% (min/max) per pixel column, drawn as a 1px line strip or a quad
+% ribbon, left = oldest, right = newest
+draw_plot_prim(Win, P) =>
+    W = Win.get(w), H = Win.get(h),
+    so_call(void, Win.get(f_color3ub),
+            [$i(P.get(cr)), $i(P.get(cg)), $i(P.get(cb))], _),
+    if P.get(smooth) == 1 then
+        so_call(void, Win.get(f_enable), [$i(gl_line_smooth())], _),
+        so_call(void, Win.get(f_enable), [$i(gl_blend())], _)
+    else
+        so_call(void, Win.get(f_disable), [$i(gl_line_smooth())], _),
+        so_call(void, Win.get(f_disable), [$i(gl_blend())], _)
+    end,
+    Samples = P.get(samples),
+    Len = Samples.length,
+    if Len >= 2 then
+        if P.get(mode) == 'all' then
+            K = Len,
+            Span = max(1, P.get(count) - 1)
+        else
+            K0 = (P.get(n_last) + P.get(step) - 1) // P.get(step),
+            K = min(Len, K0 + 1),
+            Span = max(1, min(P.get(count), P.get(n_last)) - 1)
+        end,
+        % one min/max pair per pixel column (the arrays are 1-based,
+        % the columns 0-based: index C+1)
+        MinC = new_array(W),
+        MaxC = new_array(W),
+        foreach (I in 0..K - 1)
+            V = Samples[I + 1],
+            Frac = min(1.0, I * P.get(step) * 1.0 / Span),
+            C = min(W - 1, round((W - 1) * (1.0 - Frac))),
+            if var(MinC[C + 1]) then
+                MinC[C + 1] := V,
+                MaxC[C + 1] := V
+            else
+                if V < MinC[C + 1] then
+                    MinC[C + 1] := V
+                end,
+                if V > MaxC[C + 1] then
+                    MaxC[C + 1] := V
+                end
+            end
+        end,
+        if P.get(ymode) == 'auto' then
+            Yl = var_ymin(MinC),
+            Yh = var_ymax(MaxC),
+            Pad = max(1.0e-9, (Yh - Yl) * 0.05 + 1.0e-9),
+            Lo = Yl - Pad,
+            Hi = Yh + Pad
+        else
+            Lo = P.get(ylo),
+            Hi = P.get(yhi)
+        end,
+        Range = max(1.0e-9, Hi - Lo),
+        if P.get(wd) == 1 then
+            plot_strip(Win, P, W, H, MinC, MaxC, Lo, Range)
+        else
+            plot_ribbon(Win, P, W, H, MinC, MaxC, Lo, Range)
+        end
+    end.
+
+% the 1-px line strip in window pixels (y UP: a larger value is
+% higher), the margin M keeps the line off the edges
+plot_strip(Win, P, W, H, MinC, MaxC, Lo, Range) =>
+    M = 8.0,
+    so_call(void, Win.get(f_begin), [$i(gl_line_strip())], _),
+    foreach (C in 0..W - 1)
+        if nonvar(MinC[C + 1]) then
+            Xn = C * 1.0,
+            Yn1 = M + (MinC[C + 1] - Lo) / Range * (H - 2.0 * M),
+            Yn2 = M + (MaxC[C + 1] - Lo) / Range * (H - 2.0 * M),
+            so_call(void, Win.get(f_vertex3d),
+                    [$d(Xn), $d(Yn1), $d(P.get(z))], _),
+            if Yn2 =\= Yn1 then
+                so_call(void, Win.get(f_vertex3d),
+                        [$d(Xn), $d(Yn2), $d(P.get(z))], _)
+            end
+        end
+    end,
+    so_call(void, Win.get(f_end), [], _).
+
+% the thick line as a quad ribbon: one quad per pixel column, widened
+% by half the thickness on each side
+plot_ribbon(Win, P, W, H, MinC, MaxC, Lo, Range) =>
+    M = 8.0,
+    Hw = P.get(wd) / 2.0,
+    so_call(void, Win.get(f_begin), [$i(gl_quads())], _),
+    foreach (C in 0..W - 1)
+        if nonvar(MinC[C + 1]) then
+            Xn = C * 1.0,
+            Yn1 = M + (MinC[C + 1] - Lo) / Range * (H - 2.0 * M),
+            Yn2 = M + (MaxC[C + 1] - Lo) / Range * (H - 2.0 * M),
+            Yl = min(Yn1, Yn2),
+            Yh = max(Yn1, Yn2),
+            Xl = Xn - Hw,
+            Xr = Xn + Hw,
+            Yb = max(0.0, Yl - Hw),
+            Yt = min(H * 1.0, Yh + Hw),
+            so_call(void, Win.get(f_vertex3d),
+                    [$d(Xl), $d(Yb), $d(P.get(z))], _),
+            so_call(void, Win.get(f_vertex3d),
+                    [$d(Xr), $d(Yb), $d(P.get(z))], _),
+            so_call(void, Win.get(f_vertex3d),
+                    [$d(Xr), $d(Yt), $d(P.get(z))], _),
+            so_call(void, Win.get(f_vertex3d),
+                    [$d(Xl), $d(Yt), $d(P.get(z))], _)
+        end
+    end,
+    so_call(void, Win.get(f_end), [], _).
+
+% the min over the columns (the auto y range)
+var_ymin(A) = Y =>
+    Y = 1.0e308,
+    foreach (C in 1..A.length)
+        if nonvar(A[C]), A[C] < Y then
+            Y := A[C]
+        end
+    end.
+
+% the max over the columns
+var_ymax(A) = Y =>
+    Y = 0.0 - 1.0e308,
+    foreach (C in 1..A.length)
+        if nonvar(A[C]), A[C] > Y then
+            Y := A[C]
+        end
+    end.
+
+% the matrix grid: centered cells, one quad per cell, numeric cells in
+% the 3-stop ramp over [min, max], other terms in stable palette
+% colors (the rows run top-down: the first matrix row is the TOP row)
+draw_matrix_prim(Win, P) =>
+    W = Win.get(w), H = Win.get(h),
+    M = P.get(m),
+    Rows = max(1, M.length),
+    Cols = max(1, mat_cols(M, 1, M.length, 0)),
+    [Min, Max] = mat_range(M, Rows),
+    C = max(1, min(W // Rows, H // Cols)),
+    X0 = (W - Cols * C) / 2.0,
+    Y0 = (H - Rows * C) / 2.0,
+    Gap = cond(C < 16, 0.0, 1.0),
+    so_call(void, Win.get(f_begin), [$i(gl_quads())], _),
+    foreach (R in 1..Rows)
+        RL = M[R].length,
+        foreach (J in 1..RL)
+            V = M[R,J],
+            [Cr, Cg, Cb] = mat_color(Win, V, Min, Max),
+            so_call(void, Win.get(f_color3ub), [$i(Cr), $i(Cg), $i(Cb)], _),
+            % the first matrix row is the TOP row (y up: the highest y)
+            X = X0 + (J - 0.5) * C,
+            Y = Y0 + (Rows - R + 0.5) * C,
+            S = C / 2.0 - Gap,
+            draw_quad(Win, X, Y, S, P.get(z))
+        end
+    end,
+    so_call(void, Win.get(f_end), [], _).
+
+% one centered square quad
+draw_quad(Win, X, Y, S, Z) =>
+    % bind before the $-quotes: the FFI does not evaluate arithmetic
+    % inside them
+    Xl = X - S, Xr = X + S,
+    Yb = Y - S, Yt = Y + S,
+    so_call(void, Win.get(f_vertex3d), [$d(Xl), $d(Yb), $d(Z)], _),
+    so_call(void, Win.get(f_vertex3d), [$d(Xr), $d(Yb), $d(Z)], _),
+    so_call(void, Win.get(f_vertex3d), [$d(Xr), $d(Yt), $d(Z)], _),
+    so_call(void, Win.get(f_vertex3d), [$d(Xl), $d(Yt), $d(Z)], _).
+
+mat_cols(M, I, Rows, Acc) = Cols =>
+    if I > Rows then
+        Cols = Acc
+    else
+        Cols = mat_cols(M, I + 1, Rows, max(Acc, M[I].length))
+    end.
+
+% the min/max of the numeric cells (other terms are ignored)
+mat_range(M, Rows) = [Min, Max] =>
+    A = new_array(2),
+    A[1] := 0,
+    A[2] := 0,
+    Seen = new_array(1),
+    Seen[1] := 0,
+    foreach (R in 1..Rows)
+        RL = M[R].length,
+        foreach (J in 1..RL)
+            V = M[R,J],
+            if number(V) then
+                if Seen[1] =:= 0 then
+                    A[1] := V,
+                    A[2] := V,
+                    Seen[1] := 1
+                else
+                    if V < A[1] then
+                        A[1] := V
+                    end,
+                    if V > A[2] then
+                        A[2] := V
+                    end
+                end
+            end
+        end
+    end,
+    Min = A[1],
+    Max = A[2].
+
+% the cell color: numbers take the 3-stop ramp over [Min, Max]; other
+% terms take a stable palette color (the same term always keeps its
+% color, cached on the window map and darkened by ring once the 12
+% hues are used up)
+mat_color(Win, V, Min, Max) = RGB =>
+    if number(V) then
+        RGB = mat_ramp(V, Min, Max)
+    else
+        RGB = mat_pal(Win, V)
+    end.
+
+% 3-stop ramp: blue (28,90,200) at the low end, near-white (242,242,242)
+% at the middle, red (200,45,40) at the high end, linear in between
+mat_ramp(V, Min, Max) = RGB =>
+    if Max > Min then
+        T = (V - Min) / (Max - Min)
+    else
+        T = 0.5
+    end,
+    if T < 0.5 then
+        F = T * 2.0,
+        RGB = [round(28 + (242 - 28) * F), round(90 + (242 - 90) * F),
+               round(200 + (242 - 200) * F)]
+    else
+        F = (T - 0.5) * 2.0,
+        RGB = [round(242 + (200 - 242) * F), round(242 + (45 - 242) * F),
+               round(242 + (40 - 242) * F)]
+    end.
+
+% the symbol palette: a cached map from the term to its rgb, kept on
+% the window map so the same symbol keeps its color across frames
+mat_pal(Win, V) = RGB =>
+    Pal0 = get(Win, pal, 0),
+    if Pal0 == 0 then
+        put(Win, pal, new_map())
+    end,
+    Pal = Win.get(pal),
+    Found = get(Pal, V, 0),
+    if Found != 0 then
+        RGB = Found
+    else
+        K = Win.get(npal),
+        put(Win, npal, K + 1),
+        Bases = mat_pal_base(),
+        Base = Bases[(K mod 12) + 1],
+        F = 1.0 - 0.16 * (K // 12),
+        RGB = [round(Base[1] * F), round(Base[2] * F), round(Base[3] * F)],
+        put(Pal, V, RGB)
+    end.
+
+mat_pal_base() = [[231,76,60],[52,152,219],[46,204,113],[241,196,15],
+                  [155,89,182],[26,188,156],[230,126,34],[233,30,99],
+                  [0,188,212],[139,195,74],[149,165,166],[121,85,72]].
+
+% ---------- frame loop ----------
+
+% render and swap, paced at ~60 fps
+show() =>
+    Win = winexists(),
+    if Win != 0 then
+        render(Win),
+        gl3d_show(Win)
+    end.
+
+draw() =>
+    Win = winexists(),
+    if Win != 0 then
+        render(Win)
+    end.
+
+dump(File) =>
+    Win = winexists(),
+    if Win != 0 then
+        gl3d_dump(Win, File)
+    end.
+
+fps() = Fps =>
+    Win = window(),
+    Fps = gl3d_fps(Win).
+
+fps_report() => fps_report("fps").
+fps_report(Name) =>
+    Win = winexists(),
+    if Win != 0 then
+        gl3d_fps_report(Win, Name)
+    end.
+
+% sleep up to Ms ms (Ms < 0: until esc/q closes the window) WHILE
+% servicing the event loop: a resize re-renders the scene live.  THE
+% WAY TO KEEP THE WINDOW UP (X11 can redraw only from an event loop).
+wait(Ms) =>
+    Win = window(),
+    mono_ms(T0),
+    Limit = cond(Ms < 0, 999999999999, Ms),
+    El = new_array(2),
+    El[1] := 0,
+    El[2] := 0,
+    while (El[1] =:= 0, El[2] < Limit)
+        gl3d_poll(Win),
+        if gl3d_quit(Win) then
+            El[1] := 1
+        else
+            redraw_if_resized(Win)
+        end,
+        mono_ms(T1),
+        El[2] := T1 - T0
+    end,
+    % the loop's updated copy is stored back first so nothing is lost
+    put(get_global_map(), graphics_last_win, Win).
+
+% block until a key is pressed in the window and return the keysym
+% (esc/q -> -1, the quit flag set); the key is consumed so the next
+% wait waits for a NEW key; a resize is re-rendered live during the
+% wait.  THE one wait-for-key predicate of the library.
+wait_key() =>
+    wait_key(-1).
+
+wait_key(Ms) =>
+    Win = window(),
+    mono_ms(T0),
+    Limit = cond(Ms < 0, 999999999999, Ms),
+    K = new_array(2),
+    K[1] := 0,
+    K[2] := 0,
+    while (K[1] =:= 0, K[2] < Limit)
+        gl3d_poll(Win),
+        if gl3d_quit(Win) then
+            K[1] := 0 - 1
+        else
+            Lk = get(Win, last_key, 0),
+            if Lk != 0 then
+                K[1] := Lk
+            end
+        end,
+        redraw_if_resized(Win),
+        mono_ms(T1),
+        K[2] := T1 - T0
+    end,
+    % consume the key so the next wait waits for a NEW key (the loop's
+    % copy and the stored one -- the redraw replaced the stored handle)
+    put(Win, last_key, 0),
+    Win2 = get(get_global_map(), graphics_last_win, 0),
+    if Win2 != 0 then
+        put(Win2, last_key, 0),
+        put(get_global_map(), graphics_last_win, Win2)
+    end.
+
+% the resize redraw: if the size changed since the last render,
+% re-render the whole scene with the new geometry (the ortho box is
+% rebuilt from the current w/h, the plot re-strips, the matrix
+% re-grids) and show
+redraw_if_resized(Win) =>
+    W = Win.get(w), H = Win.get(h),
+    DW = get(Win, drawn_w, 0 - 1),
+    DH = get(Win, drawn_h, 0 - 1),
+    if (W != DW ; H != DH) then
+        put(Win, drawn_w, W),
+        put(Win, drawn_h, H),
+        put(get_global_map(), graphics_last_win, Win),
+        render(Win),
+        gl3d_show(Win)
+    end.
+
+% ---------- explicit-window forms (the frame loop) ----------
+
+% The frame loop holds the window returned by window(W, H) and passes
+% it to every command: the put/3 mutations on the item maps and the X
+% events stay on THAT object, so show(Win) sees them.  (The no-arg
+% forms render the global-map registered copy, which is a DEEP COPY
+% taken at the last re-store -- the one-call flows re-store it at
+% every step, but a put/3 mutation on an item map between commands
+% would never reach it, and the event flags poll() sets on one copy do
+% not survive to quit()'s fresh copy.  Verified with a pixel probe: a
+% mutated item is invisible to the no-arg show().)  Do not mix the two
+% styles on one window: the no-arg commands after an explicit-frame-
+% loop setup would render the stale registration (an empty scene).
+
+setz(Win, Z) =>
+    Zc = cond(Z > zmax(), zmax(),
+              cond(Z < zmin(), zmin(), Z * 1.0)),
+    put(Win, zcur, Zc).
+
+color(Win, R, G, B) =>
+    put(Win, colr, R), put(Win, colg, G), put(Win, colb, B).
+
+color(Win, Kind) =>
+    T = color_table(),
+    RGB = T.get(Kind, [0,170,70]),
+    color(Win, RGB[1], RGB[2], RGB[3]).
+
+width(Win, Px) =>
+    put(Win, lw, Px).
+
+clear(Win) =>
+    put(Win, scene, []).
+
+mesh(Win, Kind, Size) = Id =>
+    Id = gl3d_add_mesh(Win, Win.get(colr), Win.get(colg), Win.get(colb),
+                       Kind, Size).
+
+% the item(Win, ...) forms are defined with the item family above
+
+camera_top(Win) =>
+    put(Win, cam, 'top').
+
+camera(Win, Yaw, Pitch, Dist) =>
+    put(Win, cam, 'orbit'),
+    gl3d_set_camera(Win, Yaw, Pitch, Dist).
+
+poll(Win) => gl3d_poll(Win).
+
+quit(Win) => gl3d_quit(Win).
+
+take_events(Win) = Es => Es = gl3d_take_events(Win).
+
+winsize(Win) = [W, H] => [W, H] = [Win.get(w), Win.get(h)].
+
+show(Win) => render(Win), gl3d_show(Win).
+
+draw(Win) => render(Win).
+
+dump(Win, File) => gl3d_dump(Win, File).
+
+fps_report(Win, Name) => gl3d_fps_report(Win, Name).
+
+plot_push(V, Win) =>
+    Last = plot_find_last(Win.get(scene)),
+    if Last != 0 then
+        plot_push_prim(Last, V)
+    end.
+
+plot_update(Win) => render(Win), gl3d_show(Win).
+
+% destroy the window (also drops the registration, which points at a
+% stale deep copy of it)
+winclose(Win) =>
+    gl3d_close(Win),
+    put(get_global_map(), graphics_last_win, 0).
+
+% ---------- internal: the orthographic matrix ----------
+
+% the OpenGL column-major orthographic matrix, as little-endian
+% IEEE754 doubles for glLoadMatrixd (glOrtho takes 6 doubles, past the
+% FFI's 3-double all-double cap)
+ortho_bytes(L, R, B, T, N, F) = Bytes =>
+    TX = (0.0 - (R + L)) / (R - L),
+    TY = (0.0 - (T + B)) / (T - B),
+    TZ = (0.0 - (F + N)) / (F - N),
+    Cols = [[2.0 / (R - L), 0.0, 0.0, 0.0],
+            [0.0, 2.0 / (T - B), 0.0, 0.0],
+            [0.0, 0.0, 0.0 - 2.0 / (F - N), 0.0],
+            [TX, TY, TZ, 1.0]],
+    Bytes = flatten([dbl_le(D) : D in flatten(Cols)]).
+
+% the 16 IEEE754 bytes of the identity matrix (column-major)
+identity_bytes() = Bytes =>
+    One = dbl_le(1.0),
+    Z = dbl_le(0.0),
+    Bytes = One ++ Z ++ Z ++ Z ++ Z ++ One ++ Z ++ Z ++
+            Z ++ Z ++ One ++ Z ++ Z ++ Z ++ Z ++ One.
+
+% the 16 IEEE754 bytes of the column-major scale+rotation matrix
+% Rz(A)*S(S), post-multiplied onto the model-view for the rotated item
+% instances (the rotation is in DEGREES around the z axis, 0 =
+% unrotated, positive = counterclockwise on screen; glRotated itself
+% is unusable: 4 all-double args, past the FFI's 3-arg cap)
+rzs_bytes(S, A) = Bytes =>
+    Th = A * math.pi / 180,
+    C = cos(Th),
+    Sn = sin(Th),
+    Cols = [[C * S, Sn * S, 0.0, 0.0],
+            [0.0 - Sn * S, C * S, 0.0, 0.0],
+            [0.0, 0.0, S, 0.0],
+            [0.0, 0.0, 0.0, 1.0]],
+    Bytes = flatten([dbl_le(D) : D in flatten(Cols)]).

@@ -1,14 +1,20 @@
 %% balls.pi -- a LIVE 2D animation: N bouncing balls in a desktop
-%% OpenGL window, built on the lib2 anim2d library (the GLX window,
+%% OpenGL window, built on the lib2 graphics library (the GLX window,
 %% the X-event drain, the frame pacing and the PPM dump all live
 %% there -- no X11 calls, raw OpenGL, NDC math or C pointers appear
 %% here).  The example keeps only the scene, the physics (bounce off
 %% the window walls) and the click handling.
 %%
-%% Run from the repo root with PICATPATH including lib2 (needs an X
+%% The frame loop is the EXPLICIT-WINDOW form: the window returned by
+%% window(W, H) is passed to every command, so the put/3 mutations on
+%% the ball items and the events stay on that object (the global-map
+%% registered copy is a deep copy -- a mutation between commands would
+%% never reach it; see lib2/graphics.pi, the explicit-window section).
+%%
+%% Run from the repo root with PICATPATH including lib:lib2 (needs an X
 %% display: DISPLAY, or a virtual server via xvfb-run):
 %%
-%%     PICATPATH=lib2 emu/picat exs/animation/balls.pi [N [W H]]
+%%     PICATPATH=lib:lib2 emu/picat exs/animation/balls.pi [N [W H]]
 %%
 %% Interaction: esc or q in the window quits, the window's close
 %% button quits, a mouse click moves ball 0 there, resizing the window
@@ -17,7 +23,7 @@
 
 module balls.
 
-import anim2d.
+import graphics.
 import util.
 import timex.
 
@@ -36,18 +42,21 @@ main([N|_]) => serve(to_integer(N), 640, 480).
 main => serve(12, 640, 480).
 
 serve(N, W, H) =>
-    Win = anim_open(W, H),
+    Win = window(W, H),
 
-    % one unit-disc sprite per palette color, sized per ball
+    % one unit-disc mesh per palette color, sized per ball
     Sprites = new_array(6),
+    Pal = ball_colors(),
     foreach (C in 0..5)
-        [Cr, Cg, Cb] = nth(ball_colors(), C),
-        Sprites[C + 1] := anim_add_sprite(Win, Cr, Cg, Cb, 'disc')
+        [Cr, Cg, Cb] = Pal[C + 1],
+        color(Win, Cr, Cg, Cb),
+        Sprites[C + 1] := mesh(Win, 'disc', 1.0)
     end,
 
     % the balls: random radius-aware positions, directions and speeds
-    % (the RNG seeded from the wall clock, see anim_seed)
-    anim_seed(),
+    % (the RNG seeded from the wall clock so every launch differs)
+    now_ms(SeedMs),
+    _ = random(SeedMs),
     Balls = new_array(N),
     foreach (I in 1..N)
         R1 = 12 + (I mod 4) * 3,
@@ -55,7 +64,7 @@ serve(N, W, H) =>
         Y1 = R1 + random(0, max(0, H - 2 * R1)),
         A1 = random(0, 359) * math.pi / 180,
         Sp = frand(vmin(), vmax()),
-        It = anim_add_item(Win, Sprites[(I - 1) mod 6 + 1], X1, Y1, R1),
+        It = item(Win, Sprites[(I - 1) mod 6 + 1], X1, Y1, 0.0, R1),
         put(It, vx, Sp * cos(A1)),
         put(It, vy, Sp * sin(A1)),
         Balls[I] := It
@@ -64,29 +73,30 @@ serve(N, W, H) =>
     % the frame loop: a Picat `while` (no choice points -- the put/3
     % state mutations survive); the library paces the loop at ~60 fps
     % and counts the frames
-    while (not anim_quit(Win))
-        anim_poll(Win),
-        if not anim_quit(Win) then
-            % a click moves ball 0 to the click point
-            foreach (E in anim_take_events(Win))
-                if E.get(kind) == click then
+    while (not quit(Win))
+        poll(Win),
+        if not quit(Win) then
+            % a click moves ball 0 to the click point (the click
+            % events carry the same y-up window pixels the balls
+            % draw in)
+            foreach (E in take_events(Win))
+                if E.get(kind) == 'click' then
                     B0 = Balls[1],
                     put(B0, x, E.get(x)),
                     put(B0, y, E.get(y))
                 end
             end,
-            update_balls(Balls, anim_size(Win)),
-            anim_draw(Win),
-            anim_show(Win)
+            update_balls(Balls, winsize(Win)),
+            show(Win)
         end
     end,
 
     % done: the exit report (one library call) and the cleanup
-    anim_fps_report(Win, "balls"),
-    anim_close(Win).
+    fps_report(Win, "balls"),
+    winclose(Win).
 
 % advance the balls and bounce them off the walls (the model is in
-% top-down pixel coordinates: y down, like the click event)
+% y-up window pixels, like the click events)
 update_balls(Balls, [W, H]) =>
     foreach (I in 1..Balls.length)
         B = Balls[I],

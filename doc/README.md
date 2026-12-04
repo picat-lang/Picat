@@ -37,6 +37,7 @@ The upstream Picat User Guide lives at
 | [anim2d.md](anim2d.md) | The trivially-easy 2D animation window (`anim2d`): sprites (discs, squares, convex polygons), instances with rotation, the fps facility, the window registration |
 | [plot2d.md](plot2d.md) | The dynamic strip chart (`plot2d`): very fast advancing time series, two display modes, progressive decimation, the pinned/auto y scale |
 | [matshow.md](matshow.md) | The one-call matrix shower (`matshow`): any matrix as colored cells, non-blocking with overwrite, the proportional numeric ramp, the symbol palette kept across calls, key waits |
+| [graphics.md](graphics.md) | The unified graphics library (`graphics`): one window, one retained scene, 2D shapes/strip charts/matrix grids/3D meshes as primitives, the top-view and orbit cameras, the z layering |
 | [aspic.md](aspic.md) | ASP-to-Picat transpilation and Picat programs with embedded ASP blocks (`aspic/`, PICASP) |
 | [reified_globals.md](reified_globals.md) | Reified versions of the global constraints (`global_reif`, `global_reif_graph`) |
 

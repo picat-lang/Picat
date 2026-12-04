@@ -1,53 +1,53 @@
 # exs/animation — live GLX animation examples
 
-Five examples, all built on the lib2 libraries — no C code of their
+Six examples, all built on the unified lib2
+[`graphics.pi`](../../lib2/graphics.pi) library — no C code of their
 own. They need an X display: either a real one (`DISPLAY` set) or a
 virtual server via `xvfb-run` (the desktop-GL path does not work in
-the webasm build).
+the webasm build). Every frame loop is the EXPLICIT-WINDOW form: the
+window returned by `window(W, H)` is passed to every command, so the
+`put/3` mutations on the item maps and the events stay on that object
+(the global-map registered copy is a deep copy — a mutation between
+commands would never reach it; see the graphics library section below).
 
 * **[`balls.pi`](balls.pi)** — **N bouncing balls** in a desktop OpenGL window,
-  animated at ~60 fps (2D, orthographic pixels; built on the lib2
-  [`anim2d.pi`](../../lib2/anim2d.pi) library, which owns all the OpenGL/GLX/FFI work — the
+  animated at ~60 fps (2D, the top view's y-up window pixels; the
   scene, the physics and the click handling stay in the example).
 * **[`cubeballs.pi`](cubeballs.pi)** — balls bouncing **inside a 3D cube**: perspective
   projection, fixed-function lit shaded spheres, depth-tested
-  occlusion, and a dim wireframe cube outline (3D; built on the lib2
-  [`gl3d.pi`](../../lib2/gl3d.pi) library, which owns all the OpenGL/GLX/FFI work — the
-  physics and the scene stay in the example).
+  occlusion, and a dim wireframe cube outline (3D; the orbit camera
+  turns with a mouse drag, a click kicks ball 0).
 * **[`watch.pi`](watch.pi)** — an **analog watch** that starts at the current
   wall-clock time and runs **10x faster**: a face disc, 12 hour marks
   and three hands sweeping continuously (the second hand a turn per
   accelerated minute, the minute hand per accelerated hour, the hour
-  hand per accelerated 12 hours; 2D; built on
-  [`anim2d.pi`](../../lib2/anim2d.pi) — the hands
-  are convex unit-space polygons rotated per instance by the
-  library's translate-rotate-scale matrices).
+  hand per accelerated 12 hours; the hands are convex unit-space
+  polygon meshes rotated per instance by their mutable `a` field).
 * **[`chirp.pi`](chirp.pi)** — a **dynamic strip chart** of a noisy repeating
   radar chirp advancing 120 values/s (a sine whose frequency sweeps
-  1 → 20 Hz over a 2 s period, repeating forever, with noise; built
-  on the lib2 [`plot2d.pi`](../../lib2/plot2d.pi) strip-chart library — two display modes:
-  the last N samples or the whole history since start).
-* **the plot2d ONE-CALL VECTOR SHOWER**: `plot(V)` renders a vector of
-  numbers as a strip chart in a persistent window and returns
-  immediately (the next call overwrites it; the mode is forced to
-  `all`); follow it with `plot_wait_key` to block until any key — the
-  wait services the event loop, so a resize is redrawn live (a plain
-  sleep cannot redraw: the plot is drawn ONCE, and X11 redraws only
-  from an event loop).  `plot(V, Opts)` takes `title = T` and
-  `wait = Ms`; `plot_win() = P` is the window handle for tests/dumps
-  (a dump needs a `plot_draw` first — the dump reads the CURRENT
-  buffer, not the swapped front one).  NOTE: `plot_draw` renders into
-  the back buffer — a draw is INVISIBLE until `plot_show`.
+  1 → 20 Hz over a 2 s period, repeating forever, with noise; two
+  display modes: the last N samples or the whole history since start,
+  the samples pushed O(1) per frame with progressive decimation).
+* **[`matshow_demo.pi`](matshow_demo.pi)** — the **one-call matrix shower**: four
+  `matrix(M)` shows, each OVERWRITING the same persistent window while
+  the program proceeds between them (a symbol matrix, a numeric
+  array-of-arrays, the same symbols again in a new pattern — the
+  palette is cached across calls — and an event-serviced `wait(1500)`
+  that keeps the window up and redraws it live on a resize).  Try
+  resizing the window while it runs: the content rescales.
 * **[`knight_tour.pi`](knight_tour.pi)** — the **knight's tour solved with CP and
   animated WHILE THE SOLVE RUNS**: the solver is a copy of
   [`exs/cp/knightTour.pi`](../cp/knightTour.pi) (Vars[I] = the square the knight moves to
-  from square I, `circuit/1` a Hamiltonian cycle), and a custom
-  labeling hook (`$label/1`) is called by the search for every
-  assignment — each call lights up the destination square (green) and
-  jumps the knight there, paced over Pace frames, so you watch the
-  tour being wired up including the backtracking.  The example is
-  deliberately a SCRIPT (no module line): such hooks resolve ONLY in
-  the top-level module (see the trap in
+  from square I, `circuit/1` a Hamiltonian cycle), and a MANUAL
+  LABELING LOOP drives the CP engine one decision at a time — each
+  decision lights up the destination square (green) and jumps the
+  knight there, paced over Pace frames, so you watch the tour being
+  wired up including the backtracking; before each decision the
+  freedom landscape is refreshed (every still-undecided cell shows,
+  live, how many options its successor variable still has, `fd_size`).
+  After the solve the found tour is animated continuously until esc/q.
+  The example is deliberately a SCRIPT (no module line): such hooks
+  resolve ONLY in the top-level module (see the trap in
   [`test/lint_location_cases/case_metacall_hook_unresolved.pi`](../../test/lint_location_cases/case_metacall_hook_unresolved.pi)).
 
 ## Run
@@ -69,6 +69,8 @@ PICATPATH=lib2 emu/picat exs/animation/watch.pi 700 500
 PICATPATH=lib2 emu/picat exs/animation/chirp.pi last     # the last 120 samples (1 s, the standard length)
 PICATPATH=lib2 emu/picat exs/animation/chirp.pi last 2400
 PICATPATH=lib2 emu/picat exs/animation/chirp.pi all      # the whole history
+
+PICATPATH=lib2 emu/picat exs/animation/matshow_demo.pi   # four overwrites + a timed wait
 
 PICATPATH=lib2 emu/picat exs/animation/knight_tour.pi    # 8x8, ~100 ms per assignment
 PICATPATH=lib2 emu/picat exs/animation/knight_tour.pi 8 12   # 8x8, ~200 ms per assignment
@@ -103,26 +105,27 @@ also prints it; the chirp just runs until quit).
 
 ## The fps facility
 
-All four animations print an exit report — one line, e.g.
+The live animations print an exit report — one line, e.g.
 `balls: 300 frames in 5.0 s (60.0 fps)` — from ONE library call, and
 the same call gives a LIVE reading of the current fps anywhere in the
 frame loop.  The library counts each frame in its show function, so a
 user adds both with one call each and no counting of their own:
 
 ```picat
-% the exit report, before anim_close/gl3d_close/plot_close:
-anim_fps_report(Win, "balls")          % gl3d_fps_report / plot_fps_report
-                                       % in the 3D and strip-chart libs
+% the exit report, before winclose:
+fps_report(Win, "balls")
 
 % a live reading, anywhere in the frame loop:
-Fps = anim_fps(Win)                    % the rate since the last call;
-                                       % the next reading starts a new window
+Fps = fps(Win)                    % the rate since the last call;
+                                  % the next reading starts a new window
 ```
 
-The facility lives in gl3d (the base window layer); anim2d and plot2d
-re-export it (`anim_fps`/`anim_fps_report`, `plot_fps`/
-`plot_fps_report`).  Measured under Xvfb+llvmpipe: 62.2 fps at 180
-frames (the ~60 fps pacing).
+The facility lives in gl3d (the base window layer that
+[`graphics.pi`](../../lib2/graphics.pi) builds on); `fps(Win)` /
+`fps_report(Win[, Name])` are the graphics forms, and the legacy
+libraries re-export theirs (`anim_fps`/`anim_fps_report`,
+`plot_fps`/`plot_fps_report`).  Measured under Xvfb+llvmpipe: 62.2 fps
+at 180 frames (the ~60 fps pacing).
 
 ## Interaction
 
@@ -136,20 +139,22 @@ frames (the ~60 fps pacing).
 
 ## The watch (watch.pi)
 
-[`watch.pi`](watch.pi) keeps only the scene and the clock math (~120 lines): the
-face is a disc sprite, the 12 marks are square sprites at computed
+[`watch.pi`](watch.pi) keeps only the scene and the clock math (~110 lines): the
+face is a disc mesh, the 12 marks are square meshes at computed
 positions, and the three hands are convex unit-space polygons (a
-`'poly'` sprite: `anim_add_sprite(Win, Cr, Cg, Cb, 'poly', Verts) =
-Id` with the vertices pointing right from the origin, e.g. the second
-hand `[[-0.18,-0.012],[1.0,0.0],[1.0,0.012],[-0.18,0.012]]`).  The
+`'poly'` mesh: `mesh(Win, 'poly', Verts) = Id` with the vertices
+pointing right from the origin, e.g. the second hand
+`[[-0.18,-0.012],[1.0,0.0],[1.0,0.012],[-0.18,0.012]]`; the color is
+the current `color(Win, R, G, B)` when the mesh is compiled).  The
 hand item maps are mutated per frame:
 
 * the item map has an `a` field = the rotation in degrees (0 =
-  unrotated; the draw applies a Picat-built translate·rotate·scale
+  unrotated; positive = counterclockwise on screen in the top view's
+  y-up pixels; the draw applies a Picat-built translate·rotate·scale
   matrix, since `glRotated` takes 4 doubles, past the FFI cap);
 * a hand at fraction f of its circle from 12 o'clock gets
-  **a = 90 − 360·f** degrees (clockwise = a negative GL angle, 12
-  o'clock = up on screen);
+  **a = 90 − 360·f** degrees (12 o'clock = up on screen, the sweep
+  clockwise);
 * the accelerated time is `Ws = T0 + round((T − T0)·10)` (T0 = the
   wall-clock milliseconds at start, T = the monotonic clock), with
   the hand fractions from `Ws mod 60000 / 60000` (seconds),
@@ -165,7 +170,7 @@ PICATPATH=lib2 emu/picat exs/animation/watch.pi 36722000 600 600 out.ppm
 
 ## The chirp (chirp.pi)
 
-[`chirp.pi`](chirp.pi) keeps only the signal and the mode choice (~90 lines): the
+[`chirp.pi`](chirp.pi) keeps only the signal and the mode choice (~80 lines): the
 phase is the integral of the swept frequency,
 `sin(2π·(T + 4.75·T²))` over a 240-sample sweep period (the
 instantaneous frequency 1 → 20 Hz at 120 samples/s), repeating
@@ -173,8 +178,10 @@ forever, with `frand(-0.15, 0.15)` noise.  The mode is a command-line
 argument: `last` (the default, the most recent N samples — the
 standard length is 120 = 1 s when no other is specified) or `all`
 (the whole history since start, bounded by the library's progressive
-decimation).  The 5-argument form pushes a fixed history and dumps a
-PPM (the test harness):
+decimation).  The live loop pushes two samples per frame O(1)
+(`plot_push(V, Win)`) and re-renders (`plot_update(Win)`); the
+5-argument form pushes a fixed history and dumps a PPM (the test
+harness):
 
 ```sh
 PICATPATH=lib2 emu/picat exs/animation/chirp.pi last 1200 900 400 out.ppm
@@ -278,7 +285,7 @@ module defining the hook fails at runtime with an imprecise
 Two more global-map findings from the lines bring-up: the window must
 be RE-STORED after the line items are added (`put(GM, win, Win)` a
 second time — the stored copy was made before them), and the board
-items' index in the newest-first items list shifts by M once the M
+items' index in the newest-first scene list shifts by M once the M
 line items are added (the example keeps a `cellbase` in the global
 map: M+2 during the solve, 2M+2 during the walk; getting this wrong
 marks the LINE items' ids instead of the cells, which silently turns
@@ -290,12 +297,15 @@ and get, so mutable maps (the window, the item maps) stored in it are
 disconnected copies — mutations through `GM.get(...)` never reach the
 drawn scene.  The hook therefore re-renders each frame from a FRESH
 deep copy of the window (`GM.get(win)`), finding the board items in
-the window's own item list (newest first, so board item I of M sits
+the window's own scene list (newest first, so board item I of M sits
 at index M-I+2 and the knight at 1) and re-applying the visited marks
-from the list of visited squares.  The frame count and the elapsed
+from the list of visited squares.  The frame commands are the
+EXPLICIT-WINDOW forms (`draw(Win)`/`poll(Win)`/`quit(Win)`/
+`dump(Win, File)`/`winclose(Win)`), which operate on the object they
+are given — here the fresh copy.  The frame count and the elapsed
 time also live in the global map, and the exit report is printed
-manually — `anim_fps_report`'s window counter would miss every solve
-frame (the hook draws on fresh copies).
+manually — the fps counter's window map would miss every solve frame
+(the hook draws on fresh copies).
 
 The mid-solve dump form (the test harness; N, the frame pace, the
 assignment count, the file) animates a fixed number of assignments,
@@ -482,7 +492,7 @@ got there).
   in list order, re-called with the next value on backtracking) and
   must SUCCEED — a failing hook fails the labeling.
 
-## The matrix shower (matshow.pi, the lib2 matshow module)
+## The matrix shower (matshow.pi, the legacy lib2 matshow module)
 
 `lib2/matshow.pi` is the one-call matrix shower:
 `show_matrix(M)` renders any matrix — a list or array of lists or
@@ -542,11 +552,13 @@ kept) and a mat_sleep wait.
 
 [`test/animation_check.sh`](../../test/animation_check.sh) (with
 [`test/animation_ballsdump.pi`](../../test/animation_ballsdump.pi), the
-non-interactive dump variant) runs the animation under Xvfb, stops it
-after 40 frames, reads the last frame's framebuffer with
-`glReadPixels` and writes `scratch/animation_dump.ppm`; the check then
-validates the pixels (the six ball-palette colors, each at least a
-thousand pixels, on a mostly black background):
+non-interactive dump variant — still on the legacy
+[lib2/anim2d.pi](../../lib2/anim2d.pi), which keeps it covered) runs
+the animation under Xvfb, stops it after 40 frames, reads the last
+frame's framebuffer with `glReadPixels` and writes
+`scratch/animation_dump.ppm`; the check then validates the pixels (the
+six ball-palette colors, each at least a thousand pixels, on a mostly
+black background):
 
 ```sh
 ./test/animation_check.sh
@@ -561,7 +573,8 @@ PICATPATH=lib2 emu/picat test/animation_ballsdump.pi [OUT.ppm]
 
 The 3D demo has the same pair:
 [`test/animation_cube_check.sh`](../../test/animation_cube_check.sh) (with
-[`test/animation_cubeballsdump.pi`](../../test/animation_cubeballsdump.pi)) runs 120 frames, reads the last
+[`test/animation_cubeballsdump.pi`](../../test/animation_cubeballsdump.pi), on the
+graphics library like its live example) runs 120 frames, reads the last
 frame's framebuffer and writes `scratch/animation_cube_dump.ppm`; the
 check validates the six lit sphere hues (each by its exact channel
 signature; the balls are 10x smaller than the original demo, so each
@@ -625,21 +638,58 @@ checkerboard, and the orange knight disc present:
 # PASS: knight_tour (mid-solve frame: 11 green + the knight, report line)
 ```
 
-## The gl3d library (cubeballs.pi)
+## The graphics library (all six examples)
 
-Since the 3D example was first written, its OpenGL/GLX/FFI scaffolding
-was abstracted into [lib2/gl3d.pi](../../lib2/gl3d.pi) so
-other examples and users can do 3D graphics without touching the FFI:
-`gl3d_open(W, H) = Win` (the GLX window with the fixed-function
-lighting state), `gl3d_add_mesh(Win, Cr, Cg, Cb, 'sphere'|'wire_cube',
-Size) = Id` (display lists), `gl3d_add_item(Win, Id, X, Y, Z) = It`
-(mutable instance maps), `gl3d_set_camera(Win, Yaw, Pitch, Dist)`,
-`gl3d_poll(Win)` + `gl3d_quit(Win)` + `gl3d_take_events(Win)` (events:
-quit keys, mouse-drag orbit, resize, clicks), `gl3d_draw(Win)` /
-`gl3d_dump(Win, File)` / `gl3d_show(Win)` (frame render, PPM dump,
-buffer swap), and `gl3d_close(Win)`.  cubeballs.pi keeps only the
-scene, the physics (bounce off the cube walls, the kick on click) and
-the RNG seeding; the frame loop calls the library's poll/draw/show.
+All six examples build on the unified [lib2/graphics.pi](../../lib2/graphics.pi)
+("2D is 3D seen from above"): ONE window, ONE retained scene, ONE
+camera.  The default camera is an orthographic TOP view mapping the
+window pixels directly (x right, **y UP**, the origin at the
+bottom-left corner), every primitive carries a **z** (the top view
+paints in z order — a HIGHER z paints ON TOP; ties keep the insertion
+order), and 3D is the same library with the perspective orbit camera
+(`camera(Win, Yaw, Pitch, Dist)` — the depth test and the lighting
+switch on, the mouse drag turns the camera).  The primitives are
+`disc`/`rect`/`line`/`text`/`plot` (a strip chart)/`matrix` (a colored
+grid)/`item` (one instance of a 3D mesh); the scene is RETAINED, so a
+window resize re-renders it with the new geometry (inside
+`wait`/`wait_key`).  The full call list is in
+[doc/graphics.md](../../doc/graphics.md) and the module header.
+
+**The explicit-window forms (the frame loop).**  The no-arg commands
+(`show()`, `poll()`, `quit()`, ...) render the global-map registered
+window copy, which is a DEEP COPY re-stored at every one-call command
+— the global map copies values (verified with a pixel probe: a `put/3`
+mutation on an item map is INVISIBLE to the no-arg `show()`, and the
+event flags `poll()` sets on one copy do not survive to `quit()`'s
+fresh copy).  A FRAME LOOP therefore holds the window returned by
+`window(W, H)` and passes it to every command — the same names with
+the window as the FIRST argument operate on that object:
+
+```picat
+Win = window(W, H),
+color(Win, Cr, Cg, Cb),
+Id = mesh(Win, 'disc', 1.0),
+It = item(Win, Id, X, Y, 0.0, R),
+while (not quit(Win))
+    poll(Win),
+    put(It, x, It.get(x) + 0.5),
+    show(Win)
+end,
+fps_report(Win, "demo"),
+winclose(Win).
+```
+
+Do not mix the two styles on one window: the no-arg commands after an
+explicit-frame-loop setup render the stale registration (an empty
+scene).  The one-call flows (`plot(V, Opts)`, `matrix(M)`,
+`wait(Ms)`, `wait_key()`, the no-arg forms) stay for programs that
+render and wait without a frame loop (`matshow_demo.pi`).
+
+Under the library, [lib2/gl3d.pi](../../lib2/gl3d.pi) owns the GLX
+window, the compatibility context, the fixed-function state, the
+X-event drain, the ~60 fps pacing and the PPM dump (the 3D lesson
+records below are how it got there), and the FFI plumbing is
+[lib2/so.pi](../../lib2/so.pi).
 
 * **A function clause must NOT end with a bare variable**: this
   compiler compiles the tail `..., Win.` to `call(Win)` — for a map it
@@ -651,59 +701,47 @@ the RNG seeding; the frame loop calls the library's poll/draw/show.
 * **Map keys are not namespace-safe**: a key like `near` written as
   `Win.get(near())` parses as a call to `near/0` (undefined) — write
   `Win.get(near)`.
+* **A subscript on a CALL result is a syntax error**: `ball_colors()[C
+  + 1]` fails with "missing ','" (the parser cannot chain a subscript
+  onto a call, like the `A[K][I]` trap below) — bind the call to a
+  variable first (`Pal = ball_colors(), Pal[C + 1]`).
+* **Clauses of the same name and arity must be CONTIGUOUS**: the
+  window-first `item(Win, Id, X, Y, Z, S)` (item/6) sits between the
+  id-first item/5 and item/6 clauses, so item/5 became non-contiguous
+  ("Predicate or function is not defined contiguously") — the two
+  styles are kept apart by an `integer(Id)` guard on the id-first
+  clauses, with all the clauses of each arity adjacent.
 
-## The anim2d library (balls.pi)
+## The legacy libraries (the test fixtures)
 
-Like the 3D example, the 2D example was later abstracted into
-[lib2/anim2d.pi](../../lib2/anim2d.pi) so other programs
-can add an animation without touching the FFI: `anim_open(W, H) = Win`
-(the 2D window, depth and lighting off, matrices pinned to the
-identity), `anim_add_sprite(Win, Cr, Cg, Cb, 'disc'|'square') = Id`
-(unit display lists, the color baked in),
-`anim_add_sprite(Win, Cr, Cg, Cb, 'poly', Verts) = Id` (an arbitrary
-CONVEX unit-space polygon — the watch hands), `anim_add_item(Win, Id,
-X, Y, S) = It` (mutable instance maps in plain PIXEL coordinates — x
-right, y down, `s` = the radius in px, `a` = the rotation in degrees),
-`anim_open(W, H[, Title])` names the window (XStoreName/WM_NAME; the
-2-arg form defaults to "picat animation", gl3d_open's to "picat 3D" —
-without a title a window manager shows "unnamed window"),
-`anim_size(Win) = [W, H]`,
-`anim_poll(Win)` / `anim_quit(Win)` / `anim_take_events(Win)` (events:
-quit keys, clicks as `[kind = click, x, y]` maps, resize), `anim_draw`
-/ `anim_dump` / `anim_show` (frame render, PPM dump, swap + ~60 fps
-pacing — the NDC conversion happens in the library; instances draw in
-ADD order, first = background, and a non-zero `a` rotates the
-instance with a Picat-built translate·rotate·scale matrix),
-`anim_seed()` (RNG seeded from the wall clock) and `anim_close`.
-balls.pi keeps only the scene, the bounce physics and the click
-handling (~110 lines from 411); the frame loop is `while (not
-anim_quit(Win)) anim_poll, handle clicks, update, anim_draw,
-anim_show`.
+The per-feature libraries this collection used before the graphics
+unification still exist and pass their checks; the dump fixtures keep
+them covered:
+
+* [lib2/anim2d.pi](../../lib2/anim2d.pi) — the trivially-easy 2D
+  animation window (sprites, instances, the frame loop);
+  [`test/animation_ballsdump.pi`](../../test/animation_ballsdump.pi)
+  (the 2D pixel fixture) still uses it.
+* [lib2/plot2d.pi](../../lib2/plot2d.pi) — the dynamic strip chart
+  (the push machinery graphics' `plot`/`plot_push` port);
+  [`test/plot2d_check.sh`](../../test/plot2d_check.sh) covers it.
+* [lib2/matshow.pi](../../lib2/matshow.pi) — the one-call matrix
+  shower (the ramp and the palette graphics' `matrix` port);
+  [`test/matshow_check.sh`](../../test/matshow_check.sh) covers it.
+* [lib2/gl3d.pi](../../lib2/gl3d.pi) — the 3D window/event layer
+  graphics builds on (below, the lessons).
+
+Traps recorded on the way, still true in this build:
 
 * gl3d's helpers are not all visible cross-module: `nth/2` had to be
-  defined in anim2d rather than imported from gl3d; `timex`'s
+  defined in anim2d rather than imported from gl3d (and gl3d's own
+  copy went away when mat_mul stopped using it — a module that uses a
+  helper must import the module that DEFINES it); `timex`'s
   `now_ms(Ms)` is a predicate with an OUT argument, not a 0-arity
   function (`random(now_ms())` is a lint error).
 * A function must not be called as a bare statement: Picat flags
   `function_used_as_predicate` — bind the result even to discard it
-  (`_ = anim_add_item(...)`).
-
-## The plot2d library (chirp.pi)
-
-The strip-chart library [lib2/plot2d.pi](../../lib2/plot2d.pi)
-builds on anim2d's window layer and owns the buffer management:
-`plot_open(W, H) = P`, `plot_push(P, V)` (O(1) sample push),
-`plot_draw(P)` (min/max decimation to two vertices per pixel column,
-then a GL line strip or a quad ribbon for width > 1),
-`plot_show`/`plot_poll`/`plot_quit`/`plot_size`/`plot_dump`/
-`plot_close` mirror the anim2d calls, and the setters
-`plot_set_mode`/`plot_set_last`/`plot_set_color`/`plot_set_width`/
-`plot_set_smooth`/`plot_set_ylim`/`plot_set_yauto` customize any
-time.  The 'all' mode is bounded: when the buffer exceeds ~9000
-stored samples, every second sample is dropped and the step doubles,
-so the whole history is kept in a bounded list forever.  Traps hit on
-the way:
-
+  (`_ = item(Win, ...)`).
 * Picat arrays are 1-BASED: a 0-based pixel-column index needs
   `MinC[C + 1]` — indexing `MinC[0]` is a runtime
   `type_args(out_of_bound...)`, not a lint error.
@@ -718,7 +756,10 @@ the way:
   [`test/lint_location_cases/case_typed_arg_expression.pi`](../../test/lint_location_cases/case_typed_arg_expression.pi)).
 * `glLineWidth` is unusable through the FFI (a `GLfloat` parameter,
   the bridge speaks C doubles), so the thick line is a quad ribbon
-  built in Picat.
+  built in Picat (graphics' `width(Win, Px)` and the plot ribbon).
+* A dump must be preceded by a DRAW (the dump reads the CURRENT back
+  buffer, not the swapped front one) — a `show` swaps first, so the
+  order is draw, then dump (chirp.pi's dump mode).
 * **A stale `.qi` cache can bake a WRONG cross-module reference**: the
   `.qi` files are written by the LOADER at load time (`picat -c` only
   lints and writes nothing), and a `.qi` produced by a load that ran

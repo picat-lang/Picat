@@ -1,0 +1,37 @@
+/* smoke: the unified lib's basic commands under Xvfb */
+import graphics.
+
+main =>
+    _ = window(800, 500, "live smoke"),
+    % the top view: a red disc, a blue rect, a green line, text
+    color('red'),    disc(200, 250, 60),
+    color('blue'),   rect(500, 250, 200, 120),
+    color('green'),  line(100, 100, 700, 400),
+    color('white'),  text(60, 60, "live 123"),
+    show(),
+    dump("/home/jovyan/snapshotable/q38fokus/scratch/graphics_smoke.ppm"),
+    % the layering: a disc on top of a rect (z 1 over z 0)
+    clear(),
+    setz(0), color('blue'),   rect(400, 250, 300, 200),
+    setz(1), color('red'),    disc(400, 250, 80),
+    show(),
+    dump("/home/jovyan/snapshotable/q38fokus/scratch/z.ppm"),
+    % the layered plots: two z layers
+    clear(),
+    setz(0), plot([1,4,9,16,25,16,9,4,1]),
+    setz(1), color('orange'), plot([9,4,1,4,9,16,25,16,9]),
+    show(),
+    dump("/home/jovyan/snapshotable/q38fokus/scratch/graphics_plots.ppm"),
+    % the matrix
+    clear(),
+    matrix([[1,2,3,4],[8,7,6,5],['a','b',1,8]]),
+    dump("/home/jovyan/snapshotable/q38fokus/scratch/graphics_mat.ppm"),
+    % 3D: the orbit + a sphere
+    clear(),
+    Id = mesh('sphere', 2.0),
+    _ = item(Id, 0.0, 0.0, 0.0),
+    camera(30, 20, 10),
+    show(),
+    dump("/home/jovyan/snapshotable/q38fokus/scratch/graphics_3d.ppm"),
+    println("smoke ok"),
+    winclose().

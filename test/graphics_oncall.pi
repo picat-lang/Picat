@@ -1,0 +1,40 @@
+%% graphics_oncall.pi -- the one-call shower of the unified live library
+%% (lib2/graphics.pi's plot): renders a known vector with ONE call,
+%% dumps the initial frame, resizes the window via the X FFI (what a
+%% window manager does when the user drags its border), lets the
+%% retained-scene live redraw fire inside wait_key, and dumps the
+%% redrawn frame.  Used by test/live_check.sh, which validates both
+%% frames' pixels.
+%%
+%% Run from the repo root (needs an X display; headless under
+%% xvfb-run):
+%%   PICATPATH=lib:lib2 emu/picat test/graphics_oncall.pi F1 F2
+%% -> F1 (the 1024x640 initial frame), F2 (the redrawn 600x300 frame).
+
+import graphics.
+import so.
+import timex.
+
+main([F1, F2]) =>
+    plot([3,1,4,1,5,9,2,6,5,3,5,8,7,2,1,4]),
+    % a dump needs a draw first (the dump reads the CURRENT buffer,
+    % not the swapped front one)
+    draw(),
+    dump(F1),
+    % the resize + the wait loop's live redraw
+    Win = winexists(),
+    so_open("libX11.so.6", X11),
+    so_sym(X11, "XResizeWindow", FResize),
+    so_sym(X11, "XSync", FSync),
+    Dpy = Win.get(dpy),
+    XWin = Win.get(win),
+    so_call(int, FResize, [$p(Dpy), $p(XWin), $i(600), $i(300)], _),
+    so_call(void, FSync, [$p(Dpy), $i(0)], _),
+    wait_key(2500),
+    % the wait loop's redraw replaced the stored handle: re-fetch it
+    % (a bound variable cannot be re-bound -- use a new name)
+    _ = winexists(),
+    draw(),
+    dump(F2),
+    [W, H] = winsize(),
+    printf("oncall: resized to %wx%w\n", W, H).

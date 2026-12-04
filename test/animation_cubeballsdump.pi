@@ -1,7 +1,7 @@
 %% animation_cubeballsdump.pi -- the NON-INTERACTIVE dump variant of
 %% cubeballs.pi: the same live 3D GLX animation (balls bouncing inside
-%% a wireframe cube, built on the lib2 gl3d library), stopped after
-%% Cap frames, the last frame read with glReadPixels (gl3d_dump) and
+%% a wireframe cube, built on the lib2 graphics library), stopped after
+%% Cap frames, the last frame read with glReadPixels (dump) and
 %% written as a P6 PPM (scratch/animation_cube_dump.ppm).  Used by
 %% test/animation_cube_check.sh, which validates the rendered pixels.
 %%
@@ -16,7 +16,7 @@
 
 module animation_cubeballsdump.
 
-import gl3d.
+import graphics.
 import so.
 import util.
 import timex.
@@ -44,19 +44,22 @@ main => run(30, 640, 480, 0, 0).
 run(N, W, H, Yaw, Pitch) =>
     OutFile = "scratch/animation_cube_dump.ppm",
     Cap = 120,
-    Win = gl3d_open(W, H),
-    gl3d_set_camera(Win, to_integer(Yaw), to_integer(Pitch), 22.0),
+    Win = window(W, H),
+    camera(Win, Yaw * 1.0, Pitch * 1.0, 22.0),
 
     Meshes = new_array(24),
+    Pal = ball_colors(),
+    Rad = radii(),
     foreach (C in 0..5)
-        [Cr, Cg, Cb] = nth(ball_colors(), C),
+        [Cr, Cg, Cb] = Pal[C + 1],
+        color(Win, Cr, Cg, Cb),
         foreach (Ri in 0..3)
-            Meshes[C * 4 + Ri + 1] :=
-                gl3d_add_mesh(Win, Cr, Cg, Cb, 'sphere', nth(radii(), Ri))
+            Meshes[C * 4 + Ri + 1] := mesh(Win, 'sphere', Rad[Ri + 1])
         end
     end,
-    CubeId = gl3d_add_mesh(Win, 110, 110, 110, 'wire_cube', gl_s()),
-    _ = gl3d_add_item(Win, CubeId, 0.0, 0.0, 0.0),
+    color(Win, 110, 110, 110),
+    CubeId = mesh(Win, 'wire_cube', gl_s()),
+    _ = item(Win, CubeId, 0.0, 0.0, 0.0),
 
     % the RNG seeded DETERMINISTICALLY (a fixed seed, so the dumped
     % frame and its pixel check are the same every run; the live
@@ -66,14 +69,14 @@ run(N, W, H, Yaw, Pitch) =>
     Balls = new_array(N),
     foreach (I in 1..N)
         Ri = (I - 1) mod 4,
-        R1 = nth(radii(), Ri),
+        R1 = Rad[Ri + 1],
         Lim = gl_s() - R1,
         Th = random(0, 359) * math.pi / 180,
         Ph = random(0 - 89, 89) * math.pi / 180,
         Sp = frand(vmin(), vmax()),
-        B = gl3d_add_item(Win, Meshes[(I - 1) mod 6 * 4 + Ri + 1],
-                          frand(0.0 - Lim, Lim), frand(0.0 - Lim, Lim),
-                          frand(0.0 - Lim, Lim)),
+        B = item(Win, Meshes[(I - 1) mod 6 * 4 + Ri + 1],
+                 frand(0.0 - Lim, Lim), frand(0.0 - Lim, Lim),
+                 frand(0.0 - Lim, Lim)),
         put(B, vx, Sp * cos(Ph) * cos(Th)),
         put(B, vy, Sp * cos(Ph) * sin(Th)),
         put(B, vz, Sp * sin(Ph)),
@@ -84,17 +87,17 @@ run(N, W, H, Yaw, Pitch) =>
     Frame = new_array(1), Frame[1] := 0,
     while (Frame[1] < Cap)
         update_balls(Balls, gl_s()),
-        gl3d_draw(Win),
         if Frame[1] + 1 >= Cap then
-            gl3d_dump(Win, OutFile)
+            draw(Win),
+            dump(Win, OutFile)
         end,
-        gl3d_show(Win),
+        show(Win),
         Frame[1] := Frame[1] + 1
     end,
 
     println(to_fstring("animation_cubeballsdump: %w frames, last frame -> %s",
                        Frame[1], OutFile)),
-    gl3d_close(Win).
+    winclose(Win).
 
 % advance the balls and bounce them off the six cube walls
 update_balls(Balls, S) =>
@@ -102,7 +105,7 @@ update_balls(Balls, S) =>
         B = Balls[I],
         bounce(B, 'x', 'vx', S),
         bounce(B, 'y', 'vy', S),
-        bounce(B, 'z', 'vz', S)
+        bounce(B, 'z3', 'vz', S)
     end.
 
 % bounce one axis: clamp to [-(S-R), S-R] and flip the velocity on a

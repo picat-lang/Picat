@@ -1,22 +1,28 @@
 %% watch.pi -- an analog watch that starts at the CURRENT wall-clock
 %% time and runs 10x faster, in a desktop OpenGL window, built on the
-%% lib2 anim2d library (the GLX window, the X-event drain, the frame
+%% lib2 graphics library (the GLX window, the X-event drain, the frame
 %% pacing and the PPM dump all live there -- no X11 calls, raw
 %% OpenGL, NDC math or C pointers appear here).  The example keeps
 %% only the scene (a face, 12 hour marks, three hands) and the clock
-%% math; the hands are unit-space polygons rotated per instance by
-%% the library.
+%% math; the hands are unit-space polygon meshes placed as item
+%% instances and rotated by their mutable a field.
 %%
-%% Run from the repo root with PICATPATH including lib2 (needs an X
+%% The frame loop is the EXPLICIT-WINDOW form: the window returned by
+%% window(W, H) is passed to every command, so the put/3 mutations on
+%% the hand items and the events stay on that object (the global-map
+%% registered copy is a deep copy -- a mutation between commands would
+%% never reach it; see lib2/graphics.pi, the explicit-window section).
+%%
+%% Run from the repo root with PICATPATH including lib:lib2 (needs an X
 %% display: DISPLAY, or a virtual server via xvfb-run):
 %%
-%%     PICATPATH=lib2 emu/picat exs/animation/watch.pi [W [H]]
+%%     PICATPATH=lib:lib2 emu/picat exs/animation/watch.pi [W [H]]
 %%
 %% With four arguments it runs one frame with a FIXED start time and
 %% dumps a PPM (the test harness; D = the wall-clock milliseconds
 %% since midnight, e.g. 36722000 for 10:12:02):
 %%
-%%     PICATPATH=lib2 emu/picat exs/animation/watch.pi 36722000 600 600 out.ppm
+%%     PICATPATH=lib:lib2 emu/picat exs/animation/watch.pi 36722000 600 600 out.ppm
 %%
 %% Interaction: esc or q in the window quits, the window's close
 %% button quits.  On exit the process prints the frame count and the
@@ -24,11 +30,11 @@
 %% per accelerated minute, the minute hand per accelerated hour, the
 %% hour hand per accelerated 12 hours.  A hand at fraction f of its
 %% circle from 12 o'clock is rotated by a = 90 - 360*f degrees
-%% (clockwise = a negative GL angle, 12 o'clock = up on screen).
+%% (12 o'clock = up on screen, the sweep clockwise).
 
 module watch.
 
-import anim2d.
+import graphics.
 import util.
 import timex.
 
@@ -41,67 +47,76 @@ main([W|_]) => serve(-1, to_integer(W), to_integer(W), "").
 main => serve(-1, 600, 600, "").
 
 serve(T0w, W, H, File) =>
-    Win = anim_open(W, H),
+    Win = window(W, H),
     HH = build(Win, W, H),
     if File == "" then
         % LIVE: start at the current wall-clock time, 10x faster
         now_ms(T0),
         mono_ms(T0m),
-        while (not anim_quit(Win))
-            anim_poll(Win),
-            if not anim_quit(Win) then
+        while (not quit(Win))
+            poll(Win),
+            if not quit(Win) then
                 mono_ms(Tm),
                 set_hands(HH, T0 + round((Tm - T0m) * 10)),
-                anim_draw(Win),
-                anim_show(Win)
+                show(Win)
             end
         end,
         % the exit report (one library call) and the cleanup
-        anim_fps_report(Win, "watch"),
-        anim_close(Win)
+        fps_report(Win, "watch"),
+        winclose(Win)
     else
         % DUMP: one frame at the fixed time, then a PPM
         mono_ms(T0m),
         mono_ms(Tm),
         set_hands(HH, T0w + round((Tm - T0m) * 10)),
-        anim_draw(Win),
-        anim_dump(Win, File),
-        anim_close(Win)
+        draw(Win),
+        dump(Win, File),
+        winclose(Win)
     end.
 
 % the scene: a face disc, 12 hour marks, three hands (unit-space
-% polygons rotated per instance) and a center cap; the item maps of
-% the three hands are returned (the application mutates their a
-% field, the rotation in degrees)
+% polygon meshes placed as item instances) and a center cap; the item
+% maps of the three hands are returned (the application mutates their
+% a field, the rotation in degrees)
 build(Win, W, H) = HH =>
     R = min(W, H) / 2 - 20,
     Cx = W / 2,
     Cy = H / 2,
-    Face = anim_add_sprite(Win, 238, 238, 244, 'disc'),
-    Mark = anim_add_sprite(Win, 60, 60, 72, 'square'),
-    Hour = anim_add_sprite(Win, 28, 28, 34, 'poly',
-                           [[-0.12,-0.05], [1.0,-0.035], [1.0,0.035], [-0.12,0.05]]),
-    Min  = anim_add_sprite(Win, 28, 28, 34, 'poly',
-                           [[-0.15,-0.035], [1.0,-0.02], [1.0,0.02], [-0.15,0.035]]),
-    Sec  = anim_add_sprite(Win, 205, 32, 32, 'poly',
-                           [[-0.18,-0.012], [1.0,0.0], [1.0,0.012], [-0.18,0.012]]),
-    Cap  = anim_add_sprite(Win, 28, 28, 34, 'disc'),
-    % the draw order = the add order: face, marks, hands, cap on top
-    % (anim_add_item is a function: bind its result, even to discard it)
-    _ = anim_add_item(Win, Face, Cx, Cy, R),
+    color(Win, 238, 238, 244),
+    Face = mesh(Win, 'disc', 1.0),
+    color(Win, 60, 60, 72),
+    Mark = mesh(Win, 'square', 1.0),
+    color(Win, 28, 28, 34),
+    Hour = mesh(Win, 'poly',
+                [[0.0 - 0.12, 0.0 - 0.05], [1.0, 0.0 - 0.035],
+                 [1.0, 0.035], [0.0 - 0.12, 0.05]]),
+    Min  = mesh(Win, 'poly',
+                [[0.0 - 0.15, 0.0 - 0.035], [1.0, 0.0 - 0.02],
+                 [1.0, 0.02], [0.0 - 0.15, 0.035]]),
+    color(Win, 205, 32, 32),
+    Sec  = mesh(Win, 'poly',
+                [[0.0 - 0.18, 0.0 - 0.012], [1.0, 0.0],
+                 [1.0, 0.012], [0.0 - 0.18, 0.012]]),
+    color(Win, 28, 28, 34),
+    Cap  = mesh(Win, 'disc', 1.0),
+    % the draw order = the add order (all at z 0, ties keep the
+    % insertion order): face, marks, hands, cap on top
+    _ = item(Win, Face, Cx, Cy, 0.0, R),
     foreach (I in 0..11)
         Th = (90 - 30 * I) * math.pi / 180,
-        _ = anim_add_item(Win, Mark, Cx + (R - 16) * cos(Th), Cy - (R - 16) * sin(Th), 4)
+        % the y is UP: 12 o'clock (90 deg) is ABOVE the center
+        _ = item(Win, Mark, Cx + (R - 16) * cos(Th),
+                 Cy + (R - 16) * sin(Th), 0.0, 4)
     end,
-    H1 = anim_add_item(Win, Hour, Cx, Cy, 0.55 * R),
-    H2 = anim_add_item(Win, Min, Cx, Cy, 0.8 * R),
-    H3 = anim_add_item(Win, Sec, Cx, Cy, 0.88 * R),
-    _ = anim_add_item(Win, Cap, Cx, Cy, 9),
+    H1 = item(Win, Hour, Cx, Cy, 0.0, 0.55 * R),
+    H2 = item(Win, Min, Cx, Cy, 0.0, 0.8 * R),
+    H3 = item(Win, Sec, Cx, Cy, 0.0, 0.88 * R),
+    _ = item(Win, Cap, Cx, Cy, 0.0, 9),
     HH = [H1, H2, H3].
 
 % point the hands at wall-clock milliseconds since midnight: a hand
 % at fraction f of its circle from 12 o'clock gets the rotation
-% a = 90 - 360*f degrees (12 o'clock = up, clockwise = negative)
+% a = 90 - 360*f degrees (12 o'clock = up, the sweep clockwise)
 set_hands(HH, Ws) =>
     Fs = (Ws mod 60000) / 60000,
     Fm = (Ws mod 3600000) / 3600000,

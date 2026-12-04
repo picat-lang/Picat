@@ -1,6 +1,6 @@
 %% cubeballs.pi -- a LIVE 3D animation: balls bouncing inside a
-%% wireframe cube in a desktop OpenGL window, built on the lib2 gl3d
-%% library (the GLX window, the compatibility context, the
+%% wireframe cube in a desktop OpenGL window, built on the lib2
+%% graphics library (the GLX window, the compatibility context, the
 %% fixed-function lighting, the X-event drain, the frame pacing and
 %% the PPM dump all live there -- no X11 calls, raw OpenGL or C
 %% pointers appear here).
@@ -12,8 +12,13 @@
 %% kicks ball 0 in a random direction.  esc or q in the window quits,
 %% as does the window's close button; resizing follows the viewport.
 %%
+%% The frame loop is the EXPLICIT-WINDOW form: the window returned by
+%% window(W, H) is passed to every command, so the put/3 mutations on
+%% the ball items and the events stay on that object (the global-map
+%% registered copy is a deep copy -- a mutation between commands would
+%% never reach it; see lib2/graphics.pi, the explicit-window section).
 %% The 3D projection cannot use glFrustum/gluLookAt through the FFI
-%% (at most 3 doubles per all-double call), so gl3d builds the
+%% (at most 3 doubles per all-double call), so the library builds the
 %% projection and the orbit matrices in Picat and loads each with ONE
 %% glLoadMatrixd call -- hidden from this application.
 %%
@@ -28,7 +33,7 @@
 
 module cubeballs.
 
-import gl3d.
+import graphics.
 import so.
 import util.
 import timex.
@@ -53,20 +58,23 @@ main([N|_]) => serve(to_integer(N), 640, 480).
 main => serve(30, 640, 480).
 
 serve(N, W, H) =>
-    Win = gl3d_open(W, H),
-    gl3d_set_camera(Win, 0.0, 0.0, 22.0),
+    Win = window(W, H),
+    camera(Win, 0.0, 0.0, 22.0),
 
     % one mesh per (color, radius) of the palette x radii
     Meshes = new_array(24),
+    Pal = ball_colors(),
+    Rad = radii(),
     foreach (C in 0..5)
-        [Cr, Cg, Cb] = nth(ball_colors(), C),
+        [Cr, Cg, Cb] = Pal[C + 1],
+        color(Win, Cr, Cg, Cb),
         foreach (Ri in 0..3)
-            Meshes[C * 4 + Ri + 1] :=
-                gl3d_add_mesh(Win, Cr, Cg, Cb, 'sphere', nth(radii(), Ri))
+            Meshes[C * 4 + Ri + 1] := mesh(Win, 'sphere', Rad[Ri + 1])
         end
     end,
-    CubeId = gl3d_add_mesh(Win, 110, 110, 110, 'wire_cube', gl_s()),
-    _ = gl3d_add_item(Win, CubeId, 0.0, 0.0, 0.0),
+    color(Win, 110, 110, 110),
+    CubeId = mesh(Win, 'wire_cube', gl_s()),
+    _ = item(Win, CubeId, 0.0, 0.0, 0.0),
 
     % seed the RNG from the wall clock + pid (libc time(0)/getpid
     % through the FFI; math.random(Seed) seeds the generator) so
@@ -79,18 +87,18 @@ serve(N, W, H) =>
     _ = random(TSec * 1000 + Pid mod 1000),
 
     % one mutable instance per ball: the item map holds the position
-    % (x/y/z, read by the render) plus the ball's own physics state
+    % (x/y/z3, read by the render) plus the ball's own physics state
     Balls = new_array(N),
     foreach (I in 1..N)
         Ri = (I - 1) mod 4,
-        R1 = nth(radii(), Ri),
+        R1 = Rad[Ri + 1],
         Lim = gl_s() - R1,
         Th = random(0, 359) * math.pi / 180,
         Ph = random(0 - 89, 89) * math.pi / 180,
         Sp = frand(vmin(), vmax()),
-        B = gl3d_add_item(Win, Meshes[(I - 1) mod 6 * 4 + Ri + 1],
-                          frand(0.0 - Lim, Lim), frand(0.0 - Lim, Lim),
-                          frand(0.0 - Lim, Lim)),
+        B = item(Win, Meshes[(I - 1) mod 6 * 4 + Ri + 1],
+                 frand(0.0 - Lim, Lim), frand(0.0 - Lim, Lim),
+                 frand(0.0 - Lim, Lim)),
         put(B, vx, Sp * cos(Ph) * cos(Th)),
         put(B, vy, Sp * cos(Ph) * sin(Th)),
         put(B, vz, Sp * sin(Ph)),
@@ -101,23 +109,22 @@ serve(N, W, H) =>
     % the frame loop: a Picat `while` (no choice points -- the := and
     % put/3 state mutations survive; a repeat/fail loop would undo
     % them on every backtrack); the library counts the frames
-    while (not gl3d_quit(Win))
-        gl3d_poll(Win),
+    while (not quit(Win))
+        poll(Win),
         % a click (press + release without a real drag) kicks ball 0
         % in a random direction, keeping its speed
-        foreach (E in gl3d_take_events(Win))
+        foreach (E in take_events(Win))
             if E.get(kind) = 'click' then
                 kick_ball0(Balls)
             end
         end,
         update_balls(Balls, gl_s()),
-        gl3d_draw(Win),
-        gl3d_show(Win)
+        show(Win)
     end,
 
     % done: the exit report (one library call) and the cleanup
-    gl3d_fps_report(Win, "cubeballs"),
-    gl3d_close(Win).
+    fps_report(Win, "cubeballs"),
+    winclose(Win).
 
 % kick ball 0 in a random direction, keeping its speed
 kick_ball0(Balls) =>
@@ -135,7 +142,7 @@ update_balls(Balls, S) =>
         B = Balls[I],
         bounce(B, 'x', 'vx', S),
         bounce(B, 'y', 'vy', S),
-        bounce(B, 'z', 'vz', S)
+        bounce(B, 'z3', 'vz', S)
     end.
 
 % bounce one axis: clamp to [-(S-R), S-R] and flip the velocity on a

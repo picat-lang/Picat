@@ -1,0 +1,68 @@
+%% graphics_examination.pi -- a test fixture for lib2/graphics.pi's
+%% examination(): fakes a mouse drag and an esc key with the XTest
+%% extension (queued in the X server; the examination loop drains them
+%% on its first poll), runs examination(), and self-asserts that
+%%   - examination entered the perspective orbit camera (it starts in
+%%     the top view at a pleasant angle),
+%%   - the fake drag rotated the orbit camera (the yaw followed the
+%%     drag pixels, the pitch stayed at the start angle),
+%%   - the esc ended the loop (examination returned).
+%% Used by test/graphics_check.sh.
+%%
+%% The window handle is RE-FETCHED after examination: every window()
+%% call returns a fresh deep copy of the window state (the global map
+%% stores a deep copy), so mutations made inside examination are only
+%% visible through a handle fetched after it.
+%%
+%% Run from the repo root (needs libXtst; headless under xvfb-run):
+%%   PICATPATH=lib:lib2 emu/picat test/graphics_examination.pi
+
+module graphics_examination.
+
+import graphics.
+import so.
+import util.
+
+main =>
+    _ = window(600, 400, "graphics examination"),
+    color('red'), disc(300, 200, 60),
+    show(),
+    % the X pointer starts wherever Xvfb put it: park it on the window
+    % first (a motion without button 1 is not delivered to the client,
+    % the server still moves the pointer)
+    so_open("libXtst.so.6", Xtst),
+    so_sym(Xtst, "XTestFakeMotionEvent", FMotion),
+    so_sym(Xtst, "XTestFakeButtonEvent", FButton),
+    so_sym(Xtst, "XTestFakeKeyEvent", FKey),
+    Dpy = winexists().get(dpy),
+    so_call(int, FMotion, [$p(Dpy), $i(0), $i(200), $i(200), $i(0)], _),
+    % the drag: press at (200,200), move +100 px right, release
+    so_call(int, FButton, [$p(Dpy), $i(1), $i(1), $i(0)], _),
+    so_call(int, FMotion, [$p(Dpy), $i(0), $i(300), $i(200), $i(0)], _),
+    so_call(int, FButton, [$p(Dpy), $i(1), $i(0), $i(0)], _),
+    % the esc key (X keycode 9) ends the examination loop
+    so_call(int, FKey, [$p(Dpy), $i(9), $i(1), $i(0)], _),
+    % the drag rotates the orbit camera: 0.5 deg/pixel -> yaw 30+50,
+    % the pitch stays at the examination start angle
+    examination(),
+    Win = winexists(),
+    (Win.get(cam) == 'orbit' ->
+        true
+    ;
+        println("FAIL: examination did not enter the orbit camera"),
+        throw(abort)),
+    Yaw = Win.get(yaw),
+    Pitch = Win.get(pitch),
+    (abs(Yaw - 80.0) < 1.0 ->
+        true
+    ;
+        printf("FAIL: the drag did not rotate the camera (yaw %w, expected ~80)\n", Yaw),
+        throw(abort)),
+    (abs(Pitch - 20.0) < 1.0 ->
+        true
+    ;
+        printf("FAIL: the pitch moved without a vertical drag (pitch %w, expected ~20)\n", Pitch),
+        throw(abort)),
+    printf("examination: the drag rotated the camera (yaw %.0f, pitch %.0f) and esc ended the loop\n",
+           Yaw, Pitch),
+    winclose().

@@ -137,6 +137,7 @@ gl_normalize = 0x0BA6.    gl_smooth = 0x1D01.
 gl_color_material = 0x0B57.  gl_front_and_back = 0x0408.
 gl_ambient_and_diffuse = 0x1602.  gl_triangles = 4.
 gl_rgb = 0x1907.          gl_unsigned_byte = 0x1401.
+gl_polygon = 9.
 
 % X event types and the keysyms
 ev_keypress = 2.   ev_buttonpress = 4.   ev_buttonrelease = 5.
@@ -259,6 +260,7 @@ gl3d_open(W, H, Title) = Win =>
     put_sym(Win, "glGenLists"), put_sym(Win, "glNewList"),
     put_sym(Win, "glEndList"), put_sym(Win, "glDeleteLists"),
     put_sym(Win, "glMatrixMode"), put_sym(Win, "glLoadMatrixd"),
+    put_sym(Win, "glMultMatrixd"),
     put_sym(Win, "glPushMatrix"), put_sym(Win, "glPopMatrix"),
     put_sym(Win, "glTranslated"), put_sym(Win, "glScaled"),
     put_sym(Win, "glCallList"),
@@ -355,9 +357,65 @@ gl3d_add_mesh(Win, Cr, Cg, Cb, Kind, Size) = Id =>
         so_call(void, Win.get(f_end), [], _),
         so_call(void, Win.get(f_enable), [$i(gl_lighting())], _),
         so_call(void, Win.get(f_endlist), [], _)
+    elseif Kind = 'poly' then
+        % Size = the unit-space vertex pairs of a filled CONVEX
+        % polygon (a list of [X, Y] pairs, x right, y up, drawn in one
+        % GL_POLYGON)
+        so_call(void, Win.get(f_newlist), [$i(Id), $i(gl_compile())], _),
+        so_call(void, Win.get(f_disable), [$i(gl_lighting())], _),
+        so_call(void, Win.get(f_color3ub), [$i(Cr), $i(Cg), $i(Cb)], _),
+        so_call(void, Win.get(f_begin), [$i(gl_polygon())], _),
+        poly_verts(Win, Size),
+        so_call(void, Win.get(f_end), [], _),
+        so_call(void, Win.get(f_enable), [$i(gl_lighting())], _),
+        so_call(void, Win.get(f_endlist), [], _)
+    elseif Kind = 'disc' then
+        % a filled disc of radius Size (a 32-point GL_POLYGON), the
+        % color baked in at compile time; sized per instance
+        so_call(void, Win.get(f_newlist), [$i(Id), $i(gl_compile())], _),
+        so_call(void, Win.get(f_disable), [$i(gl_lighting())], _),
+        so_call(void, Win.get(f_color3ub), [$i(Cr), $i(Cg), $i(Cb)], _),
+        so_call(void, Win.get(f_begin), [$i(gl_polygon())], _),
+        disc_verts(Win, Size),
+        so_call(void, Win.get(f_end), [], _),
+        so_call(void, Win.get(f_enable), [$i(gl_lighting())], _),
+        so_call(void, Win.get(f_endlist), [], _)
+    elseif Kind = 'square' then
+        % a filled square spanning [-Size, Size] (2 units), the color
+        % baked in; sized per instance
+        so_call(void, Win.get(f_newlist), [$i(Id), $i(gl_compile())], _),
+        so_call(void, Win.get(f_disable), [$i(gl_lighting())], _),
+        so_call(void, Win.get(f_color3ub), [$i(Cr), $i(Cg), $i(Cb)], _),
+        so_call(void, Win.get(f_begin), [$i(gl_polygon())], _),
+        square_verts(Win, Size),
+        so_call(void, Win.get(f_end), [], _),
+        so_call(void, Win.get(f_enable), [$i(gl_lighting())], _),
+        so_call(void, Win.get(f_endlist), [], _)
     else
         println(to_fstring("gl3d: unknown mesh kind %w", Kind)),
         fail
+    end.
+
+% the unit-space vertex pairs of one filled convex polygon
+poly_verts(Win, Verts) =>
+    foreach ([X, Y] in Verts)
+        so_call(void, Win.get(f_vertex3d), [$d(X), $d(Y), $d(0.0)], _)
+    end.
+
+% the 32 boundary points of a disc of radius Size
+disc_verts(Win, R) =>
+    foreach (I in 0..31)
+        Th = I * 2.0 * math.pi / 32,
+        X = R * cos(Th),
+        Y = R * sin(Th),
+        so_call(void, Win.get(f_vertex3d), [$d(X), $d(Y), $d(0.0)], _)
+    end.
+
+% the four corners of a square spanning [-Size, Size]
+square_verts(Win, S) =>
+    foreach ([X, Y] in [[0.0 - S, 0.0 - S], [S, 0.0 - S], [S, S],
+                        [0.0 - S, S]])
+        so_call(void, Win.get(f_vertex3d), [$d(X), $d(Y), $d(0.0)], _)
     end.
 
 % place one instance: a mutable map the application keeps and mutates
@@ -407,11 +465,14 @@ poll_more(Win) =>
             put(Win, drag_moved, 0)
         elseif Type = ev_buttonrelease() then
             % a press+release without a real drag was a click: an
-            % application-level event
+            % application-level event; the y is FLIPPED to the y-up
+            % window pixels (the same coordinates the 2D shapes draw
+            % in) -- X's y runs top-down, the raw X y is used for the
+            % drag deltas only
             if Win.get(drag_on) == 1, Win.get(drag_moved) == 0 then
                 put(Win, events, [new_map([kind = 'click',
                                            x = Win.get(drag_x),
-                                           y = Win.get(drag_y)])
+                                           y = Win.get(h) - Win.get(drag_y)])
                                   | Win.get(events)])
             end,
             put(Win, drag_on, 0)
@@ -602,13 +663,12 @@ orbit_bytes(YawDeg, PitchDeg, D) = Bytes =>
 % the 4x4 matrix product A*B; both are column-major lists of 4 columns
 % of 4 doubles: C_col_j[row_i] = sum_k A_col_k[row_i]*B_col_j[k].
 % Returns a LIST (the caller flattens it for dbl_le: flatten() does
-% not flatten an array).  Subscripts go through nth(), which is
-% 0-BASED here -- hence I-1/K-1; a CHAINED subscript like A[K][I]
-% inside a list-comprehension element is a Picat syntax error --
-% "wrong list format".
+% not flatten an array).  The chained-subscript COMMA form A[K,I]
+% works; the bracket-chained A[K][I] is a Picat syntax error ("wrong
+% list format").
 mat_mul(A, B) = [col(A, B, J) : J in 1..4].
 
-col(A, B, J) = [sum([nth(A[K], I - 1) * nth(B[J], K - 1) : K in 1..4]) : I in 1..4].
+col(A, B, J) = [sum([A[K,I] * B[J,K] : K in 1..4]) : I in 1..4].
 
 % the 8 little-endian bytes of an IEEE754 double (0 and normalized
 % values only; the scene never uses denormals)
@@ -674,9 +734,9 @@ cube_edges(Win, S) =>
 % the 4 edges of one z-square, walked around the perimeter
 square(Win, S, Z) =>
     Pts = [[0.0 - S, 0.0 - S], [S, 0.0 - S], [S, S], [0.0 - S, S]],
-    foreach (I in 0..3)
-        [X1, Y1] = nth(Pts, I),
-        [X2, Y2] = nth(Pts, (I + 1) mod 4),
+    foreach (I in 1..4)
+        [X1, Y1] = Pts[I],
+        [X2, Y2] = Pts[(I mod 4) + 1],
         so_call(void, Win.get(f_vertex3d), [$d(X1), $d(Y1), $d(Z)], _),
         so_call(void, Win.get(f_vertex3d), [$d(X2), $d(Y2), $d(Z)], _)
     end.
@@ -703,6 +763,3 @@ peek_le(Ptr, N) = V =>
 
 le_val([], _) = 0 => true.
 le_val([B|Rest], I) = B * 256**I + le_val(Rest, I + 1) => true.
-
-nth([V|_], 0) = V => true.
-nth([_|Rest], I) = V => V = nth(Rest, I - 1).

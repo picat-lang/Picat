@@ -1,0 +1,81 @@
+%% dump.pi -- a test fixture for lib2/graphics.pi (the unified live
+%% graphics library): build a known scene with the chosen scenario,
+%% show one frame and dump a PPM.  Deterministic, so every run of the
+%% same scenario writes the same PPM.
+%%
+%% Run from the repo root (headless under xvfb-run):
+%%
+%%     PICATPATH=lib:lib2 emu/picat test/dump.pi <scenario> <W> <H> <file>
+%%
+%% with Scenario = one of
+%%   shapes -- the top view: a red disc, a blue rect, a green line and
+%%             white text at known window-pixel positions
+%%   z      -- the layering: a blue rect at z=0 and a red disc at z=1
+%%             covering the rect's center (the disc paints ON TOP)
+%%   plots  -- two plot layers at different z: the green default at
+%%             z=0 and orange at z=1, drawn over each other
+%%   mat    -- a matrix grid: numeric cells in the blue->red ramp and
+%%             symbol cells in the stable palette colors
+%%   3d     -- the perspective orbit camera and one sphere mesh
+
+module graphics_dump.
+
+import graphics.
+import util.
+
+main([Scenario,W,H,File|_]) =>
+    serve(Scenario, to_integer(W), to_integer(H), File).
+main => serve("shapes", 900, 500, "scratch/dump.ppm").
+
+serve("shapes", W, H, File) =>
+    _ = window(W, H, "live shapes"),
+    color('red'),    disc(W // 5, H // 2, 60),
+    color('blue'),   rect(W // 2 + 50, H // 2, 200, 120),
+    color('green'),  line(100, 100, 700, 400),
+    color('white'),  text(60, 60, "live 123"),
+    show(),
+    dump(File).
+
+serve("z", W, H, File) =>
+    _ = window(W, H, "live z layers"),
+    setz(0), color('blue'), rect(W // 2 - 50, H // 2, 300, 200),
+    setz(1), color('red'),  disc(W // 2 - 50, H // 2, 80),
+    show(),
+    dump(File).
+
+serve("plots", W, H, File) =>
+    _ = window(W, H, "live plot layers"),
+    setz(0), plot([1,4,9,16,25,16,9,4,1]),
+    setz(1), color('orange'), plot([9,4,1,4,9,16,25,16,9]),
+    dump(File).
+
+serve("mat", W, H, File) =>
+    _ = window(W, H, "live matrix"),
+    matrix([[1,2,3,4],[8,7,6,5],['a','b',1,8]]),
+    dump(File).
+
+serve("3d", W, H, File) =>
+    _ = window(W, H, "live 3d"),
+    Id = mesh('sphere', 2.0),
+    _ = item(Id, 0.0, 0.0, 0.0),
+    camera(30, 20, 10),
+    show(),
+    dump(File).
+
+% the polygons and the instance rotation: two 'poly' hand shapes at
+% the window center, one rotated 90 degrees (it points UP in the
+% y-up window pixels, proving the rotation) and one at 0 (it points
+% right); both at z=0, so the paint order is the add order
+serve("poly", W, H, File) =>
+    _ = window(W, H, "live polygons"),
+    Hand = [[0.0 - 0.12, 0.0 - 0.05], [1.0, 0.0 - 0.035],
+            [1.0, 0.035], [0.0 - 0.12, 0.05]],
+    setz(0), color('red'),
+    _ = item(mesh('poly', Hand), W / 2, H / 2, 0.0, 200, 90),
+    setz(0), color('blue'),
+    _ = item(mesh('poly', Hand), W / 2, H / 2, 0.0, 200, 0),
+    show(),
+    dump(File).
+
+serve(Scenario, _W, _H, _File) =>
+    printf("dump: unknown scenario '%w'\n", Scenario).
