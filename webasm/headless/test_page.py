@@ -1,0 +1,193 @@
+#!/usr/bin/env python3
+"""Headless page test for webasm/browser/index.html (the wasm build).
+
+Serves webasm/dist/ over http (the wasm runtime needs http, file:// is
+refused) and drives the page with Playwright headless chromium.  The
+page is the checkout's webasm/browser/index.html with the build-stamp
+placeholder substituted, exactly as webasm/Makefile's sed does it; the
+runtime files (dist/picat.js, picat.wasm, picat.data) come from the
+prior `make`.  Every scenario self-asserts; the script exits 0 on
+pass, 1 on fail.
+
+Scenarios:
+  boot         the runtime reaches 'ready' and the first example loads
+  autosave     an edit in progress survives a page close + reopen
+               (localStorage), File > New clears the editors and the
+               stored state, so a reopen does not resurrect them
+  inputeditor  the source/input switch keeps both contents, the pane
+               label names the input file the argument names
+  inputfile    a program reads the input editor's content as input.txt
+               with the regular Picat predicates (open + read_line),
+               run with input.txt as argument
+  openfile     File > Open replaces the editor that is showing (the
+               source when the source is up, the input when it is)
+
+Usage:  python3 webasm/headless/test_page.py [--headless]
+Requires: playwright (pip install playwright), the prior `make` in
+webasm/ (dist/picat.js + picat.wasm + picat.data exist).
+"""
+
+import argparse
+import functools
+import http.server
+import socketserver
+import sys
+import tempfile
+import threading
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent   # webasm/
+DIST = ROOT / "dist"
+BROWSER = ROOT / "browser" / "index.html"
+
+READER_PROGRAM = """% an argument named input.txt is passed, so the run calls main/1;
+% read_file_lines(File) is the regular Picat file idiom
+import util.
+main(_) =>
+    Ls = read_file_lines("input.txt"),
+    foreach (L in Ls) println(L) end.
+"""
+
+
+class Handler(http.server.SimpleHTTPRequestHandler):
+    def __init__(self, *a, **kw):
+        super().__init__(*a, directory=str(DIST), **kw)
+
+    def log_message(self, *a):     # keep the test output clean
+        pass
+
+
+def serve():
+    """Serve dist/ on a free port; returns (server, url)."""
+    with socketserver.TCPServer(("127.0.0.1", 0), Handler) as srv:
+        port = srv.server_address[1]
+    srv = socketserver.TCPServer(("127.0.0.1", port), Handler)
+    srv.allow_reuse_address = True
+    t = threading.Thread(target=srv.serve_forever, daemon=True)
+    t.start()
+    return srv, f"http://127.0.0.1:{port}/index.html"
+
+
+def wait_ready(page, timeout=180000):
+    """Wait for the wasm runtime to reach the ready state."""
+    page.wait_for_function(
+        "document.getElementById('state').textContent.includes('ready')",
+        timeout=timeout)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--headless", action="store_true", default=True)
+    args = ap.parse_args()
+
+    from playwright.sync_api import sync_playwright
+
+    srv, url = serve()
+    failures = []
+
+    def check(name, cond, msg=""):
+        if cond:
+            print(f"  ok: {name}")
+        else:
+            print(f"  FAIL: {name} {msg}")
+            failures.append(name)
+
+    with sync_playwright() as p:
+        browser = p.chromium.launch(headless=True)
+        ctx = browser.new_context()
+        page = ctx.new_page()
+        errors = []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+
+        print("boot:")
+        page.goto(url)
+        wait_ready(page)
+        val = page.input_value("#editor")
+        check("the runtime reaches ready", True)
+        check("the first example loaded", val.strip() != "")
+
+        print("autosave:")
+        page.fill("#editor", "% the edit in progress marker")
+        page.reload()
+        wait_ready(page)
+        check("the edit in progress came back after a close + reopen",
+              "the edit in progress marker" in page.input_value("#editor"))
+        page.click("#filemenu-btn")
+        page.click("#new-file")
+        check("New cleared the editor", page.input_value("#editor") == "")
+        check("New dropped the stored source",
+              page.evaluate("localStorage.getItem('picat.src')") is None)
+        page.reload()
+        wait_ready(page)
+        check("a reopen does not resurrect the cleared content",
+              "the edit in progress marker" not in page.input_value("#editor"))
+
+        print("inputeditor:")
+        page.fill("#editor", "main => println(1).")
+        page.click("#mode-input")
+        check("the pane label names the input file",
+              page.text_content("#srcname").strip() == "input — input.txt")
+        page.fill("#editor", "line one\nline two")
+        page.click("#mode-src")
+        check("the source content is kept across the switch",
+              page.input_value("#editor") == "main => println(1).")
+        page.click("#mode-input")
+        check("the input content is kept across the switch",
+              page.input_value("#editor") == "line one\nline two")
+        check("the source is still stored while editing the input",
+              "main => println(1)." in page.evaluate(
+                  "localStorage.getItem('picat.src')"))
+
+        print("inputfile:")
+        page.click("#mode-src")
+        page.fill("#editor", READER_PROGRAM)
+        page.fill("#argsbox", "input.txt")
+        page.click("#run")
+        page.wait_for_function(
+            "document.getElementById('state').textContent"
+            ".includes('idle — last run ok')", timeout=180000)
+        term = page.text_content("#terminal")
+        check("the input file was written into the wasm FS",
+              "/input.txt written" in term)
+        check("the program read it with the regular Picat predicates",
+              "line one" in term and "line two" in term)
+
+        print("openfile:")
+        with tempfile.NamedTemporaryFile("w", suffix=".txt",
+                                         delete=False) as f:
+            f.write("from a file\n")
+            tmp = f.name
+        with tempfile.NamedTemporaryFile("w", suffix=".pi",
+                                         delete=False) as f:
+            f.write("main => println(9).\n")
+            tmp2 = f.name
+        page.click("#mode-input")
+        page.set_input_files("#file-input", tmp)
+        page.wait_for_function(
+            "document.getElementById('editor').value.includes('from a file')")
+        check("Open replaces the input editor when the input is up",
+              page.input_value("#editor").strip() == "from a file")
+        page.click("#mode-src")
+        page.set_input_files("#file-input", tmp2)
+        page.wait_for_function(
+            "document.getElementById('editor').value.includes('println(9)')")
+        check("Open replaces the source editor when the source is up",
+              "println(9)" in page.input_value("#editor"))
+        check("the input was not overwritten by the source Open",
+              "println(9)" not in page.evaluate(
+                  "localStorage.getItem('picat.input')"))
+
+        check("no page errors", not errors, str(errors[:3]))
+        browser.close()
+
+    srv.shutdown()
+    print()
+    if failures:
+        print(f"FAIL: page test ({len(failures)} failed: "
+              + ", ".join(failures) + ")")
+        sys.exit(1)
+    print("PASS: page test (boot/autosave/input editor/input file/open)")
+
+
+if __name__ == "__main__":
+    main()

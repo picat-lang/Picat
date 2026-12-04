@@ -20,14 +20,29 @@ summarizes the feature; the full build/run documentation is in
   loads one of **100 preloaded programs** into the editor. The toolbar
   also supports local file open/save, share links (base64url-encoded
   program in the URL) and a build-stamp badge (the commit id the
-  `dist/` was built from, plus the base Picat release).
+  `dist/` was built from, plus the base Picat release). Three safety
+  features:
+  - **the edit in progress is not lost**: the source, the input file
+    and the arguments are mirrored into the browser's local storage on
+    every keystroke, so a page closed and reopened in the same browser
+    brings the edit back; **File > New** empties the editors and drops
+    the stored copies;
+  - **the source/input switch**: the same textarea edits the source or
+    the input file the arguments name (e.g. `input.txt`); the pane
+    label names the resolved file;
+  - **input.txt as argument**: a Run writes the input editor's content
+    into the virtual file system under the argument-named path, so the
+    program reads it with the regular Picat file predicates
+    (`read_file_lines(File)`, `file_terms(File)`, `open(File, Mode)`).
 - [webasm/browser_stub.c](../webasm/browser_stub.c) — the small C stub the page drives (the
   REPL plumbing inside one runtime).
 - [webasm/headless/](../webasm/headless/) — the same runtime under **node**: `run_pi.js`
   runs a program file headlessly, `run_asp_pi.js` runs the ASP
   embedded flow, `compare.py` and the README carry the
   wasm-vs-native performance methodology and the full 100-example
-  table.
+  table; `test_page.py` drives the deployed page headlessly (Playwright):
+  the autosave, New, the source/input switch, input.txt as argument,
+  and Open file.
 
 ## What works and what does not
 

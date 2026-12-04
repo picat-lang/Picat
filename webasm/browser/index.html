@@ -122,6 +122,25 @@
   }
   .caret { color: var(--dim); font-size: 11px; }
 
+  /* ---- source/input mode switch (in the editor toolbar) -------------- */
+  .modes {
+    display: flex;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    overflow: hidden;
+  }
+  .modes button {
+    border: 0;
+    border-radius: 0;
+    padding: 6px 12px;
+    color: var(--dim);
+  }
+  .modes button + button { border-left: 1px solid var(--border); }
+  .modes button.active {
+    color: var(--text);
+    background: rgba(79,195,247,0.14);
+  }
+
   /* ---- link dialog ---------------------------------------------------- */
   #linkdlg {
     position: fixed;
@@ -392,6 +411,7 @@
       <div class="menu" id="filemenu">
         <button type="button" id="filemenu-btn">File <span class="caret">&#9662;</span></button>
         <div class="menu-items">
+          <button type="button" id="new-file">New</button>
           <button type="button" id="open-file">Open file&hellip;</button>
           <button type="button" id="save-file">Save as file&hellip;</button>
           <button type="button" id="share-link">Share as link&hellip;</button>
@@ -399,6 +419,12 @@
         </div>
       </div>
       <div class="pane-title grow" id="srcname">source</div>
+      <div class="modes" id="modes">
+        <button type="button" id="mode-src" class="active"
+                title="edit the program source">source</button>
+        <button type="button" id="mode-input"
+                title="edit the input file the arguments name, e.g. input.txt">input</button>
+      </div>
       <button type="button" class="fsbtn" id="editfull"
               title="full-screen editor (click again to go back to the split)">&#x26F6;</button>
       <input type="text" id="argsbox" spellcheck="false"
@@ -450,6 +476,9 @@
 var M = null;
 var booted = false;
 var running = false;
+/* the input file the current Run writes into the wasm FS (set by
+   run(), consumed by doRun) */
+var runInputName = null, runInputContent = '';
 /* the two-stage ASP path (runAspStages): suppress the lint marker
    display for these runs -- their lint line numbers refer to the
    GENERATED stage files, not the editor's content */
@@ -498,8 +527,110 @@ function srcName() {
   var m = editor.value.match(/^\s*module\s+([A-Za-z_]\w*)\s*\./m);
   return (m ? m[1] : 'user_code') + '.pi';
 }
-function setSrcName() { $('srcname').textContent = 'source — ' + srcName(); }
-editor.addEventListener('input', setSrcName);
+
+/* ---- source/input modes ----------------------------------------------- */
+/* The SAME textarea edits either the program source or the input file
+   (the file an argument names, e.g. input.txt).  srcText/inputText are
+   the in-session truth; localStorage mirrors them, so a page closed
+   and reopened in the same browser brings the edit in progress back
+   (try/catch: the storage is best effort -- file:// and some privacy
+   modes refuse it, the session truth keeps the features working). */
+var editMode = 'src';        /* 'src' | 'input' */
+var srcText = '', inputText = '';
+/* window.localStorage itself throws on some privacy modes, so the
+   access is lazy and guarded inside each helper */
+function lsRef() {
+  try { return window.localStorage; } catch (e) { return null; }
+}
+function storeGet(k) {
+  var ls = lsRef();
+  try { return ls ? ls.getItem(k) : null; } catch (e) { return null; }
+}
+function storeSet(k, v) {
+  var ls = lsRef();
+  try { if (ls) ls.setItem(k, v); } catch (e) {}
+}
+function storeDel(k) {
+  var ls = lsRef();
+  try { if (ls) ls.removeItem(k); } catch (e) {}
+}
+function saveState() {
+  storeSet('picat.src', srcText);
+  storeSet('picat.input', inputText);
+  storeSet('picat.args', $('argsbox') ? $('argsbox').value : '');
+}
+
+/* the input file name: the first argument that looks like a file path
+   (a token with an extension that does not start with '-': input.txt,
+   data/data.csv -- not -g Goal or a bare number).  The input editor's
+   content is written to that path in the wasm filesystem before every
+   run, so the program reads it with the regular Picat predicates */
+function inputFileName(argsStr) {
+  var toks = (argsStr || '').trim().split(/\s+/).filter(Boolean), i;
+  for (i = 0; i < toks.length; i++)
+    if (/^[^\s-]+\.[A-Za-z0-9]+$/.test(toks[i])) return toks[i];
+  return null;
+}
+function activeInputName() {
+  return inputFileName($('argsbox') ? $('argsbox').value : '') || 'input.txt';
+}
+
+function setEditorName() {
+  $('srcname').textContent = (editMode === 'src')
+    ? 'source — ' + srcName()
+    : 'input — ' + activeInputName();
+}
+function stashActive() {
+  if (editMode === 'src') srcText = editor.value; else inputText = editor.value;
+}
+function loadActive() {
+  editor.value = (editMode === 'src') ? srcText : inputText;
+}
+function setModeButtons() {
+  $('mode-src').classList.toggle('active', editMode === 'src');
+  $('mode-input').classList.toggle('active', editMode === 'input');
+}
+function setEditMode(m) {
+  if (m === editMode) return;
+  stashActive();          /* the current content lands in its variable */
+  saveState();
+  editMode = m;
+  loadActive();
+  setModeButtons();
+  setEditorName();
+  clearLint();            /* the lint line numbers refer to the source */
+  renderHl();             /* programmatic .value assignment fires no event */
+  editor.focus();
+}
+$('mode-src').addEventListener('click', function () { setEditMode('src'); });
+$('mode-input').addEventListener('click', function () { setEditMode('input'); });
+
+/* restore what localStorage holds (the edit in progress); the strings
+   are CAPTURED before the default example loads -- loading an example
+   saves the example into the storage, which would clobber them -- and
+   applied after it, so the stored edit overrides the example */
+var storedSrc = null, storedInput = null, storedArgs = null;
+function captureStored() {
+  storedSrc = storeGet('picat.src');
+  storedInput = storeGet('picat.input');
+  storedArgs = storeGet('picat.args');
+}
+function applyStored() {
+  if (storedSrc != null) { srcText = storedSrc; editor.value = storedSrc; }
+  if (storedInput != null) inputText = storedInput;
+  if (storedArgs != null && $('argsbox')) $('argsbox').value = storedArgs;
+  setEditorName();
+}
+
+setEditorName();
+editor.addEventListener('input', function () {
+  stashActive();
+  saveState();
+});
+$('argsbox').addEventListener('input', function () {
+  saveState();
+  if (editMode === 'input') setEditorName();  /* the input name follows */
+});
 
 /* Tab inserts four spaces instead of leaving the textarea. */
 editor.addEventListener('keydown', function (e) {
@@ -518,12 +649,14 @@ function loadExample() {
   var sel = $('examples');
   if (!M || !sel.value || sel.value === 'Loading…') return;
   try {
-    editor.value = M.FS.readFile('/examples/' + sel.value,
-                                 {encoding: 'utf8'});
+    srcText = M.FS.readFile('/examples/' + sel.value, {encoding: 'utf8'});
+    setEditMode('src');   /* an example is program source */
+    editor.value = srcText;
   } catch (e) {
     appendOut('cannot read example ' + sel.value + ': ' + e);
   }
-  setSrcName();
+  setEditorName();
+  saveState();
   clearLint();  /* the content was replaced: drop the old lint artifacts */
   renderHl();   /* programmatic .value assignment fires no input event */
 }
@@ -631,6 +764,16 @@ function flushRunOutput() {
 function doRun(code, args) {
   var t0 = performance.now();
   M.FS.writeFile('/user_code.pi', code);
+  /* the input editor's content is the file an argument names (e.g.
+     input.txt): write it into the fresh FS so the program reads it
+     with the regular Picat predicates (open, see, read_line, ...).
+     A fresh interpreter re-creates the FS from the preload image, so
+     this runs per stage of a two-stage ASP run too. */
+  if (runInputName && runInputContent) {
+    M.FS.writeFile('/' + runInputName.replace(/^\//, ''), runInputContent);
+    appendOut('[input file /' + runInputName + ' written (' +
+              runInputContent.length + ' bytes)]');
+  }
   var rc = -1, failed = false;
   try {
         if (!booted) {
@@ -667,8 +810,10 @@ function finishRun(res) {
      /user_code.pi, so its lint line numbers refer to files the editor
      never shows -- the marker display is suppressed for these runs
      (the terminal output stays: the browser_lint stderr dump is how
-     the run's error messages reach the terminal) */
-  if (aspRun) clearLint(); else renderLintMarks();
+     the run's error messages reach the terminal).  The input mode is
+     the same: the lint line numbers refer to the source, not the
+     input file. */
+  if (aspRun || editMode === 'input') clearLint(); else renderLintMarks();
   aspRun = false;
   appendOut('\n[finished in ' + res.ms + ' ms, status ' + res.rc + ']');
   lastrun.textContent = 'last run: ' + res.ms + ' ms';
@@ -719,7 +864,12 @@ function highlightSrc(src) {
 }
 
 function renderHl() {
-  hl.innerHTML = highlightSrc(editor.value);
+  /* the input file is arbitrary text, not Picat: no coloring (the
+     textarea's own text is transparent -- the overlay is what shows
+     it, so it must still render) */
+  hl.innerHTML = (editMode === 'input')
+    ? hlEsc(editor.value) + '\n'
+    : highlightSrc(editor.value);
 }
 
 /* ---- lint gutter: flag the rows the *** lint: diagnostics point at --
@@ -937,6 +1087,12 @@ function run() {
     /^\s*module\s+[A-Za-z_]\w*\s*\./m, 'module user_code.');
   /* the arguments box is read once per Run and carried through */
   var args = $('argsbox') ? $('argsbox').value : '';
+  /* the input file: the input editor's content goes into the wasm
+     filesystem under the argument-named path before every run (the
+     name is resolved once here; the content is inputText even when
+     the editor is currently showing the source) */
+  runInputContent = inputText;
+  runInputName = inputFileName(args);
   /* doRun runs synchronously in wasm and blocks the main thread for
      the whole program: the browser cannot repaint while it is
      running, so an immediately-started run would grey the button and
@@ -990,10 +1146,16 @@ document.addEventListener('click', function () {
   menu.classList.remove('open');
 });
 $('save-file').addEventListener('click', function () {
-  var blob = new Blob([editor.value], {type: 'text/plain'});
+  /* Save writes what is showing: the source or the input file.  In
+     input mode the textarea holds the input, but it may not have been
+     stashed since the last keystroke: stash first, then read. */
+  stashActive();
+  var text = (editMode === 'input') ? inputText : editor.value;
+  var blob = new Blob([text], {type: 'text/plain'});
   var a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
-  a.download = srcName();
+  a.download = (editMode === 'input')
+    ? activeInputName() : srcName();
   a.click();
   setTimeout(function () { URL.revokeObjectURL(a.href); }, 5000);
 });
@@ -1005,13 +1167,42 @@ $('file-input').addEventListener('change', function () {
   if (!f) return;
   var r = new FileReader();
   r.onload = function () {
-    editor.value = r.result;
+    /* Open replaces the editor that is showing: the source when the
+       source is up, the input file when the input is up */
+    if (editMode === 'input') {
+      inputText = r.result;
+      editor.value = inputText;
+      setEditorName();
+    } else {
+      srcText = r.result;
+      editor.value = srcText;
+      setEditorName();
+    }
+    saveState();
     clearLint();  /* the content was replaced: drop the old lint artifacts */
     renderHl();  /* no input event */
-    setSrcName();
   };
   r.readAsText(f);
   this.value = '';
+});
+
+/* ---- New: clear the editors and the stored state ---------------------- */
+/* File > New empties the source editor, the input editor and the
+   arguments box, and drops what localStorage holds -- otherwise a
+   page closed and reopened would resurrect the cleared content. */
+$('new-file').addEventListener('click', function () {
+  setEditMode('src');
+  srcText = '';
+  inputText = '';
+  editor.value = '';
+  if ($('argsbox')) $('argsbox').value = '';
+  storeDel('picat.src');
+  storeDel('picat.input');
+  storeDel('picat.args');
+  setEditorName();
+  clearLint();
+  renderHl();
+  setState('new — the editors are clear');
 });
 
 /* ---- share link: the whole program in one URL parameter -------------- */
@@ -1034,6 +1225,8 @@ function b64decode(v) {
   return new TextDecoder().decode(bytes);
 }
 $('share-link').addEventListener('click', function () {
+  /* the share link always carries the program source */
+  setEditMode('src');
   var url = location.origin + location.pathname +
             '?program=' + b64encode(editor.value);
   var fallback = function () { window.prompt('Copy this share link:', url); };
@@ -1049,10 +1242,13 @@ function applySharedLink() {
   var p = new URLSearchParams(location.search).get('program');
   if (!p) return;
   try {
-    editor.value = b64decode(p);
+    srcText = b64decode(p);
+    setEditMode('src');   /* a share link loads a program */
+    editor.value = srcText;
+    saveState();
     clearLint();  /* the content was replaced: drop the old lint artifacts */
     renderHl();  /* no input event */
-    setSrcName();
+    setEditorName();
     setState('program loaded from share link');
   } catch (e) {
     setState('the share link does not contain a valid program', 'err');
@@ -1093,10 +1289,13 @@ function loadFromLinkText() {
     p = q;
   }
   try {
-    editor.value = b64decode(p);
+    srcText = b64decode(p);
+    setEditMode('src');   /* a link loads a program */
+    editor.value = srcText;
+    saveState();
     clearLint();  /* the content was replaced: drop the old lint artifacts */
     renderHl();  /* no input event */
-    setSrcName();
+    setEditorName();
     closeLinkDlg();
     setState('program loaded from link');
   } catch (e) {
@@ -1140,11 +1339,13 @@ function populateExamples() {
 
 /* ---- boot -------------------------------------------------------------- */
 createModule().then(function () {
+  captureStored();           // the edit in progress, before it is clobbered
   populateExamples();
-  applySharedLink();         // a ?program= link overrides the default example
+  applyStored();             // the stored edit overrides the example
+  applySharedLink();         // a ?program= link overrides the stored edit
   $('run').disabled = false;
   setState('ready');
-  setSrcName();
+  setEditorName();
 }).catch(function (e) {
   setState('failed to load the runtime: ' + e.message, 'err');
 });

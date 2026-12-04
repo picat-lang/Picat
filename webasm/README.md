@@ -38,7 +38,8 @@ Prerequisites:
  The page is a split editor/terminal:
 
 * the **editor** (left) holds the source; its toolbar carries the
-  **File** menu at the left edge, an **arguments box** (see below) and
+  **File** menu at the left edge, a **source/input** switch, an
+  **arguments box** (see below) and
   **Run** (or Ctrl/Cmd-Enter) at the right corner,
 * the **example** select (top right) loads a preloaded program into the
   editor (it does not run it),
@@ -49,7 +50,34 @@ Prerequisites:
   use it to identify a deployed page against the git history and
   against the upstream base it was built from (hovering the badge
   shows both in a tooltip),
-* the **File** menu opens a local `.pi` file into the editor, saves
+* **the edit in progress is not lost**: the page mirrors the source,
+  the input file and the arguments into the browser's local storage on
+  every keystroke, so a page closed and then reopened in the same
+  browser brings the edit in progress back (it overrides the default
+  example; a `program` share link overrides it).  **File > New**
+  empties the source editor, the input editor and the arguments, and
+  drops the stored copies, so a reopen does not resurrect the cleared
+  content.  The storage is best effort: on a `file://` page and in
+  some privacy modes the browser refuses it, and the session keeps
+  working without the persistence.
+* **the source/input switch.** The same textarea edits either the
+  program source or the input file: click **input** and the pane label
+  names the input file the arguments name (e.g. `input.txt`, from an
+  argument `input.txt`; the default name is `input.txt` when no
+  argument names a file).  The input file is arbitrary text — no Picat
+  coloring, no lint marks (the lint line numbers refer to the source).
+  **File > Open file…** replaces the editor that is showing: the
+  source when the source is up, the input file when it is.  **Save as
+  file…** saves what is showing.  **Share as link…** always carries
+  the source.  When a Run starts, the input editor's content is
+  written into the virtual file system under the argument-named path
+  (e.g. `input.txt`), so the program reads it with the regular Picat
+  file predicates — `read_file_lines(File)`, `file_terms(File)`,
+  `open(File, Mode)` — and a terminal stamp
+  `[input file /input.txt written (N bytes)]` confirms it.  An empty
+  input editor writes nothing (the file does not exist for the run).
+* the **File** menu empties the editors (**New**), opens a local file
+  into the editor that is showing, saves
   the editor contents as a download, or deals in share links:
   **Share as link…** base64url-encodes (utf-8) the editor text into
   the URL's `program` parameter, targeting the page's own origin and
@@ -226,6 +254,20 @@ running afterwards. Repeating the heavy SAT examples (e.g. running
 `sat_bqueens.pi` 12 times in a row) ends all runs clean, with the
 interpreter transparently restarted every three runs; small-SAT and
 planner runs repeat 5-10 times in a single module without a restart.
+
+**The page test.** [headless/test_page.py](headless/test_page.py) drives
+the deployed page itself (serves [dist/](dist) over http and scripts
+headless chromium with Playwright): the boot reaches `ready`, the edit
+in progress survives a page close + reopen (local storage), **New**
+empties the editors and drops the stored copies, the source/input
+switch keeps both contents, a program reads the input editor's content
+as `input.txt` with the regular Picat file predicates, and **Open
+file…** replaces the editor that is showing.  Run with the prior
+`make` in place:
+
+```sh
+pip install playwright && python3 webasm/headless/test_page.py
+```
 
 ## What is built and what is excluded
 
