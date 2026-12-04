@@ -177,6 +177,87 @@ def main():
               "println(9)" not in page.evaluate(
                   "localStorage.getItem('picat.input')"))
 
+        print("tabcomp:")
+        page.fill("#editor", "main => pri")
+        page.evaluate(
+            "var e = document.getElementById('editor');"
+            "e.setSelectionRange(e.value.length, e.value.length);"
+            "e.focus()")
+        page.keyboard.press("Tab")
+        check("Tab completed the word (the first candidate)",
+              page.input_value("#editor") == "main => print",
+              repr(page.input_value("#editor")))
+        page.keyboard.press("Tab")
+        check("Tab cycled to the next candidate",
+              page.input_value("#editor") == "main => printf",
+              repr(page.input_value("#editor")))
+        page.keyboard.press("Tab")
+        check("Tab cycled again",
+              page.input_value("#editor") == "main => println",
+              repr(page.input_value("#editor")))
+        page.keyboard.press("Shift+Tab")
+        check("Shift-Tab cycled back",
+              page.input_value("#editor") == "main => printf",
+              repr(page.input_value("#editor")))
+        page.fill("#editor", "main => ")
+        page.evaluate(
+            "var e = document.getElementById('editor');"
+            "e.setSelectionRange(e.value.length, e.value.length);"
+            "e.focus()")
+        page.keyboard.press("Tab")
+        check("Tab with no candidate kept the four-space insert",
+              page.input_value("#editor") == "main =>     ",
+              repr(page.input_value("#editor")))
+        page.click("#mode-input")
+        page.fill("#editor", "zzalpha\nzzal")
+        page.evaluate(
+            "var e = document.getElementById('editor');"
+            "e.setSelectionRange(e.value.length, e.value.length);"
+            "e.focus()")
+        page.keyboard.press("Tab")
+        check("the input view completes from the buffer words",
+              page.input_value("#editor") == "zzalpha\nzzalpha",
+              repr(page.input_value("#editor")))
+        page.click("#mode-src")
+
+        print("modcomp:")
+        page.fill("#editor", "import c")
+        page.evaluate(
+            "var e = document.getElementById('editor');"
+            "e.setSelectionRange(e.value.length, e.value.length);"
+            "e.focus()")
+        page.keyboard.press("Tab")
+        check("import completes from the importable modules",
+              page.input_value("#editor") == "import common_constr",
+              repr(page.input_value("#editor")))
+        page.fill("#editor", "import cp.\nmain => cp.s")
+        page.evaluate(
+            "var e = document.getElementById('editor');"
+            "e.setSelectionRange(e.value.length, e.value.length);"
+            "e.focus()")
+        page.keyboard.press("Tab")
+        check("cp.s completes only from cp's exports",
+              page.input_value("#editor").endswith("cp.scc"),
+              repr(page.input_value("#editor")))
+        page.fill("#editor", "import util.\nmain => per")
+        page.evaluate(
+            "var e = document.getElementById('editor');"
+            "e.setSelectionRange(e.value.length, e.value.length);"
+            "e.focus()")
+        page.keyboard.press("Tab")
+        check("the plain completion draws from the imported module",
+              page.input_value("#editor").endswith("permutation"),
+              repr(page.input_value("#editor")))
+        page.fill("#editor", "import jsonx.\nmain => jsonx.j")
+        page.evaluate(
+            "var e = document.getElementById('editor');"
+            "e.setSelectionRange(e.value.length, e.value.length);"
+            "e.focus()")
+        page.keyboard.press("Tab")
+        check("a FS module's exports come from its own source scan",
+              page.input_value("#editor").endswith("jsonx.json_emit"),
+              repr(page.input_value("#editor")))
+
         check("no page errors", not errors, str(errors[:3]))
         browser.close()
 

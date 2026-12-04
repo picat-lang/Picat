@@ -30,6 +30,14 @@ summarizes the feature; the full build/run documentation is in
   - **the source/input switch**: the same textarea edits the source or
     the input file the arguments name (e.g. `input.txt`); the pane
     label names the resolved file;
+  - **tab completion, the shell way**: Tab completes the word under
+    the caret from the buffer's identifiers plus the Picat built-ins;
+    Tab again cycles, Shift-Tab cycles back, with no candidate it
+    keeps inserting four spaces.  The candidates depend on the
+    context: a plain word draws from the buffer, the built-ins and the
+    *imported* modules' exports; `import ` + a prefix completes from
+    the importable modules; `cp.s` + Tab completes only from cp's
+    exports; the input view from the buffer words only;
   - **input.txt as argument**: a Run writes the input editor's content
     into the virtual file system under the argument-named path, so the
     program reads it with the regular Picat file predicates

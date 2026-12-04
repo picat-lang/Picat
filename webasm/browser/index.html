@@ -632,16 +632,224 @@ $('argsbox').addEventListener('input', function () {
   if (editMode === 'input') setEditorName();  /* the input name follows */
 });
 
-/* Tab inserts four spaces instead of leaving the textarea. */
+/* ---- tab completion: the shell/REPL way ------------------------------ */
+/* Tab completes the word under the caret; pressing Tab again cycles to
+   the next candidate, Shift-Tab to the previous one, exactly like a
+   command line.  The candidates are the identifiers already in the
+   buffer plus, for the source view, the common Picat built-ins,
+   keywords and directives; the input file view completes from the
+   buffer only (the input is arbitrary text).  With no candidate, Tab
+   keeps inserting four spaces.  Any typing, caret move or blur drops
+   the completion session. */
+var comp = null;   /* the live session: { start, cands, idx } */
+
+/* the common Picat names: built-ins, keywords, directives (buffer
+   words usually carry the file-specific ones) */
+var WORD_POOL = [
+  'abort','abs','all_different','all_distinct','append','atom',
+  'atom_to_string','between','catch','ceiling','close','compare',
+  'concat','cond','copy_term','cos','count','cputime','delete',
+  'delete_all','drop','element','else','elseif','end','exp',
+  'file_bytes','file_terms','findall','floor','foreach','format',
+  'get','ground','halt','has_key','if','import','in','include',
+  'indomain','indomain_max','indomain_mid','indomain_random',
+  'indomain_split','integer','items','keys','labeling','labeling_ff',
+  'labeling_ffc','last','length','list','log','map','max','member',
+  'min','mod','module','msort','msortd','new_array','new_map',
+  'new_string','nl','nonvar','nth','number','number_to_string',
+  'numlist','of','once','open','parse_term','permutation','print',
+  'printf','println','put',
+  'random','read_file_bytes','read_file_lines','read_int','read_line',
+  'read_real','real','rem','reverse','round','satisfy','see','select',
+  'solve','solve_all','sort','sortd','split','sqrt','string',
+  'string_term','stringify','sublist','substring','sum','tab','take',
+  'tan','term_str','table','throw','time','time2','to_lowercase',
+  'to_uppercase','tokens','transpose','trim','tuple','unzip','values',
+  'var','walltime','while','write','writef','zip'
+];
+
+function wordAtCaret() {
+  var pos = editor.selectionStart, v = editor.value, i = pos;
+  while (i > 0 && /[A-Za-z0-9_]/.test(v.charAt(i - 1))) i--;
+  return { start: i, prefix: v.slice(i, pos) };
+}
+
+/* the exports of the standard compiled-in libs (curated from their
+   lib/ sources); everything else comes from the module's own source */
+var MODULE_EXPORTS = {
+  cp: ['acyclic','acyclic_d','all_different','all_different_except_0',
+       'all_different_except_0_aux','all_distinct','alldifferent_except_0',
+       'assignment','check_args_lex','check_matrix','check_neqs_args',
+       'circuit','cumulative','diffn','disjunctive_tasks','eahc_sat',
+       'element','element0','fd_degree','fd_min_max','fd_set_false',
+       'findall','foreach','global_cardinality','handle_exception','hcp',
+       'indomain','indomain_down','lex_le','lex_le_aux','lex_lt',
+       'lex_lt_aux','matrix_element','matrix_element0','neqs','notin',
+       'nvalue','path','path_d','regular','regular_constr','reset_store',
+       'scc','scc_d','serialized','solve','solve_all','solve_once',
+       'solve_suspended','subcircuit','table_in','table_notin','throw',
+       'tree','watch_lex_le','watch_lex_lt'],
+  sat: ['acyclic','acyclic_d','all_different','all_different_except_0',
+        'all_distinct','alldifferent_except_0','argument','eahc_sat',
+        'element','element0','findall','handle_exception','hcp','path',
+        'path_d','scc','scc_d','solve','solve_all','solve_once',
+        'solve_once_aux','tree'],
+  util: ['array_matrix_to_list','array_matrix_to_list_matrix',
+         'chunks_of','columns','diagonal1','diagonal2','drop','drop_aux',
+         'find','find_first_of','find_ignore_case','find_last_of',
+         'find_list_first_of','find_list_last_of',
+         'find_struct_first_of','find_struct_last_of','foreach','join',
+         'join_aux','list_matrix_to_array_matrix','lstrip','matrix_multi',
+         'nextto','once','permutation','permutations','power_set',
+         'replace','replace_at','replace_aux','replace_list_at','rows',
+         'rstrip','split','strip','take','take_aux','transpose'],
+  io: ['at_end_of_stream','close','flush','nl','open','peek_byte',
+       'peek_char','print','printf','println','read_atom','read_byte',
+       'read_char','read_char_code','read_file_bytes','read_file_chars',
+       'read_file_codes','read_file_lines','read_file_terms',
+       'read_file_tokens','read_int','read_line','read_number',
+       'read_picat_token','read_real','read_term','readln','write',
+       'write_byte','write_char','write_char_code','writef','writeln']
+};
+
+/* the importable modules: the standard libs, the modules the editor
+   declares, and the .pi files preloaded at the wasm FS root (the wasm
+   loader finds module sources in the CWD, not in /lib2) */
+function importableModules() {
+  var mods = { cp: 1, sat: 1, util: 1, io: 1 }, m;
+  var re = /^\s*module\s+([A-Za-z_]\w*)\s*\./gm;
+  while ((m = re.exec(editor.value))) mods[m[1]] = 1;
+  if (M) {
+    try {
+      M.FS.readdir('/').forEach(function (f) {
+        var mm = f.match(/^([A-Za-z_]\w*)\.pi$/);
+        if (mm) mods[mm[1]] = 1;
+      });
+    } catch (e) {}
+  }
+  return Object.keys(mods);
+}
+
+/* the exports of one module: the curated map for the standard libs,
+   else the heads scanned from the module's own .pi source */
+function moduleExports(mod) {
+  if (MODULE_EXPORTS[mod]) return MODULE_EXPORTS[mod];
+  if (!M) return [];
+  try {
+    var src = M.FS.readFile('/' + mod + '.pi', {encoding: 'utf8'});
+    var heads = {}, re = /^\s*([a-z][A-Za-z0-9_]*)\s*[\(=]/gm, m;
+    while ((m = re.exec(src))) heads[m[1]] = 1;
+    return Object.keys(heads);
+  } catch (e) {
+    return [];
+  }
+}
+
+/* what the caret is completing: an import's module name, a
+   module-qualified predicate (cp.s -> only cp's exports), or a plain
+   word */
+function completionContext(start) {
+  var before = editor.value.slice(Math.max(0, start - 200), start);
+  var m = before.match(/([A-Za-z_]\w*)\.$/);
+  if (m) return { kind: 'qualified', mod: m[1] };
+  if (/\bimport\s+$/.test(before)) return { kind: 'import' };
+  return { kind: 'plain' };
+}
+
+function candidatesFor(prefix, ctx) {
+  var words = {}, re = /[A-Za-z_][A-Za-z0-9_]*/g, m, out = [], w;
+  if (ctx.kind === 'import') {
+    importableModules().forEach(function (x) { words[x] = 1; });
+  } else if (ctx.kind === 'qualified') {
+    moduleExports(ctx.mod).forEach(function (x) { words[x] = 1; });
+  } else {
+    while ((m = re.exec(editor.value)) !== null) words[m[0]] = 1;
+    if (editMode === 'src') {
+      WORD_POOL.forEach(function (x) { words[x] = 1; });
+      /* the exports of the modules the buffer imports */
+      var ire = /^\s*import\s+([A-Za-z_]\w*)\s*\./gm, im;
+      while ((im = ire.exec(editor.value))) {
+        moduleExports(im[1]).forEach(function (x) { words[x] = 1; });
+      }
+    }
+  }
+  for (w in words)
+    if (w !== prefix && w.indexOf(prefix) === 0) out.push(w);
+  out.sort();
+  return out;
+}
+
+function clearComp() { comp = null; }
+
+/* one completion step: dir 1 (Tab) takes the next candidate, dir -1
+   (Shift-Tab) the previous one; with no live session it starts one
+   from the word under the caret.  Returns false when there is nothing
+   to complete (Tab then keeps its four-space insert). */
+function completeTab(dir) {
+  var rangeStart, rangeEnd, cands, idx, cand;
+  if (comp) {
+    rangeStart = comp.start;
+    rangeEnd = comp.start + comp.cands[comp.idx].length;
+    cands = comp.cands;
+    idx = (comp.idx + dir + cands.length) % cands.length;
+  } else {
+    var w = wordAtCaret();
+    if (!w.prefix) return false;
+    /* the import/qualified contexts only make sense in the source
+       view; the input file view completes from the buffer words */
+    var ctx = (editMode === 'src') ? completionContext(w.start)
+                                   : { kind: 'plain' };
+    cands = candidatesFor(w.prefix, ctx);
+    if (!cands.length) return false;
+    rangeStart = w.start;
+    rangeEnd = w.start + w.prefix.length;
+    idx = (dir > 0) ? 0 : cands.length - 1;
+  }
+  cand = cands[idx];
+  editor.setSelectionRange(rangeStart, rangeEnd);
+  var ok = false;
+  try { ok = document.execCommand('insertText', false, cand); } catch (e) {}
+  if (!ok) {
+    /* execCommand refused (rare): the .value surgery, which fires no
+       input event, so the UI updates are done here */
+    editor.value = editor.value.slice(0, rangeStart) + cand +
+                   editor.value.slice(rangeEnd);
+    stashActive();
+    saveState();
+    renderHl();
+  }
+  /* the session is armed AFTER the insert: execCommand fires an input
+     event, and the input handler drops the session */
+  comp = { start: rangeStart, cands: cands, idx: idx };
+  editor.setSelectionRange(rangeStart + cand.length,
+                           rangeStart + cand.length);
+  return true;
+}
+
+/* Tab inserts four spaces instead of leaving the textarea, and
+   completes the word under the caret when a candidate exists. */
 editor.addEventListener('keydown', function (e) {
   if (e.key === 'Tab') {
     e.preventDefault();
-    var s = editor.selectionStart, t = editor.selectionEnd;
-    editor.value = editor.value.slice(0, s) + '    ' + editor.value.slice(t);
-    editor.selectionStart = editor.selectionEnd = s + 4;
-    renderHl();  /* programmatic .value assignment fires no input event */
+    if (!completeTab(e.shiftKey ? -1 : 1)) {
+      var s = editor.selectionStart, t = editor.selectionEnd;
+      editor.value = editor.value.slice(0, s) + '    ' + editor.value.slice(t);
+      editor.selectionStart = editor.selectionEnd = s + 4;
+      stashActive();  /* programmatic .value fires no input event */
+      saveState();
+      renderHl();
+    }
+    return;
   }
+  if (e.key === 'Escape') clearComp();
   if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); run(); }
+});
+editor.addEventListener('input', clearComp);
+editor.addEventListener('click', clearComp);
+editor.addEventListener('blur', clearComp);
+editor.addEventListener('keyup', function (e) {
+  if (['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End',
+       'PageUp','PageDown'].indexOf(e.key) >= 0) clearComp();
 });
 
 /* ---- examples: populates the editor, never runs ------------------- */

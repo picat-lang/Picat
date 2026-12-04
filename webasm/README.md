@@ -60,6 +60,25 @@ Prerequisites:
   content.  The storage is best effort: on a `file://` page and in
   some privacy modes the browser refuses it, and the session keeps
   working without the persistence.
+* **tab completion, the shell way**: **Tab** completes the word under
+  the caret; pressing **Tab** again cycles to the next candidate and
+  **Shift-Tab** to the previous one, exactly like a command line.  The
+  candidates depend on what the caret is completing:
+  - a **plain word**: the identifiers already in the buffer, the
+    common Picat built-ins and keywords (the `WORD_POOL` list in the
+    page), and the exports of the modules the buffer imports
+    (`import cp.` brings cp's predicates into the pool);
+  - `import ` + a prefix: the **importable modules** only — the
+    standard libs, the modules the editor declares, and the `.pi`
+    files preloaded at the wasm FS root (the wasm loader finds module
+    sources in the CWD, not in `/lib2`);
+  - a **module-qualified word** (`cp.s` + Tab): the exports of that
+    module only — the curated map for the standard compiled-in libs
+    (`cp`, `sat`, `util`, `io`), else the heads scanned from the
+    module's own `.pi` source in the FS;
+  - the **input file view**: the buffer words only.
+  With no candidate, Tab keeps inserting four spaces.  Any typing,
+  caret move or blur drops the completion session; Escape clears it.
 * **the source/input switch.** The same textarea edits either the
   program source or the input file: click **input** and the pane label
   names the input file the arguments name (e.g. `input.txt`, from an
