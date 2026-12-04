@@ -150,8 +150,9 @@
  *       -- the same with explicit colors: C is a list/array of the
  *          same length as X, Y and Z; each entry colors its point --
  *          a NUMBER takes the ramp scale over its own range (the
- *          matrix cells' ramp), an RGB spec (a 3-element list or
- *          tuple) passes straight through, any other term is a
+ *          point-cloud ramp: blue low -> cyan -> green -> yellow ->
+ *          red high, no white middle), an RGB spec (a 3-element list
+ *          or tuple) passes straight through, any other term is a
  *          category and takes a stable palette color (the same term
  *          always keeps its color, the matrix symbol palette).
  *   mesh(Kind, Size) = Id   -- compile a mesh display list with
@@ -646,6 +647,23 @@ plot3d_size(N, Opts) = Size =>
                cond(N > 1000, 0.12, cond(N > 200, 0.2,
                     cond(N > 50, 0.3, 0.45)))).
 
+% the point-cloud ramp: a 4-stop jet-like scale, blue (low) -> cyan ->
+% green -> yellow -> red (high), NO white middle -- the matrix ramp's
+% white mid stop reads as "no color" on a dark point cloud, and the
+% lit orbit view multiplies by ~1.2, clamping pale colors to white
+plot3d_ramp(T) = RGB =>
+    Stops = [[30, 60, 200], [30, 190, 210], [40, 180, 60],
+             [220, 190, 30], [210, 40, 40]],
+    Tc = cond(T < 0.0, 0.0, cond(T > 1.0, 1.0, T)),
+    F = Tc * 4.0,
+    K = min(3, floor(F)),
+    Frac = F - K,
+    A = Stops[K + 1],
+    B = Stops[K + 2],
+    RGB = [round(A[1] + (B[1] - A[1]) * Frac),
+           round(A[2] + (B[2] - A[2]) * Frac),
+           round(A[3] + (B[3] - A[3]) * Frac)].
+
 % the shared tail: re-store, render, show, then the interactive
 % examination (the mouse drag rotates the orbit camera, esc/q or the
 % WM close ends it)
@@ -682,7 +700,7 @@ plot3d(X, Y, Z, Opts), map(Opts) =>
     B = 6,
     Meshes = new_array(B),
     foreach (K in 0..B - 1)
-        color(Win, mat_ramp((K + 0.5) / B, 0.0, 1.0)),
+        color(Win, plot3d_ramp((K + 0.5) / B)),
         Meshes[K + 1] := mesh(Win, 'sphere', Size)
     end,
     Zmin = min(Z), Zmax = max(Z),
@@ -732,7 +750,7 @@ plot3d(X, Y, Z, C, Opts) =>
             end,
             Kb = min(B - 1, floor(Ti * B)),
             Key = Kb,
-            RGB = mat_ramp((Kb + 0.5) / B, 0.0, 1.0)
+            RGB = plot3d_ramp((Kb + 0.5) / B)
         elseif Ci = [_, _, _] then
             Key = Ci,
             RGB = Ci

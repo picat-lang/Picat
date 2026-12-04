@@ -135,8 +135,10 @@ ACCUMULATE until `clear`):**
   to LOOK at a scene interactively.
 - `plot3d(X, Y, Z)` / `plot3d(X, Y, Z, Opts)` — THE one-call 3D
   point plot: renders the points `(X[I], Y[I], Z[I])` as spheres
-  colored by a z-height ramp (the same 3-stop blue→white→red ramp the
-  matrix uses; the data is centered per axis and scaled uniformly, so
+  colored by a z-height ramp (a 4-stop jet-like scale, blue→cyan→
+  green→yellow→red, deliberately NO white middle — a mid-range point
+  must not read as "no color" on the dark cloud; the data is centered
+  per axis and scaled uniformly, so
   the cloud keeps its shape and the largest extent fills the world
   box), shows one frame and enters the interactive examination — the
   mouse drag rotates the orbit camera, esc/q or the WM close ends it
@@ -148,8 +150,8 @@ ACCUMULATE until `clear`):**
 - `plot3d(X, Y, Z, C)` / `plot3d(X, Y, Z, C, Opts)` — the same with
   explicit colors: `C` is a list/array of the same length as X, Y and
   Z, and each entry colors its point — a NUMBER takes the ramp scale
-  over its own range (the matrix cells' ramp: blue at the low end,
-  near-white at the middle, red at the high end), an RGB spec (a
+  over its own range (the point-cloud ramp: blue at the low end,
+  cyan, green, yellow, red at the high end), an RGB spec (a
   3-element list `[R,G,B]` or tuple `{R,G,B}`) passes straight
   through, and any other term is a category that takes a stable
   palette color (the same term always keeps its color — the matrix

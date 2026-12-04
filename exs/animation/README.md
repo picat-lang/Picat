@@ -558,9 +558,11 @@ the interactive examination — the mouse drag rotates the orbit camera
 ends the call:
 
 1. `plot3d(X, Y, Z)` with three vectors — the default z-height coloring
-   (the matrix's 3-stop blue→white→red ramp: blue at the attractor's
-   bottom, red at its top); the data is centered per axis and scaled
-   uniformly, so the butterfly keeps its shape;
+   (a 4-stop jet-like ramp: blue at the attractor's bottom through
+   cyan, green and yellow to red at its top — deliberately no white
+   middle, so a mid-range point never reads as "no color"); the data
+   is centered per axis and scaled uniformly, so the butterfly keeps
+   its shape;
 2. `plot3d(X, Y, Z, T)` with an explicit color — `T` is the step index,
    a list of numbers of the same length as X, Y and Z, which takes the
    ramp scale over its own range, so the trajectory evolves blue

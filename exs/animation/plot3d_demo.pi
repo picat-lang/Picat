@@ -6,8 +6,10 @@
 %% close ends the call.
 %%
 %% First plot3d(X, Y, Z) with THREE vectors -- the default z-height
-%% coloring (the same 3-stop blue->white->red ramp the matrix uses:
-%% blue at the bottom of the attractor, red at the top).  Then the
+%% coloring (a 4-stop jet-like ramp, blue at the bottom of the
+%% attractor through cyan, green and yellow to red at the top --
+%% deliberately no white middle, so a mid-range point never reads as
+%% "no color").  Then the
 %% same cloud with an explicit color C -- a list of numbers of the
 %% same length as X, Y and Z (the step index), which takes the ramp
 %% scale over its own range, so the trajectory evolves from blue

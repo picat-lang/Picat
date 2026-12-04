@@ -187,9 +187,9 @@ for frac, ref in [((1, 5), (180, 40, 40)),     # color([R,G,B])
 print("color: the list/tuple/named/three-int spec forms all ok")
 
 # p3d: the one-call 3D point plot -- the helix of ramp-colored spheres
-# in the orbit view; the lit colors keep their dominance, so the blue
-# and the red ramp ends are both visible (the depth test on, the
-# spheres lit)
+# in the orbit view; the lit colors keep their dominance, so the blue,
+# the green (the ramp's middle is colored, not white) and the red ramp
+# bands are all visible (the depth test on, the spheres lit)
 w, h, get = load("p3d")
 cnt = Counter()
 for y in range(h):
@@ -197,13 +197,17 @@ for y in range(h):
         cnt[get(x, y)] += 1
 blue = sum(n for (r, g, b), n in cnt.items()
            if b > r + 20 and b > g + 10)
+green = sum(n for (r, g, b), n in cnt.items()
+            if g > r + 40 and g > b + 40)
 red = sum(n for (r, g, b), n in cnt.items()
           if r > b + 20 and r > g + 20)
 mesh = sum(n for (r, g, b), n in cnt.items() if r + g + b > 90)
 assert blue > 300, f"p3d: only {blue} blue ramp px (sampled)"
+assert green > 100, f"p3d: only {green} green ramp px (the middle reads white?)"
 assert red > 300, f"p3d: only {red} red ramp px (sampled)"
 assert mesh > 2000, f"p3d: only {mesh} cloud px (sampled)"
-print(f"p3d: the ramp-colored helix renders ok (blue {blue}, red {red}, cloud {mesh})")
+print(f"p3d: the ramp-colored helix renders ok (blue {blue}, green {green}, "
+      f"red {red}, cloud {mesh})")
 
 # p3dc: the explicit colors, C as categories (three symbols cycling) --
 # each symbol keeps its stable palette color: the first two mat_pal
