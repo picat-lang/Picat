@@ -442,7 +442,7 @@
   </section>
   <section>
     <div class="pane-title" id="termttl"><span>terminal</span>
-      <button type="button" id="termedit" title="back to the editor">&#10005; editor</button>
+      <button type="button" id="termedit" title="back to the editor">editor</button>
       <span id="buildid">__PICAT_BUILD_ID__</span>
       <button type="button" class="fsbtn" id="termfull"
               title="full-screen terminal (click again to go back to the split)">&#x26F6;</button>
@@ -1095,8 +1095,10 @@ var lintgutter = $('lintgutter'), lintmarks = $('lintmarks'), lintrows = $('lint
    The editor or the terminal can take the whole window (body classes
    edit-full / term-full hide the other pane).  In edit-full the
    toolbar keeps Run and gains Show output (switches to the full-screen
-   terminal); in term-full the title bar gains a back-to-editor
-   button.  The .fsbtn buttons toggle their pane's mode. */
+   terminal); a Run pressed in edit-full switches to the full-screen
+   terminal right away; in term-full the title bar gains a
+   back-to-editor button.  The .fsbtn buttons toggle their pane's
+   mode. */
 function setPaneMode(mode) {
   document.body.classList.toggle('edit-full', mode === 'edit');
   document.body.classList.toggle('term-full', mode === 'term');
@@ -1281,6 +1283,11 @@ editor.addEventListener('input', function () {
 function run() {
   if (!M || running) return;
   running = true;
+  /* in the maximized editor view the terminal pane is hidden, so a
+     Run's output would be invisible: a Run pressed in edit-full
+     switches to the full-screen terminal right away (the toolbar's
+     Edit button comes back to return) */
+  if (document.body.classList.contains('edit-full')) setPaneMode('term');
   $('run').disabled = true;
   $('run').innerHTML = '&#9654; Running&hellip;';
   setState('running…');

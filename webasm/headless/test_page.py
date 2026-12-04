@@ -258,6 +258,27 @@ def main():
               page.input_value("#editor").endswith("jsonx.json_emit"),
               repr(page.input_value("#editor")))
 
+        print("runswitch:")
+        page.fill("#editor", "main => println(1).")
+        page.fill("#argsbox", "")   # no args: the run calls main/0
+        page.click("#editfull")
+        check("the editor went full screen",
+              "edit-full" in (page.get_attribute("body", "class") or ""))
+        page.click("#run")
+        page.wait_for_function(
+            "document.body.classList.contains('term-full')", timeout=30000)
+        check("Run switched right away to the full-screen terminal",
+              "term-full" in (page.get_attribute("body", "class") or ""))
+        page.wait_for_function(
+            "document.getElementById('state').textContent"
+            ".includes('idle — last run ok')", timeout=180000)
+        check("the run finished and its output is showing",
+              "1" in (page.text_content("#terminal") or ""))
+        page.click("#termedit")
+        check("the editor button returned to the maximized editor",
+              "edit-full" in (page.get_attribute("body", "class") or ""))
+        page.click("#editfull")   # back to the split for the next tests
+
         check("no page errors", not errors, str(errors[:3]))
         browser.close()
 
@@ -267,7 +288,8 @@ def main():
         print(f"FAIL: page test ({len(failures)} failed: "
               + ", ".join(failures) + ")")
         sys.exit(1)
-    print("PASS: page test (boot/autosave/input editor/input file/open)")
+    print("PASS: page test (boot/autosave/input editor/input file/"
+          "open/tabcomp/modcomp/runswitch)")
 
 
 if __name__ == "__main__":

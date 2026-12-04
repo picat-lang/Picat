@@ -110,8 +110,11 @@ Prerequisites:
     makes the editor take the whole window (the terminal is hidden, the
     toolbar keeps **Run** and gains **Show output**, which switches to
     the full-screen terminal); the `⛶` button in the terminal title bar
-    makes the terminal take the whole window (it gains a **✕ editor**
+    makes the terminal take the whole window (it gains an **editor**
     button back).  Clicking the active `⛶` again returns to the split.
+    A **Run** pressed in the maximized editor view switches to the
+    full-screen terminal right away, so the output is visible without
+    a second click (the **editor** button returns).
     The lint artifacts are re-placed after every mode change (their
     rows depend on the wrap).
   * on **phones** (viewport ≤ 720px) the two panes stack vertically
