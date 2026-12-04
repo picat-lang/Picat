@@ -548,6 +548,38 @@ kept) and a mat_sleep wait.
   buffer, not the swapped front one), exactly like the knight's
   tour's dump form.
 
+## The 3D point plot (plot3d_demo.pi)
+
+[`plot3d_demo.pi`](plot3d_demo.pi) is the one-call 3D point plot demo: the
+Lorenz attractor (~50 lines, the scene and the Euler integration only).
+Two calls, each overwriting the same persistent window and each entering
+the interactive examination — the mouse drag rotates the orbit camera
+(0.5 deg per pixel), a resize re-renders live, esc/q or the WM close
+ends the call:
+
+1. `plot3d(X, Y, Z)` with three vectors — the default z-height coloring
+   (the matrix's 3-stop blue→white→red ramp: blue at the attractor's
+   bottom, red at its top); the data is centered per axis and scaled
+   uniformly, so the butterfly keeps its shape;
+2. `plot3d(X, Y, Z, T)` with an explicit color — `T` is the step index,
+   a list of numbers of the same length as X, Y and Z, which takes the
+   ramp scale over its own range, so the trajectory evolves blue
+   (early) through white to red (late) and the folding order becomes
+   visible.
+
+The library conventions the demo relies on:
+
+* the single call IS the interactive entry: `plot3d(X, Y, Z)` defaults
+  to `interactive = 1` (one frame, then the drag-rotation loop);
+* the explicit colors dispatch like the matrix cells: numbers take the
+  ramp scale, RGB specs (a 3-element list/tuple) pass straight through,
+  other terms are categories with stable palette colors;
+* the loop-carried state of the Euler integration is a mutable array
+  updated with `:=` (Picat's `foreach` does not carry bindings across
+  iterations);
+* the options map is built with `new_map([title = "..."])` — a bare
+  list is not a map.
+
 ## The test harness
 
 [`test/animation_check.sh`](../../test/animation_check.sh) (with
@@ -638,9 +670,9 @@ checkerboard, and the orange knight disc present:
 # PASS: knight_tour (mid-solve frame: 11 green + the knight, report line)
 ```
 
-## The graphics library (all six examples)
+## The graphics library (all seven examples)
 
-All six examples build on the unified [lib2/graphics.pi](../../lib2/graphics.pi)
+All seven examples build on the unified [lib2/graphics.pi](../../lib2/graphics.pi)
 ("2D is 3D seen from above"): ONE window, ONE retained scene, ONE
 camera.  The default camera is an orthographic TOP view mapping the
 window pixels directly (x right, **y UP**, the origin at the
@@ -727,8 +759,7 @@ them covered:
   (the 2D pixel fixture) still uses it.
 * [lib2/plot2d.pi](../../lib2/plot2d.pi) — the dynamic strip chart
   (the push machinery graphics' `plot`/`plot_push` port);
-  [`test/plot2d_check.sh`](../../test/plot2d_check.sh) covers it.
-* [lib2/matshow.pi](../../lib2/matshow.pi) — the one-call matrix
+  [`test/plot2d_check.sh`](../../test/plot2d_check.sh) covers it.* [lib2/matshow.pi](../../lib2/matshow.pi) — the one-call matrix
   shower (the ramp and the palette graphics' `matrix` port);
   [`test/matshow_check.sh`](../../test/matshow_check.sh) covers it.
 * [lib2/gl3d.pi](../../lib2/gl3d.pi) — the 3D window/event layer

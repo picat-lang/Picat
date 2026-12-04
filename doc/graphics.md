@@ -255,6 +255,17 @@ plot(V),
 wait_key().                    % all three drawn in the window
 ```
 
+The one-call 3D point plot (the Lorenz attractor, the worked example
+is [exs/animation/plot3d_demo.pi](../exs/animation/plot3d_demo.pi)):
+
+```picat
+lorenz(X, Y, Z),               % the integrated system, three vectors
+plot3d(X, Y, Z),               % the z-height ramp, then drag to orbit,
+                               % esc ends the call
+T = new_array(X.length),       % the step index as the color scale
+plot3d(X, Y, Z, T).            % the trajectory evolves blue -> red
+```
+
 ## Implementation notes
 
 - Pure Picat over the [gl3d](gl3d.md) window: the ortho top view is a
