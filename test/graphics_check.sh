@@ -324,11 +324,11 @@ PICATPATH="$SRC/lib:lib2" timeout 120 \
     "$PICAT" "$SRC/test/graphics_plot3d.pi" \
     > "$LOG/plot3d.log" 2>&1
 RC=$?
-if [ $RC -ne 0 ] || ! grep -q "plot3d: the frame showed, the drag rotated the camera" "$LOG/plot3d.log"; then
+if [ $RC -ne 0 ] || ! grep -q "plot3d: the drag rotated the camera" "$LOG/plot3d.log"; then
     echo "FAIL: graphics plot3d (rc=$RC, see $LOG/plot3d.log)"
     tail -5 "$LOG/plot3d.log"
     exit 1
 fi
-echo "ok: graphics plot3d (the one-call point plot, the mouse drag rotates, esc ends the loop)"
-echo "PASS: graphics (9 scenarios: shapes/z-layering/layered plots/matrix/polys/color specs/plot3d/category colors/number scale/3d orbit; the one-call shower + the live resize redraw; the examination and plot3d interactive modes with the mouse rotation)"
+echo "ok: graphics plot3d (the one-call point plot, the mouse drag rotates, the wheel zooms, esc ends the loop)"
+echo "PASS: graphics (9 scenarios: shapes/z-layering/layered plots/matrix/polys/color specs/plot3d/category colors/number scale/3d orbit; the one-call shower + the live resize redraw; the examination and plot3d interactive modes with the mouse rotation and the wheel zoom)"
 exit 0

@@ -133,15 +133,17 @@
  *                                   camera and a blocking loop of
  *                                   poll / render / show until esc/q
  *                                   or the WM close ends it; the
- *                                   drag ROTATES the scene the whole
- *                                   time, a resize re-renders live
+ *                                   drag ROTATES the scene, the mouse
+ *                                   wheel ZOOMS (button 4 in, button
+ *                                   5 out), a resize re-renders live
  *   plot3d(X, Y, Z) / plot3d(X, Y, Z, Opts)
  *       -- the one-call 3D point plot: render the points
  *          (X[I], Y[I], Z[I]) as spheres colored by a z-height ramp
  *          (the data normalized into the world box, the shape kept),
  *          show one frame and run the interactive examination (the
- *          mouse drag rotates the orbit camera, esc/q or the WM close
- *          ends it and the call returns).  Opts: title (the window
+ *          mouse drag rotates the orbit camera, the mouse wheel
+ *          zooms in and out, esc/q or the WM close ends it and the
+ *          call returns).  Opts: title (the window
  *          title), size (the sphere half-size; default shrinks with
  *          the point count), interactive = 0 (show the frame and
  *          RETURN without the loop, for composing items before
@@ -613,7 +615,8 @@ examination() =>
 % render the points (X[I], Y[I], Z[I]) as a 3D point cloud -- spheres
 % colored by a z-height ramp -- show one frame and turn on the
 % interactive examination: the mouse drag rotates the orbit camera,
-% esc/q or the WM close ends it and the call returns
+% the mouse wheel zooms in and out, esc/q or the WM close ends it and
+% the call returns
 plot3d(X, Y, Z) =>
     plot3d(X, Y, Z, new_map()).
 
@@ -665,8 +668,8 @@ plot3d_ramp(T) = RGB =>
            round(A[3] + (B[3] - A[3]) * Frac)].
 
 % the shared tail: re-store, render, show, then the interactive
-% examination (the mouse drag rotates the orbit camera, esc/q or the
-% WM close ends it)
+% examination (the mouse drag rotates the orbit camera, the mouse
+% wheel zooms in and out, esc/q or the WM close ends it)
 plot3d_loop(Win, Opts) =>
     put(get_global_map(), graphics_last_win, Win),
     render(Win),

@@ -1,13 +1,17 @@
 %% graphics_plot3d.pi -- a test fixture for lib2/graphics.pi's
-%% plot3d(X, Y, Z): fakes a mouse drag and an esc key with the XTest
-%% extension (queued in the X server; the plot3d examination loop
-%% drains them on its first poll), runs plot3d on a small helix, and
-%% self-asserts that
+%% plot3d(X, Y, Z): fakes a mouse drag, mouse-wheel notches and an esc
+%% key with the XTest extension (queued in the X server; the plot3d
+%% examination loop drains them on its first poll), runs plot3d on a
+%% small helix, and self-asserts that
 %%   - the plot3d loop entered the perspective orbit camera (it sets
 %%     the pleasant start angle yaw 30, pitch 20, dist 22),
 %%   - the fake drag rotated the orbit camera (the yaw followed the
 %%     drag pixels: +100 px * 0.5 deg/px = +50 -> yaw ~80, the pitch
 %%     stayed at the start angle),
+%%   - a mouse-wheel notch zooms (3 wheel-ups: dist 22 * 0.9^3 ~ 16.0;
+%%     2 wheel-downs from a fresh 22: 22 / 0.9^2 ~ 27.2),
+%%   - the zoom clamps (30 wheel-downs: dist caps at 200; 30
+%%     wheel-ups: dist floors at 1),
 %%   - the esc ended the loop (plot3d returned).
 %% Used by test/graphics_check.sh.
 %%
@@ -42,6 +46,11 @@ main =>
     so_call(int, FButton, [$p(Dpy), $i(1), $i(1), $i(0)], _),
     so_call(int, FMotion, [$p(Dpy), $i(0), $i(300), $i(200), $i(0)], _),
     so_call(int, FButton, [$p(Dpy), $i(1), $i(0), $i(0)], _),
+    % 3 wheel-ups (X button 4: press + release per notch)
+    foreach (_I in 1..3)
+        so_call(int, FButton, [$p(Dpy), $i(4), $i(1), $i(0)], _),
+        so_call(int, FButton, [$p(Dpy), $i(4), $i(0), $i(0)], _)
+    end,
     % the esc key (X keycode 9) ends the plot3d examination loop
     so_call(int, FKey, [$p(Dpy), $i(9), $i(1), $i(0)], _),
     % a small deterministic helix; the ramp colors the spheres by z
@@ -53,8 +62,9 @@ main =>
         Y[I] := 3 * math.sin(T),
         Z[I] := -3 + 6 * (I - 1) / (N - 1)
     end,
-    % the drag rotates the orbit camera: 0.5 deg/pixel -> yaw 30+50;
-    % the esc ends the loop, so the call returns
+    % the drag rotates the orbit camera (0.5 deg/pixel -> yaw 30+50)
+    % and the wheel-ups zoom in: 22 * 0.9^3 ~ 16.04; the esc ends the
+    % loop, so the call returns
     plot3d(X, Y, Z),
     Win = winexists(),
     (Win.get(cam) == 'orbit' ->
@@ -64,6 +74,7 @@ main =>
         throw(abort)),
     Yaw = Win.get(yaw),
     Pitch = Win.get(pitch),
+    Dist = Win.get(dist),
     (abs(Yaw - 80.0) < 1.0 ->
         true
     ;
@@ -74,6 +85,60 @@ main =>
     ;
         printf("FAIL: the pitch moved without a vertical drag (pitch %w, expected ~20)\n", Pitch),
         throw(abort)),
-    printf("plot3d: the frame showed, the drag rotated the camera (yaw %.0f, pitch %.0f) and esc ended the loop\n",
-           Yaw, Pitch),
+    (abs(Dist - 16.038) < 0.1 ->
+        true
+    ;
+        printf("FAIL: the wheel-ups did not zoom in (dist %w, expected ~16.04)\n", Dist),
+        throw(abort)),
+    printf("plot3d: the drag rotated the camera (yaw %.0f, pitch %.0f) and 3 wheel-ups zoomed in (dist %.2f)\n",
+           Yaw, Pitch, Dist),
+    % --- the wheel-downs, from a fresh plot3d (the camera resets to
+    % dist 22): 2 notches out -> 22 / 0.9^2 ~ 27.16
+    so_call(int, FKey, [$p(Dpy), $i(9), $i(0), $i(0)], _),
+    foreach (_I in 1..2)
+        so_call(int, FButton, [$p(Dpy), $i(5), $i(1), $i(0)], _),
+        so_call(int, FButton, [$p(Dpy), $i(5), $i(0), $i(0)], _)
+    end,
+    so_call(int, FKey, [$p(Dpy), $i(9), $i(1), $i(0)], _),
+    plot3d(X, Y, Z),
+    Win2 = winexists(),
+    Dist2 = Win2.get(dist),
+    (abs(Dist2 - 27.1605) < 0.1 ->
+        true
+    ;
+        printf("FAIL: the wheel-downs did not zoom out (dist %w, expected ~27.16)\n", Dist2),
+        throw(abort)),
+    printf("plot3d: 2 wheel-downs zoomed out (dist %.2f)\n", Dist2),
+    % --- the clamps: 30 wheel-downs from 22 -> 22/0.9^30 ~ 383, capped
+    % at 200; then 30 wheel-ups -> 22*0.9^30 ~ 0.94, floored at 1
+    so_call(int, FKey, [$p(Dpy), $i(9), $i(0), $i(0)], _),
+    foreach (_I in 1..30)
+        so_call(int, FButton, [$p(Dpy), $i(5), $i(1), $i(0)], _),
+        so_call(int, FButton, [$p(Dpy), $i(5), $i(0), $i(0)], _)
+    end,
+    so_call(int, FKey, [$p(Dpy), $i(9), $i(1), $i(0)], _),
+    plot3d(X, Y, Z),
+    Win3 = winexists(),
+    Dist3 = Win3.get(dist),
+    (Dist3 == 200.0 ->
+        true
+    ;
+        printf("FAIL: the zoom-out clamp did not cap the distance (dist %w, expected 200)\n", Dist3),
+        throw(abort)),
+    printf("plot3d: 30 wheel-downs clamped the distance at %.0f\n", Dist3),
+    so_call(int, FKey, [$p(Dpy), $i(9), $i(0), $i(0)], _),
+    foreach (_I in 1..30)
+        so_call(int, FButton, [$p(Dpy), $i(4), $i(1), $i(0)], _),
+        so_call(int, FButton, [$p(Dpy), $i(4), $i(0), $i(0)], _)
+    end,
+    so_call(int, FKey, [$p(Dpy), $i(9), $i(1), $i(0)], _),
+    plot3d(X, Y, Z),
+    Win4 = winexists(),
+    Dist4 = Win4.get(dist),
+    (Dist4 == 1.0 ->
+        true
+    ;
+        printf("FAIL: the zoom-in clamp did not floor the distance (dist %w, expected 1)\n", Dist4),
+        throw(abort)),
+    printf("plot3d: 30 wheel-ups clamped the distance at %.0f\n", Dist4),
     winclose().

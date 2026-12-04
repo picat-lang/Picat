@@ -134,6 +134,7 @@ at 180 frames (the ~60 fps pacing).
 | `esc` or `q` in the window | quit (keysyms 65307 / 113) — measured 59.8 fps at 5000 balls on hardware |
 | the window's close button  | quit (`WM_DELETE_WINDOW`)             |
 | a mouse drag               | [`cubeballs.pi`](cubeballs.pi): orbit the cube (yaw/pitch from the drag deltas, 0.5 deg/px, pitch clamped to ±89) |
+| a mouse-wheel notch        | every examination window ( [`plot3d_demo.pi`](plot3d_demo.pi), [`cubeballs.pi`](cubeballs.pi)): zoom (button 4 in, button 5 out; the distance × 0.9 per notch, clamped 1..200) |
 | a mouse click (no drag)    | [`balls.pi`](balls.pi): move ball 0 to the click point; [`cubeballs.pi`](cubeballs.pi): kick ball 0 in a random direction |
 | resizing the window        | the GL viewport follows (ConfigureNotify); [`cubeballs.pi`](cubeballs.pi) also rebuilds the frustum from the new aspect |
 
@@ -554,7 +555,8 @@ kept) and a mat_sleep wait.
 Lorenz attractor (~50 lines, the scene and the Euler integration only).
 Two calls, each overwriting the same persistent window and each entering
 the interactive examination — the mouse drag rotates the orbit camera
-(0.5 deg per pixel), a resize re-renders live, esc/q or the WM close
+(0.5 deg per pixel), the mouse wheel zooms in and out, a resize
+re-renders live, esc/q or the WM close
 ends the call:
 
 1. `plot3d(X, Y, Z)` with three vectors — the default z-height coloring
@@ -566,13 +568,14 @@ ends the call:
 2. `plot3d(X, Y, Z, T)` with an explicit color — `T` is the step index,
    a list of numbers of the same length as X, Y and Z, which takes the
    ramp scale over its own range, so the trajectory evolves blue
-   (early) through white to red (late) and the folding order becomes
-   visible.
+   (early) through cyan, green and yellow to red (late) and the
+   folding order becomes visible.
 
 The library conventions the demo relies on:
 
 * the single call IS the interactive entry: `plot3d(X, Y, Z)` defaults
-  to `interactive = 1` (one frame, then the drag-rotation loop);
+  to `interactive = 1` (one frame, then the drag-rotation and
+  wheel-zoom loop);
 * the explicit colors dispatch like the matrix cells: numbers take the
   ramp scale, RGB specs (a 3-element list/tuple) pass straight through,
   other terms are categories with stable palette colors;

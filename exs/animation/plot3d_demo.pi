@@ -2,7 +2,8 @@
 %% Lorenz attractor, the classic point cloud.  Two calls, each
 %% OVERWRITING the same persistent window and each entering the
 %% interactive examination: the mouse drag rotates the orbit camera
-%% (0.5 deg per pixel), a resize re-renders live, and esc/q or the WM
+%% (0.5 deg per pixel), the mouse wheel zooms in and out, a resize
+%% re-renders live, and esc/q or the WM
 %% close ends the call.
 %%
 %% First plot3d(X, Y, Z) with THREE vectors -- the default z-height
@@ -13,11 +14,12 @@
 %% same cloud with an explicit color C -- a list of numbers of the
 %% same length as X, Y and Z (the step index), which takes the ramp
 %% scale over its own range, so the trajectory evolves from blue
-%% (early) through white to red (late) and the folding order becomes
-%% visible.  The data is centered per axis and scaled uniformly, so
-%% the butterfly keeps its shape.
+%% (early) through cyan, green and yellow to red (late) and the
+%% folding order becomes visible.  The data is centered per axis and
+%% scaled uniformly, so the butterfly keeps its shape.
 %%
-%% Try dragging the mouse in the window: the camera orbits.  esc moves
+%% Try dragging the mouse in the window: the camera orbits.  The
+%% mouse wheel zooms.  esc moves
 %% between the two views and quits after the last one.  winclose
 %% destroys the window.
 %%

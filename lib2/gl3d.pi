@@ -60,10 +60,13 @@
  *                                in the window and the WM close button
  *                                set the quit flag, a drag orbits the
  *                                camera (0.5 deg/pixel, pitch clamped
- *                                to +-89), a resize follows the
- *                                viewport; a mouse CLICK (press +
- *                                release without a real drag) becomes
- *                                an application-level event
+ *                                to +-89), a mouse-wheel notch zooms
+ *                                (button 4 in, button 5 out, the
+ *                                distance clamped 1..200), a resize
+ *                                fixes the viewport; a mouse CLICK
+ *                                (press + release without a real
+ *                                drag) becomes an application-level
+ *                                event
  *   gl3d_take_events(Win) = Es  -- consume the application-level
  *                                events seen since the last take:
  *                                [kind = click, x, y]
@@ -163,6 +166,7 @@ gl3d_open(W, H, Title) = Win =>
                    yaw = 0.0, pitch = 0.0, dist = dflt_dist(),
                    fov_f = dflt_fov_f(), near = dflt_near(), far = dflt_far(),
                    meshes = 0, items = [], events = [], quit = 0,
+                   drag_on = 0,
                    last_key = 0, last_ms = 0,
                    frames = 0, fps_t0 = 0, fps_tl = 0, fps_nl = 0]),
     so_open("libX11.so.6", X11),
@@ -458,11 +462,22 @@ poll_more(Win) =>
                 put(Win, quit, 1)
             end
         elseif Type = ev_buttonpress() then
-            % XButtonEvent: x@64, y@68 (as KeyPress) -- start the drag
-            put(Win, drag_on, 1),
-            put(Win, drag_x, peek_le(Win.get(event_buf) + 64, 4)),
-            put(Win, drag_y, peek_le(Win.get(event_buf) + 68, 4)),
-            put(Win, drag_moved, 0)
+            % XButtonEvent: x@64, y@68 (as KeyPress); the button is
+            % at offset 84.  Buttons 4 and 5 are the mouse wheel:
+            % a notch zooms (4 in, 5 out) and must NOT start a drag
+            % (the wheel's press+release pair would otherwise become
+            % a click event)
+            Btn = peek_le(Win.get(event_buf) + 84, 4),
+            if Btn = 4 then
+                gl3d_wheel_zoom(Win, 1)
+            elseif Btn = 5 then
+                gl3d_wheel_zoom(Win, 0 - 1)
+            else
+                put(Win, drag_on, 1),
+                put(Win, drag_x, peek_le(Win.get(event_buf) + 64, 4)),
+                put(Win, drag_y, peek_le(Win.get(event_buf) + 68, 4)),
+                put(Win, drag_moved, 0)
+            end
         elseif Type = ev_buttonrelease() then
             % a press+release without a real drag was a click: an
             % application-level event; the y is FLIPPED to the y-up
@@ -521,6 +536,25 @@ gl3d_take_events(Win) = Es =>
     Old = Win.get(events),
     put(Win, events, []),
     Es = Old.
+
+% one mouse-wheel notch: Dir = 1 zooms in (the camera closes in,
+% dist x 0.9), Dir = -1 zooms out (dist x 1/0.9).  Multiplicative, so
+% the step scales with the distance (a fixed step would be invisible
+% far away and coarse up close).  The distance is clamped so the
+% scene can neither be entered (dist < 1) nor lost (dist > 200)
+gl3d_wheel_zoom(Win, Dir) =>
+    if Dir = 1 then
+        Dn = Win.get(dist) * 0.9
+    else
+        Dn = Win.get(dist) / 0.9
+    end,
+    if Dn < 1.0 then
+        put(Win, dist, 1.0)
+    elseif Dn > 200.0 then
+        put(Win, dist, 200.0)
+    else
+        put(Win, dist, Dn)
+    end.
 
 gl3d_quit(Win) => Win.get(quit) == 1.
 

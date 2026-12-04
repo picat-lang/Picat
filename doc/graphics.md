@@ -131,7 +131,9 @@ ACCUMULATE until `clear`):**
   camera (from the top view it starts at a pleasant angle, 30/20
   degrees, at the current distance), then blocks in a loop of poll /
   render / show until esc/q or the WM close ends it. The mouse drag
-  ROTATES the scene the whole time; a resize re-renders live. The way
+  ROTATES the scene, the mouse wheel ZOOMS (button 4 in, button 5
+  out; each notch multiplies the distance by 0.9, clamped to the
+  range 1..200); a resize re-renders live. The way
   to LOOK at a scene interactively.
 - `plot3d(X, Y, Z)` / `plot3d(X, Y, Z, Opts)` — THE one-call 3D
   point plot: renders the points `(X[I], Y[I], Z[I])` as spheres
@@ -141,7 +143,9 @@ ACCUMULATE until `clear`):**
   per axis and scaled uniformly, so
   the cloud keeps its shape and the largest extent fills the world
   box), shows one frame and enters the interactive examination — the
-  mouse drag rotates the orbit camera, esc/q or the WM close ends it
+  mouse drag rotates the orbit camera, the mouse wheel zooms in and
+  out (the same notch step and clamps as `examination()`), esc/q or
+  the WM close ends it
   and the call returns. Opts: `title` (the window title),
   `size` (the sphere half-size; the default shrinks with the point
   count: >50 → 0.3, >200 → 0.2, >1000 → 0.12, else 0.45),
@@ -307,9 +311,12 @@ plot3d(X, Y, Z, T).            % the trajectory evolves blue -> red
   rotates the orbit camera and a fake esc ends the loop; self-asserts
   the camera angle followed the drag pixels.
 - [test/graphics_plot3d.pi](../test/graphics_plot3d.pi) — the plot3d
-  interactive mode: a fake mouse drag rotates the orbit camera and a
-  fake esc ends plot3d's loop; self-asserts the camera angle followed
-  the drag pixels and that the call returned.
+  interactive mode: a fake mouse drag rotates the orbit camera, fake
+  mouse-wheel notches zoom (3 up → the distance 22→16.04, 2 down →
+  22→27.16, 30 each way → the clamps at 200 and 1) and a fake esc
+  ends plot3d's loop; self-asserts the camera angle followed
+  the drag pixels, the zoom steps and clamps, and that the call
+  returned.
 - [test/graphics_smoke.pi](../test/graphics_smoke.pi) — the smoke: every
   command of the library in one run.
 
