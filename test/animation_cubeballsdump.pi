@@ -51,13 +51,12 @@ run(N, W, H, Yaw, Pitch) =>
     Pal = ball_colors(),
     Rad = radii(),
     foreach (C in 0..5)
-        [Cr, Cg, Cb] = Pal[C + 1],
-        color(Win, Cr, Cg, Cb),
+        color(Win, Pal[C + 1]),
         foreach (Ri in 0..3)
             Meshes[C * 4 + Ri + 1] := mesh(Win, 'sphere', Rad[Ri + 1])
         end
     end,
-    color(Win, 110, 110, 110),
+    color(Win, [110, 110, 110]),
     CubeId = mesh(Win, 'wire_cube', gl_s()),
     _ = item(Win, CubeId, 0.0, 0.0, 0.0),
 

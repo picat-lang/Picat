@@ -48,8 +48,7 @@ serve(N, W, H) =>
     Sprites = new_array(6),
     Pal = ball_colors(),
     foreach (C in 0..5)
-        [Cr, Cg, Cb] = Pal[C + 1],
-        color(Win, Cr, Cg, Cb),
+        color(Win, Pal[C + 1]),
         Sprites[C + 1] := mesh(Win, 'disc', 1.0)
     end,
 

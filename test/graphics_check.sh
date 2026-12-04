@@ -13,10 +13,25 @@
 #             orange line pixels are visible
 #   mat    -- the matrix grid: the symbol cells keep the stable
 #             palette colors (the first two hues) and the grid draws
+#   poly   -- two 'poly' hand shapes: the red one rotated 90 degrees
+#             points UP, the blue one points right
+#   color  -- the color spec forms: four discs, one per form (a
+#             3-element list, a 3-element tuple, a named kind and
+#             three ints), each at its known center with its known
+#             color
+#   p3d    -- the one-call 3D point plot (interactive = 0): the helix
+#             of ramp-colored spheres renders (the blue and the red
+#             ramp ends both visible in the orbit view)
+#   p3dc   -- the explicit colors, C as categories: each symbol keeps
+#             its stable palette color (the first two mat_pal hues)
+#   p3dn   -- the explicit colors, C as a number scale: the ramp over
+#             the entry range (both ends visible)
 #   3d     -- the perspective orbit camera renders the sphere mesh
 # Also runs the ONE-CALL shower check (test/graphics_oncall.pi: plot
 # renders the initial frame and the retained-scene live resize redraw
-# fires inside wait_key) and validates both frames.
+# fires inside wait_key) and validates both frames.  Also runs the
+# plot3d INTERACTIVE check (test/graphics_plot3d.pi: a fake mouse drag
+# rotates the orbit camera and a fake esc ends plot3d's loop).
 #
 # Usage:
 #   ./test/graphics_check.sh
@@ -38,7 +53,7 @@ fi
 command -v xvfb-run > /dev/null || { echo "FAIL: xvfb-run not on PATH"; exit 1; }
 command -v python3 > /dev/null || { echo "FAIL: python3 not on PATH"; exit 1; }
 
-for KIND in shapes z plots mat poly 3d; do
+for KIND in shapes z plots mat poly color p3d p3dc p3dn 3d; do
     PPM="$D/graphics_dump_$KIND.ppm"
     rm -f "$PPM"
     PICATPATH="$SRC/lib:$SRC/lib2" timeout 120 \
@@ -156,6 +171,72 @@ assert near(win_get(cx + 100, cy), (0, 68, 170)), \
     f"poly: right of the center {win_get(cx + 100, cy)}, expected blue (the 0-degree hand points right)"
 print("poly: the polygons draw and the instance rotation is applied ok")
 
+# color: the four color spec forms (a list, a tuple, a named kind,
+# three ints) each compile the same way -- four discs at the known
+# centers with the known colors
+w, h, get = load("color")
+def win_get(x, y):
+    return get(x, h - 1 - y)
+for frac, ref in [((1, 5), (180, 40, 40)),     # color([R,G,B])
+                  ((2, 5), (40, 40, 180)),     # color({R,G,B})
+                  ((3, 5), (238, 204, 0)),     # color('yellow')
+                  ((4, 5), (30, 160, 30))]:    # color(R, G, B)
+    cx = w * frac[0] // frac[1]
+    assert near(win_get(cx, h // 2), ref), \
+        f"color: disc {frac[0]} center {win_get(cx, h // 2)}, expected {ref}"
+print("color: the list/tuple/named/three-int spec forms all ok")
+
+# p3d: the one-call 3D point plot -- the helix of ramp-colored spheres
+# in the orbit view; the lit colors keep their dominance, so the blue
+# and the red ramp ends are both visible (the depth test on, the
+# spheres lit)
+w, h, get = load("p3d")
+cnt = Counter()
+for y in range(h):
+    for x in range(0, w, 2):
+        cnt[get(x, y)] += 1
+blue = sum(n for (r, g, b), n in cnt.items()
+           if b > r + 20 and b > g + 10)
+red = sum(n for (r, g, b), n in cnt.items()
+          if r > b + 20 and r > g + 20)
+mesh = sum(n for (r, g, b), n in cnt.items() if r + g + b > 90)
+assert blue > 300, f"p3d: only {blue} blue ramp px (sampled)"
+assert red > 300, f"p3d: only {red} red ramp px (sampled)"
+assert mesh > 2000, f"p3d: only {mesh} cloud px (sampled)"
+print(f"p3d: the ramp-colored helix renders ok (blue {blue}, red {red}, cloud {mesh})")
+
+# p3dc: the explicit colors, C as categories (three symbols cycling) --
+# each symbol keeps its stable palette color: the first two mat_pal
+# hues ([231,76,60] red-dominant, [52,152,219] blue-dominant) visible
+w, h, get = load("p3dc")
+cnt = Counter()
+for y in range(h):
+    for x in range(0, w, 2):
+        cnt[get(x, y)] += 1
+cred = sum(n for (r, g, b), n in cnt.items()
+           if r > b + 40 and r > g + 60)
+cblue = sum(n for (r, g, b), n in cnt.items()
+            if b > r + 60 and b > g + 20)
+assert cred > 200, f"p3dc: only {cred} category-red px (sampled)"
+assert cblue > 200, f"p3dc: only {cblue} category-blue px (sampled)"
+print(f"p3dc: the category colors render ok (red {cred}, blue {cblue})")
+
+# p3dn: the explicit colors, C as a number scale (the ramp over the
+# entry range): the low-radius (blue) and the high-radius (red) ends
+# both visible
+w, h, get = load("p3dn")
+cnt = Counter()
+for y in range(h):
+    for x in range(0, w, 2):
+        cnt[get(x, y)] += 1
+nblue = sum(n for (r, g, b), n in cnt.items()
+            if b > r + 20 and b > g + 10)
+nred = sum(n for (r, g, b), n in cnt.items()
+           if r > b + 20 and r > g + 20)
+assert nblue > 200, f"p3dn: only {nblue} scale-low px (sampled)"
+assert nred > 200, f"p3dn: only {nred} scale-high px (sampled)"
+print(f"p3dn: the number-scale colors render ok (low {nblue}, high {nred})")
+
 # 3d: the orbit camera renders the lit sphere (the green default)
 w, h, get = load("3d")
 cnt = Counter()
@@ -168,7 +249,7 @@ assert mesh > 500, f"3d: only {mesh} mesh px (sampled)"
 print(f"3d: the orbit camera renders the sphere ok ({mesh} mesh px)")
 EOF
 if [ $? -ne 0 ]; then echo "FAIL: pixel validation"; exit 1; fi
-echo "ok: 5 scenarios pixel validation"
+echo "ok: 9 scenarios pixel validation"
 
 # the one-call shower: the initial 1024x640 frame and the 600x300
 # retained-scene live-resize redraw fired inside wait_key, both
@@ -229,5 +310,21 @@ if [ $RC -ne 0 ] || ! grep -q "examination: the drag rotated the camera" "$LOG/e
     exit 1
 fi
 echo "ok: graphics examination (the mouse drag rotates the orbit camera, esc ends the loop)"
-echo "PASS: graphics (5 scenarios: shapes/z-layering/layered plots/matrix/3d orbit; the one-call shower + the live resize redraw; the examination mode with the mouse rotation)"
+
+# the plot3d INTERACTIVE mode: a fake mouse drag (XTest) rotates the
+# orbit camera and a fake esc ends plot3d's examination loop; the
+# fixture self-asserts the camera angle followed the drag pixels
+PICATPATH="$SRC/lib:lib2" timeout 120 \
+    xvfb-run -a -s "-screen 0 1024x768x24" \
+    env __GLX_VENDOR_LIBRARY_NAME=mesa LIBGL_ALWAYS_SOFTWARE=1 \
+    "$PICAT" "$SRC/test/graphics_plot3d.pi" \
+    > "$LOG/plot3d.log" 2>&1
+RC=$?
+if [ $RC -ne 0 ] || ! grep -q "plot3d: the frame showed, the drag rotated the camera" "$LOG/plot3d.log"; then
+    echo "FAIL: graphics plot3d (rc=$RC, see $LOG/plot3d.log)"
+    tail -5 "$LOG/plot3d.log"
+    exit 1
+fi
+echo "ok: graphics plot3d (the one-call point plot, the mouse drag rotates, esc ends the loop)"
+echo "PASS: graphics (9 scenarios: shapes/z-layering/layered plots/matrix/polys/color specs/plot3d/category colors/number scale/3d orbit; the one-call shower + the live resize redraw; the examination and plot3d interactive modes with the mouse rotation)"
 exit 0

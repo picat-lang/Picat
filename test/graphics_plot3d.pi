@@ -1,0 +1,79 @@
+%% graphics_plot3d.pi -- a test fixture for lib2/graphics.pi's
+%% plot3d(X, Y, Z): fakes a mouse drag and an esc key with the XTest
+%% extension (queued in the X server; the plot3d examination loop
+%% drains them on its first poll), runs plot3d on a small helix, and
+%% self-asserts that
+%%   - the plot3d loop entered the perspective orbit camera (it sets
+%%     the pleasant start angle yaw 30, pitch 20, dist 22),
+%%   - the fake drag rotated the orbit camera (the yaw followed the
+%%     drag pixels: +100 px * 0.5 deg/px = +50 -> yaw ~80, the pitch
+%%     stayed at the start angle),
+%%   - the esc ended the loop (plot3d returned).
+%% Used by test/graphics_check.sh.
+%%
+%% The window is created FIRST (plot3d reuses the last window), so the
+%% fixture can park the X pointer and queue the events before the
+%% blocking call.  The window handle is RE-FETCHED after plot3d: every
+%% window() call returns a fresh deep copy of the window state (the
+%% global map stores a deep copy), so mutations made inside plot3d are
+%% only visible through a handle fetched after it.
+%%
+%% Run from the repo root (needs libXtst; headless under xvfb-run):
+%%   PICATPATH=lib:lib2 emu/picat test/graphics_plot3d.pi
+
+module graphics_plot3d.
+
+import graphics.
+import so.
+import util.
+
+main =>
+    _ = window(600, 400, "plot3d examination"),
+    % the X pointer starts wherever Xvfb put it: park it on the window
+    % first (a motion without button 1 is not delivered to the client,
+    % the server still moves the pointer)
+    so_open("libXtst.so.6", Xtst),
+    so_sym(Xtst, "XTestFakeMotionEvent", FMotion),
+    so_sym(Xtst, "XTestFakeButtonEvent", FButton),
+    so_sym(Xtst, "XTestFakeKeyEvent", FKey),
+    Dpy = winexists().get(dpy),
+    so_call(int, FMotion, [$p(Dpy), $i(0), $i(200), $i(200), $i(0)], _),
+    % the drag: press at (200,200), move +100 px right, release
+    so_call(int, FButton, [$p(Dpy), $i(1), $i(1), $i(0)], _),
+    so_call(int, FMotion, [$p(Dpy), $i(0), $i(300), $i(200), $i(0)], _),
+    so_call(int, FButton, [$p(Dpy), $i(1), $i(0), $i(0)], _),
+    % the esc key (X keycode 9) ends the plot3d examination loop
+    so_call(int, FKey, [$p(Dpy), $i(9), $i(1), $i(0)], _),
+    % a small deterministic helix; the ramp colors the spheres by z
+    N = 40,
+    X = new_array(N), Y = new_array(N), Z = new_array(N),
+    foreach (I in 1..N)
+        T = (I - 1) * 2 * math.pi / (N - 1),
+        X[I] := 3 * math.cos(T),
+        Y[I] := 3 * math.sin(T),
+        Z[I] := -3 + 6 * (I - 1) / (N - 1)
+    end,
+    % the drag rotates the orbit camera: 0.5 deg/pixel -> yaw 30+50;
+    % the esc ends the loop, so the call returns
+    plot3d(X, Y, Z),
+    Win = winexists(),
+    (Win.get(cam) == 'orbit' ->
+        true
+    ;
+        println("FAIL: plot3d did not enter the orbit camera"),
+        throw(abort)),
+    Yaw = Win.get(yaw),
+    Pitch = Win.get(pitch),
+    (abs(Yaw - 80.0) < 1.0 ->
+        true
+    ;
+        printf("FAIL: the drag did not rotate the camera (yaw %w, expected ~80)\n", Yaw),
+        throw(abort)),
+    (abs(Pitch - 20.0) < 1.0 ->
+        true
+    ;
+        printf("FAIL: the pitch moved without a vertical drag (pitch %w, expected ~20)\n", Pitch),
+        throw(abort)),
+    printf("plot3d: the frame showed, the drag rotated the camera (yaw %.0f, pitch %.0f) and esc ended the loop\n",
+           Yaw, Pitch),
+    winclose().

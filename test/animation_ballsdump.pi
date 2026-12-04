@@ -40,7 +40,9 @@ serve(N, W, H, Cap, OutFile) =>
     end,
 
     % the balls: random radius-aware positions, directions and speeds
-    anim_seed(),
+    % -- drawn from a FIXED seed, so the dumped frame after Cap frames
+    % is identical on every run and the pixel thresholds hold
+    _ = random(424242),
     Balls = new_array(N),
     foreach (I in 1..N)
         R1 = 12 + (I mod 4) * 3,

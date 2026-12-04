@@ -16,6 +16,15 @@
 %%             z=0 and orange at z=1, drawn over each other
 %%   mat    -- a matrix grid: numeric cells in the blue->red ramp and
 %%             symbol cells in the stable palette colors
+%%   poly   -- two 'poly' hand shapes, one rotated 90 degrees
+%%   color  -- the color spec forms: one disc per form (a 3-element
+%%             list, a 3-element tuple, a named kind, three ints)
+%%   p3d    -- the one-call 3D point plot (interactive = 0): a helix
+%%             of spheres colored by the z-height ramp
+%%   p3dc   -- the explicit colors: C as categories (three symbols
+%%             cycling, each keeps its stable palette color)
+%%   p3dn   -- the explicit colors: C as a number scale (the ramp
+%%             over the entry range)
 %%   3d     -- the perspective orbit camera and one sphere mesh
 
 module graphics_dump.
@@ -75,6 +84,72 @@ serve("poly", W, H, File) =>
     setz(0), color('blue'),
     _ = item(mesh('poly', Hand), W / 2, H / 2, 0.0, 200, 0),
     show(),
+    dump(File).
+
+% the color spec forms: one disc per form -- a 3-element LIST, a
+% 3-element TUPLE, a named kind and three ints -- four distinct
+% colors, so the pixel check proves every form compiles the same way
+serve("color", W, H, File) =>
+    _ = window(W, H, "live color specs"),
+    setz(0), color([180, 40, 40]),
+    disc(W // 5, H // 2, 55),
+    color({40, 40, 180}),
+    disc(2 * W // 5, H // 2, 55),
+    color('yellow'),
+    disc(3 * W // 5, H // 2, 55),
+    color(30, 160, 30),
+    disc(4 * W // 5, H // 2, 55),
+    show(),
+    dump(File).
+
+% the one-call 3D point plot (interactive = 0: show the frame and
+% return, so the dump sees the scene): a helix of 40 spheres colored
+% by the z-height ramp (blue low, red high)
+serve("p3d", W, H, File) =>
+    _ = window(W, H, "live plot3d"),
+    N = 40,
+    X = new_array(N), Y = new_array(N), Z = new_array(N),
+    foreach (I in 1..N)
+        T = (I - 1) * 2 * math.pi / (N - 1),
+        X[I] := 3 * math.cos(T),
+        Y[I] := 3 * math.sin(T),
+        Z[I] := -3 + 6 * (I - 1) / (N - 1)
+    end,
+    plot3d(X, Y, Z, new_map([interactive = 0])),
+    dump(File).
+
+% the explicit colors: C as categories (three symbols cycling -- each
+% term keeps its stable palette color) and C as a number scale (the
+% ramp over the entry range, the matrix cells' code)
+serve("p3dc", W, H, File) =>
+    _ = window(W, H, "live plot3d categories"),
+    N = 40,
+    X = new_array(N), Y = new_array(N), Z = new_array(N),
+    C = new_array(N),
+    Syms = ['a', 'b', 'c'],
+    foreach (I in 1..N)
+        T = (I - 1) * 2 * math.pi / (N - 1),
+        X[I] := 3 * math.cos(T),
+        Y[I] := 3 * math.sin(T),
+        Z[I] := -3 + 6 * (I - 1) / (N - 1),
+        C[I] := Syms[(I - 1) mod 3 + 1]
+    end,
+    plot3d(X, Y, Z, C, new_map([interactive = 0])),
+    dump(File).
+
+serve("p3dn", W, H, File) =>
+    _ = window(W, H, "live plot3d scale"),
+    N = 40,
+    X = new_array(N), Y = new_array(N), Z = new_array(N),
+    C = new_array(N),
+    foreach (I in 1..N)
+        T = (I - 1) * 2 * math.pi / (N - 1),
+        X[I] := 3 * math.cos(T),
+        Y[I] := 3 * math.sin(T),
+        Z[I] := -3 + 6 * (I - 1) / (N - 1),
+        C[I] := math.sqrt(X[I] * X[I] + Y[I] * Y[I])
+    end,
+    plot3d(X, Y, Z, C, new_map([interactive = 0])),
     dump(File).
 
 serve(Scenario, _W, _H, _File) =>

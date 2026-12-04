@@ -123,18 +123,18 @@ tour(N, Pace, Limit, File) =>
     % the domain heat map: four blue shades, the lighter the more
     % options the square still had when decided (the mesh ids are
     % ints: they round-trip through the global map)
-    color(Win, 150, 180, 230),
+    color(Win, [150, 180, 230]),
     Dom8 = mesh(Win, 'square', 1.0),
-    color(Win, 115, 150, 215),
+    color(Win, [115, 150, 215]),
     Dom6 = mesh(Win, 'square', 1.0),
-    color(Win, 85, 120, 195),
+    color(Win, [85, 120, 195]),
     Dom4 = mesh(Win, 'square', 1.0),
-    color(Win, 60, 90, 170),
+    color(Win, [60, 90, 170]),
     Dom2 = mesh(Win, 'square', 1.0),
     % the visited squares go green
-    color(Win, 58, 118, 58),
+    color(Win, [58, 118, 58]),
     GreenV = mesh(Win, 'square', 1.0),
-    color(Win, 230, 90, 30),
+    color(Win, [230, 90, 30]),
     Knight = mesh(Win, 'disc', 1.0),
     % the edge lines: one thin-rect 'poly' mesh (a line from the
     % origin pointing right, unit length, ~2 px wide) -- all knight
@@ -143,7 +143,7 @@ tour(N, Pace, Limit, File) =>
     % binding points its edge's item at the destination
     Len = sqrt(5.0) * S,
     T = 1.0 / Len,
-    color(Win, 200, 160, 60),
+    color(Win, [200, 160, 60]),
     LineSpr = mesh(Win, 'poly',
                    [[0.0, 0.0 - T], [1.0, 0.0 - T], [1.0, T], [0.0, T]]),
 

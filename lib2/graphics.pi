@@ -50,12 +50,19 @@
  *                                   clamped to [-9, 9] (the ortho box is
  *                                   [-10, 10]); default 0.0.  HIGHER z
  *                                   PAINTS ON TOP in the top view.
- *   color(R, G, B)          -- the color; default (0,170,70)
- *   color(Kind)             -- a named color: 'red' 'green' 'blue'
+ *   color(Spec)             -- the color; default (0,170,70).
+ *                                   Spec is a 3-element LIST [R, G, B],
+ *                                   a 3-element TUPLE {R, G, B}, or a
+ *                                   named kind: 'red' 'green' 'blue'
  *                                   'yellow' 'cyan' 'magenta' 'white'
  *                                   'black' 'gray' 'lgray' 'dgray'
  *                                   'steel' 'orange' 'purple' 'teal'
- *                                   'brown'
+ *                                   'brown'.  The list is the form the
+ *                                   palettes already produce, so a
+ *                                   color can be passed straight
+ *                                   through (color(Win, Pal[C + 1]));
+ *                                   color(R, G, B) (three ints) also
+ *                                   works.
  *   width(Px)               -- the line width for lines and plots
  *                                   (default 1; > 1 draws a quad ribbon,
  *                                   because glLineWidth takes a GLfloat
@@ -128,6 +135,25 @@
  *                                   or the WM close ends it; the
  *                                   drag ROTATES the scene the whole
  *                                   time, a resize re-renders live
+ *   plot3d(X, Y, Z) / plot3d(X, Y, Z, Opts)
+ *       -- the one-call 3D point plot: render the points
+ *          (X[I], Y[I], Z[I]) as spheres colored by a z-height ramp
+ *          (the data normalized into the world box, the shape kept),
+ *          show one frame and run the interactive examination (the
+ *          mouse drag rotates the orbit camera, esc/q or the WM close
+ *          ends it and the call returns).  Opts: title (the window
+ *          title), size (the sphere half-size; default shrinks with
+ *          the point count), interactive = 0 (show the frame and
+ *          RETURN without the loop, for composing items before
+ *          examination()).
+ *   plot3d(X, Y, Z, C) / plot3d(X, Y, Z, C, Opts)
+ *       -- the same with explicit colors: C is a list/array of the
+ *          same length as X, Y and Z; each entry colors its point --
+ *          a NUMBER takes the ramp scale over its own range (the
+ *          matrix cells' ramp), an RGB spec (a 3-element list or
+ *          tuple) passes straight through, any other term is a
+ *          category and takes a stable palette color (the same term
+ *          always keeps its color, the matrix symbol palette).
  *   mesh(Kind, Size) = Id   -- compile a mesh display list with
  *                                   the current color baked in: Kind in
  *                                   {'sphere', 'wire_cube'}
@@ -341,15 +367,24 @@ setz(Z) =>
     put(Win, zcur, Zc),
     put(get_global_map(), graphics_last_win, Win).
 
-color(R, G, B) =>
-    Win = window(),
-    put(Win, colr, R), put(Win, colg, G), put(Win, colb, B),
-    put(get_global_map(), graphics_last_win, Win).
+% the color spec: a 3-element LIST [R, G, B], a 3-element TUPLE
+% {R, G, B}, or a named kind ('red', 'steel', ...) -- the list is the
+% form the palettes and the ramp helpers already produce, so a color
+% can be passed straight through (color(Win, Pal[C + 1]))
+color([R, G, B]) => color_rgb(R, G, B).
+color({R, G, B}) => color_rgb(R, G, B).
 
 color(Kind) =>
     T = color_table(),
     RGB = T.get(Kind, [0,170,70]),
-    color(RGB[1], RGB[2], RGB[3]).
+    color_rgb(RGB[1], RGB[2], RGB[3]).
+
+color(R, G, B) => color_rgb(R, G, B).
+
+color_rgb(R, G, B) =>
+    Win = window(),
+    put(Win, colr, R), put(Win, colg, G), put(Win, colb, B),
+    put(get_global_map(), graphics_last_win, Win).
 
 width(Px) =>
     Win = window(),
@@ -571,6 +606,156 @@ examination() =>
     % re-store the loop's mutated handle: the global map keeps a deep
     % copy (a snapshot), so the drag's camera turns survive it
     put(get_global_map(), graphics_last_win, Win).
+
+% ---------- the one-call 3D point plot ----------
+
+% render the points (X[I], Y[I], Z[I]) as a 3D point cloud -- spheres
+% colored by a z-height ramp -- show one frame and turn on the
+% interactive examination: the mouse drag rotates the orbit camera,
+% esc/q or the WM close ends it and the call returns
+plot3d(X, Y, Z) =>
+    plot3d(X, Y, Z, new_map()).
+
+% the shared setup: a fresh scene, the orbit camera at the pleasant
+% start angle, the data normalized into the world box (centered per
+% axis, scaled uniformly, so the cloud keeps its shape and the largest
+% extent fills the box)
+plot3d_open(Win, X, Y, Z) = [Xc, Yc, Zc, F, N] =>
+    gl3d_poll(Win),
+    put(Win, scene, []),
+    put(Win, cam, 'orbit'),
+    gl3d_set_camera(Win, 30.0, 20.0, 22.0),
+    Xmin = min(X), Xmax = max(X),
+    Ymin = min(Y), Ymax = max(Y),
+    Zmin = min(Z), Zmax = max(Z),
+    Xc = (Xmin + Xmax) / 2,
+    Yc = (Ymin + Ymax) / 2,
+    Zc = (Zmin + Zmax) / 2,
+    Half = max([Xmax - Xmin, Ymax - Ymin, Zmax - Zmin]) / 2,
+    if Half > 1.0e-12 then
+        F = 4.0 / Half
+    else
+        F = 1.0
+    end,
+    N = X.length.
+
+% the sphere half-size: default shrinks with the point count, so a
+% dense cloud stays readable
+plot3d_size(N, Opts) = Size =>
+    Size = get(Opts, size,
+               cond(N > 1000, 0.12, cond(N > 200, 0.2,
+                    cond(N > 50, 0.3, 0.45)))).
+
+% the shared tail: re-store, render, show, then the interactive
+% examination (the mouse drag rotates the orbit camera, esc/q or the
+% WM close ends it)
+plot3d_loop(Win, Opts) =>
+    put(get_global_map(), graphics_last_win, Win),
+    render(Win),
+    gl3d_show(Win),
+    if get(Opts, interactive, 1) != 0 then
+        put(Win, quit, 0),
+        Done = new_array(1),
+        Done[1] := 0,
+        while (Done[1] =:= 0)
+            gl3d_poll(Win),
+            if gl3d_quit(Win) then
+                Done[1] := 1
+            else
+                render(Win),
+                gl3d_show(Win)
+            end
+        end,
+        % re-store the loop's mutated handle: the global map keeps a
+        % deep copy (a snapshot), so the drag's camera turns survive it
+        put(get_global_map(), graphics_last_win, Win)
+    end.
+
+% the z-height coloring: the points as spheres, one mesh per ramp
+% bucket, each point picking the bucket by its z (the map(Opts) guard
+% keeps this opts form apart from the color form below, like the
+% item() integer(Id) guard)
+plot3d(X, Y, Z, Opts), map(Opts) =>
+    Win = window(get(Opts, title, "picat graphics")),
+    [Xc, Yc, Zc, F, N] = plot3d_open(Win, X, Y, Z),
+    Size = plot3d_size(N, Opts),
+    B = 6,
+    Meshes = new_array(B),
+    foreach (K in 0..B - 1)
+        color(Win, mat_ramp((K + 0.5) / B, 0.0, 1.0)),
+        Meshes[K + 1] := mesh(Win, 'sphere', Size)
+    end,
+    Zmin = min(Z), Zmax = max(Z),
+    Zr = Zmax - Zmin,
+    foreach (I in 1..N)
+        Px = (X[I] - Xc) * F,
+        Py = (Y[I] - Yc) * F,
+        Pz = (Z[I] - Zc) * F,
+        if Zr > 1.0e-12 then
+            Ti = (Z[I] - Zmin) / Zr
+        else
+            Ti = 0.5
+        end,
+        Kb = min(B - 1, floor(Ti * B)),
+        _ = item(Win, Meshes[Kb + 1], Px, Py, Pz, 1.0)
+    end,
+    plot3d_loop(Win, Opts).
+
+% the explicit colors: C is a list/array of the same length as X, Y
+% and Z; each entry colors its point -- a NUMBER takes the ramp scale
+% over its own range (the same 3-stop ramp the matrix cells use), an
+% RGB spec (a 3-element list or tuple) passes straight through, any
+% other term is a category and takes a stable palette color (the same
+% term always keeps its color, the matrix symbol palette)
+plot3d(X, Y, Z, C) =>
+    plot3d(X, Y, Z, C, new_map()).
+
+plot3d(X, Y, Z, C, Opts) =>
+    Win = window(get(Opts, title, "picat graphics")),
+    [Xc, Yc, Zc, F, N] = plot3d_open(Win, X, Y, Z),
+    Size = plot3d_size(N, Opts),
+    B = 6,
+    Cnums = [Ci : Ci in C, number(Ci)],
+    if Cnums != [] then
+        Cmin = min(Cnums), Cmax = max(Cnums)
+    else
+        Cmin = 0.0, Cmax = 0.0
+    end,
+    Cache = new_map(),
+    foreach (I in 1..N)
+        Ci = C[I],
+        if number(Ci) then
+            if Cmax > Cmin then
+                Ti = (Ci - Cmin) / (Cmax - Cmin)
+            else
+                Ti = 0.5
+            end,
+            Kb = min(B - 1, floor(Ti * B)),
+            Key = Kb,
+            RGB = mat_ramp((Kb + 0.5) / B, 0.0, 1.0)
+        elseif Ci = [_, _, _] then
+            Key = Ci,
+            RGB = Ci
+        elseif Ci = {_, _, _} then
+            Key = Ci,
+            RGB = [Ci[1], Ci[2], Ci[3]]
+        else
+            Key = Ci,
+            RGB = mat_pal(Win, Ci)
+        end,
+        if Cache.has_key(Key) then
+            Id = Cache.get(Key)
+        else
+            color(Win, RGB),
+            Id = mesh(Win, 'sphere', Size),
+            Cache.put(Key, Id)
+        end,
+        Px = (X[I] - Xc) * F,
+        Py = (Y[I] - Yc) * F,
+        Pz = (Z[I] - Zc) * F,
+        _ = item(Win, Id, Px, Py, Pz, 1.0)
+    end,
+    plot3d_loop(Win, Opts).
 
 % compile a mesh display list with the CURRENT color baked in
 mesh(Kind, Size) = Id =>
@@ -1201,13 +1386,21 @@ setz(Win, Z) =>
               cond(Z < zmin(), zmin(), Z * 1.0)),
     put(Win, zcur, Zc).
 
-color(Win, R, G, B) =>
+% the color spec: a 3-element LIST [R, G, B], a 3-element TUPLE
+% {R, G, B}, or a named kind ('red', 'steel', ...)
+color(Win, [R, G, B]) =>
+    put(Win, colr, R), put(Win, colg, G), put(Win, colb, B).
+
+color(Win, {R, G, B}) =>
     put(Win, colr, R), put(Win, colg, G), put(Win, colb, B).
 
 color(Win, Kind) =>
     T = color_table(),
     RGB = T.get(Kind, [0,170,70]),
     color(Win, RGB[1], RGB[2], RGB[3]).
+
+color(Win, R, G, B) =>
+    put(Win, colr, R), put(Win, colg, G), put(Win, colb, B).
 
 width(Win, Px) =>
     put(Win, lw, Px).

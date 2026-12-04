@@ -69,10 +69,13 @@ The design replaces the per-library window bookkeeping of
 
 - `setz(Z)` — the layer for the subsequent draws, clamped to
   [-9, 9]; default 0.0. HIGHER z PAINTS ON TOP in the top view.
-- `color(R, G, B)` / `color(Kind)` — the color; the named
-  kinds: 'red' 'green' 'blue' 'yellow' 'cyan' 'magenta' 'white'
-  'black' 'gray' 'lgray' 'dgray' 'steel' 'orange' 'purple' 'teal'
-  'brown'. Default (0,170,70).
+- `color(Spec)` — the color, where `Spec` is a 3-element LIST
+  `[R,G,B]`, a 3-element TUPLE `{R,G,B}`, or a named kind: 'red'
+  'green' 'blue' 'yellow' 'cyan' 'magenta' 'white' 'black' 'gray'
+  'lgray' 'dgray' 'steel' 'orange' 'purple' 'teal' 'brown'. Default
+  (0,170,70). The list is the form the palettes and the ramp helpers
+  already produce, so a color can be passed straight through
+  (`color(Win, Pal[C + 1])`). `color(R, G, B)` (three ints) also works.
 - `width(Px)` — the line width for lines and plots (default 1;
   > 1 draws a quad ribbon, because `glLineWidth` takes a GLfloat the
   FFI cannot marshal).
@@ -130,6 +133,27 @@ ACCUMULATE until `clear`):**
   render / show until esc/q or the WM close ends it. The mouse drag
   ROTATES the scene the whole time; a resize re-renders live. The way
   to LOOK at a scene interactively.
+- `plot3d(X, Y, Z)` / `plot3d(X, Y, Z, Opts)` — THE one-call 3D
+  point plot: renders the points `(X[I], Y[I], Z[I])` as spheres
+  colored by a z-height ramp (the same 3-stop blue→white→red ramp the
+  matrix uses; the data is centered per axis and scaled uniformly, so
+  the cloud keeps its shape and the largest extent fills the world
+  box), shows one frame and enters the interactive examination — the
+  mouse drag rotates the orbit camera, esc/q or the WM close ends it
+  and the call returns. Opts: `title` (the window title),
+  `size` (the sphere half-size; the default shrinks with the point
+  count: >50 → 0.3, >200 → 0.2, >1000 → 0.12, else 0.45),
+  `interactive = 0` (show the frame and RETURN without the loop, for
+  composing items before calling `examination()`).
+- `plot3d(X, Y, Z, C)` / `plot3d(X, Y, Z, C, Opts)` — the same with
+  explicit colors: `C` is a list/array of the same length as X, Y and
+  Z, and each entry colors its point — a NUMBER takes the ramp scale
+  over its own range (the matrix cells' ramp: blue at the low end,
+  near-white at the middle, red at the high end), an RGB spec (a
+  3-element list `[R,G,B]` or tuple `{R,G,B}`) passes straight
+  through, and any other term is a category that takes a stable
+  palette color (the same term always keeps its color — the matrix
+  symbol palette, 12 hues darkened once used up).
 - `mesh(Kind, Size) = Id` — compile a mesh display list with the
   current color baked in: Kind in {'sphere', 'wire_cube'}.
 - `item(Id, X, Y, Z) = It` / `item(Id, X, Y, Z, S) = It` —
@@ -173,8 +197,10 @@ therefore holds the window returned by `window(W, H)` and passes it to
 every command; the same names with the window as the FIRST argument
 operate on that object:
 
-- `setz(Win, Z)` / `color(Win, R, G, B)` / `color(Win, Kind)` /
-  `width(Win, Px)` / `clear(Win)` — the defaults, on the held window.
+- `setz(Win, Z)` / `color(Win, Spec)` / `width(Win, Px)` /
+  `clear(Win)` — the defaults, on the held window; the color `Spec`
+  is a list `[R,G,B]`, a tuple `{R,G,B}` or a named kind (three ints,
+  `color(Win, R, G, B)`, also works).
 - `mesh(Win, Kind, Size) = Id` /
   `item(Win, Id, X, Y, Z[, S[, A]]) = It` — meshes and instances added
   to the held window's scene, so `show(Win)` sees later `put/3`
@@ -252,19 +278,25 @@ wait_key().                    % all three drawn in the window
 ## Tests and validation
 
 - [test/graphics_dump.pi](../test/graphics_dump.pi) — the deterministic dump
-  fixture (the scenarios shapes/z/plots/mat/3d).
+  fixture (the scenarios shapes/z/plots/mat/poly/color/p3d/p3dc/p3dn/3d).
 - [test/graphics_oncall.pi](../test/graphics_oncall.pi) — the one-call shower
   + the X-FFI resize, the retained-scene redraw inside
   `wait_key`.
-- [test/graphics_check.sh](../test/graphics_check.sh) — runs both under
+- [test/graphics_check.sh](../test/graphics_check.sh) — runs the fixtures under
   xvfb-run (llvmpipe) and validates the rendered pixels: the top-view
   shape positions, the z layering (the disc over the rect), both plot
-  layers, the matrix grid and its stable symbol colors, the orbit
+  layers, the matrix grid and its stable symbol colors, the rotated
+  polygons, the four color spec forms, the plot3d ramp-colored helix,
+  the plot3d category colors and the plot3d number scale, the orbit
   sphere, and both frames of the resize redraw.
 - [test/graphics_examination.pi](../test/graphics_examination.pi) —
   the examination mode: a fake mouse drag (the XTest extension)
   rotates the orbit camera and a fake esc ends the loop; self-asserts
   the camera angle followed the drag pixels.
+- [test/graphics_plot3d.pi](../test/graphics_plot3d.pi) — the plot3d
+  interactive mode: a fake mouse drag rotates the orbit camera and a
+  fake esc ends plot3d's loop; self-asserts the camera angle followed
+  the drag pixels and that the call returned.
 - [test/graphics_smoke.pi](../test/graphics_smoke.pi) — the smoke: every
   command of the library in one run.
 

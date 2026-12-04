@@ -145,7 +145,7 @@ positions, and the three hands are convex unit-space polygons (a
 `'poly'` mesh: `mesh(Win, 'poly', Verts) = Id` with the vertices
 pointing right from the origin, e.g. the second hand
 `[[-0.18,-0.012],[1.0,0.0],[1.0,0.012],[-0.18,0.012]]`; the color is
-the current `color(Win, R, G, B)` when the mesh is compiled).  The
+the current `color(Win, [R, G, B])` when the mesh is compiled).  The
 hand item maps are mutated per frame:
 
 * the item map has an `a` field = the rotation in degrees (0 =
@@ -667,7 +667,7 @@ the window as the FIRST argument operate on that object:
 
 ```picat
 Win = window(W, H),
-color(Win, Cr, Cg, Cb),
+color(Win, [80, 160, 90]),
 Id = mesh(Win, 'disc', 1.0),
 It = item(Win, Id, X, Y, 0.0, R),
 while (not quit(Win))
@@ -711,6 +711,9 @@ records below are how it got there), and the FFI plumbing is
   ("Predicate or function is not defined contiguously") — the two
   styles are kept apart by an `integer(Id)` guard on the id-first
   clauses, with all the clauses of each arity adjacent.
+* **A float literal needs its decimal point**: `H > 1e-12` fails
+  with "primary expression expected before if" (the tokenizer splits
+  `1e-12` into `1` and the atom `e`) — write `1.0e-12`.
 
 ## The legacy libraries (the test fixtures)
 
