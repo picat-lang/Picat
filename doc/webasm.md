@@ -36,8 +36,11 @@ summarizes the feature; the full build/run documentation is in
     keeps inserting four spaces.  The candidates depend on the
     context: a plain word draws from the buffer, the built-ins and the
     *imported* modules' exports; `import ` + a prefix completes from
-    the importable modules; `cp.s` + Tab completes only from cp's
-    exports; the input view from the buffer words only;
+    the importable modules (`aspic_runtime`, not its stage-1 template
+    `aspic_runtime_template`); `cp.s` + Tab completes only from cp's
+    exports; a dot whose left side is not an imported module is an
+    object call (`"abc".len`, `A.map(to_int)`) and completes from the
+    dot-callable pool; the input view from the buffer words only;
   - **input.txt as argument**: a Run writes the input editor's content
     into the virtual file system under the argument-named path, so the
     program reads it with the regular Picat file predicates

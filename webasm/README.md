@@ -71,11 +71,21 @@ Prerequisites:
   - `import ` + a prefix: the **importable modules** only — the
     standard libs, the modules the editor declares, and the `.pi`
     files preloaded at the wasm FS root (the wasm loader finds module
-    sources in the CWD, not in `/lib2`);
+    sources in the CWD, not in `/lib2`); `aspic_runtime` is offered
+    instead of its stage-1 template `aspic_runtime_template` (the
+    two-phase ASP execution generates `/aspic_runtime.pi` from the
+    template at run time);
   - a **module-qualified word** (`cp.s` + Tab): the exports of that
     module only — the curated map for the standard compiled-in libs
     (`cp`, `sat`, `util`, `io`), else the heads scanned from the
     module's own `.pi` source in the FS;
+  - an **object's dot-call** (`"abc".le` + Tab, `A.ma` + Tab): the
+    dot in Picat is the functional call, so a dot whose left side is
+    not an imported module is an object, not a module — the
+    completion offers the dot-callable predicates and functions (the
+    `METHOD_POOL` list in the page, grounded in the
+    basic/util/io/fp head lists); a chain
+    (`"abc".split(",").le`) completes its last segment the same way;
   - the **input file view**: the buffer words only.
   With no candidate, Tab keeps inserting four spaces.  Any typing,
   caret move or blur drops the completion session; Escape clears it.

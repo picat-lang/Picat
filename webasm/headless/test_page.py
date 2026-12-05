@@ -258,6 +258,62 @@ def main():
               page.input_value("#editor").endswith("jsonx.json_emit"),
               repr(page.input_value("#editor")))
 
+        print("methodcomp:")
+        page.fill("#editor", 'main => "abc".le')
+        page.evaluate(
+            "var e = document.getElementById('editor');"
+            "e.setSelectionRange(e.value.length, e.value.length);"
+            "e.focus()")
+        page.keyboard.press("Tab")
+        check("a string object completes from the dot-callable pool",
+              page.input_value("#editor") == 'main => "abc".len',
+              repr(page.input_value("#editor")))
+        page.fill("#editor", "main => A.ma")
+        page.evaluate(
+            "var e = document.getElementById('editor');"
+            "e.setSelectionRange(e.value.length, e.value.length);"
+            "e.focus()")
+        page.keyboard.press("Tab")
+        check("a variable object completes from the dot-callable pool",
+              page.input_value("#editor") == "main => A.map",
+              repr(page.input_value("#editor")))
+        page.fill("#editor", 'main => "abc".split(",").le')
+        page.evaluate(
+            "var e = document.getElementById('editor');"
+            "e.setSelectionRange(e.value.length, e.value.length);"
+            "e.focus()")
+        page.keyboard.press("Tab")
+        check("a chain's last segment completes from the pool",
+              page.input_value("#editor") == 'main => "abc".split(",").len',
+              repr(page.input_value("#editor")))
+        page.fill("#editor", "import cp.\nmain => cp.s")
+        page.evaluate(
+            "var e = document.getElementById('editor');"
+            "e.setSelectionRange(e.value.length, e.value.length);"
+            "e.focus()")
+        page.keyboard.press("Tab")
+        check("an imported module stays module-qualified",
+              page.input_value("#editor").endswith("cp.scc"),
+              repr(page.input_value("#editor")))
+        page.fill("#editor", "import aspic_r")
+        page.evaluate(
+            "var e = document.getElementById('editor');"
+            "e.setSelectionRange(e.value.length, e.value.length);"
+            "e.focus()")
+        page.keyboard.press("Tab")
+        check("aspic_runtime is in the import list",
+              page.input_value("#editor") == "import aspic_runtime",
+              repr(page.input_value("#editor")))
+        page.fill("#editor", "import aspic_runtime_t")
+        page.evaluate(
+            "var e = document.getElementById('editor');"
+            "e.setSelectionRange(e.value.length, e.value.length);"
+            "e.focus()")
+        page.keyboard.press("Tab")
+        check("aspic_runtime_template is not in the import list",
+              page.input_value("#editor") == "import aspic_runtime_t    ",
+              repr(page.input_value("#editor")))
+
         print("runswitch:")
         page.fill("#editor", "main => println(1).")
         page.fill("#argsbox", "")   # no args: the run calls main/0
@@ -289,7 +345,7 @@ def main():
               + ", ".join(failures) + ")")
         sys.exit(1)
     print("PASS: page test (boot/autosave/input editor/input file/"
-          "open/tabcomp/modcomp/runswitch)")
+          "open/tabcomp/modcomp/methodcomp/runswitch)")
 
 
 if __name__ == "__main__":

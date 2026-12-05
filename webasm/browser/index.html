@@ -712,18 +712,44 @@ var MODULE_EXPORTS = {
        'write_byte','write_char','write_char_code','writef','writeln']
 };
 
+/* the dot-callable predicates and functions: in Picat the dot is the
+   functional call -- "abc".len, A.map(to_int) -- so a dot whose left
+   side is not an imported module is an object, and the completion on
+   its right comes from this pool of first-argument calls (grounded in
+   the basic/util/io/fp head lists) */
+var METHOD_POOL = ['abs','append','apply','arity','atom','atom_chars',
+  'atom_codes','avg','bind','call','callv','ceil','chr','comp','compose',
+  'copy_term','count_all','delete','delete_all','drop','find','find_all',
+  'findall','first','flatten','float','floor','fold','get','has_key',
+  'hash_code','head','heap_is_empty','heap_pop','heap_push','heap_size',
+  'heap_to_list','heap_top','insert','insert_ordered','int','integer',
+  'join','keys','last','len','length','lowercase','map','map_to_list',
+  'max','member','membchk','min','mod','name','nextto','nth',
+  'number_chars','number_codes','once','permutation','prod','put','real',
+  'reduce','rem','remove_dups','replace','reverse','round','second',
+  'select','size','slice','sort','sort_down','sort_down_remove_dups',
+  'sort_remove_dups','split','sqrt','strip','subsumes','sum','tail',
+  'take','to_array','to_atom','to_codes','to_float','to_fstring',
+  'to_hex_string','to_int','to_integer','to_list','to_lowercase',
+  'to_number','to_oct_string','to_real','to_string','to_uppercase',
+  'transpose','uppercase','values','zip'];
+
 /* the importable modules: the standard libs, the modules the editor
    declares, and the .pi files preloaded at the wasm FS root (the wasm
-   loader finds module sources in the CWD, not in /lib2) */
+   loader finds module sources in the CWD, not in /lib2).  Exception:
+   aspic_runtime_template is the stage-1 template, not an importable
+   module -- the two-phase ASP execution generates /aspic_runtime.pi
+   from it at run time, so the completion offers aspic_runtime even
+   before the first run. */
 function importableModules() {
-  var mods = { cp: 1, sat: 1, util: 1, io: 1 }, m;
+  var mods = { cp: 1, sat: 1, util: 1, io: 1, aspic_runtime: 1 }, m;
   var re = /^\s*module\s+([A-Za-z_]\w*)\s*\./gm;
   while ((m = re.exec(editor.value))) mods[m[1]] = 1;
   if (M) {
     try {
       M.FS.readdir('/').forEach(function (f) {
         var mm = f.match(/^([A-Za-z_]\w*)\.pi$/);
-        if (mm) mods[mm[1]] = 1;
+        if (mm && mm[1] !== 'aspic_runtime_template') mods[mm[1]] = 1;
       });
     } catch (e) {}
   }
@@ -746,12 +772,23 @@ function moduleExports(mod) {
 }
 
 /* what the caret is completing: an import's module name, a
-   module-qualified predicate (cp.s -> only cp's exports), or a plain
-   word */
+   module-qualified predicate (cp.s -> only cp's exports), an object's
+   predicate or function ("abc".l -> the dot-callable pool; the dot in
+   Picat is the functional call, so a dot whose left side is not an
+   imported module is an object, and a chain like
+   "abc".split(",").le completes its last segment from the pool), or a
+   plain word */
 function completionContext(start) {
   var before = editor.value.slice(Math.max(0, start - 200), start);
   var m = before.match(/([A-Za-z_]\w*)\.$/);
-  if (m) return { kind: 'qualified', mod: m[1] };
+  if (m) {
+    if (importableModules().indexOf(m[1]) >= 0)
+      return { kind: 'qualified', mod: m[1] };
+    return { kind: 'method' };
+  }
+  /* a dot whose left side is not a bare atom: a computed object
+     ("abc".split(",").le, A[1].fi) is still a method call */
+  if (/[)"'\]]\.$/.test(before)) return { kind: 'method' };
   if (/\bimport\s+$/.test(before)) return { kind: 'import' };
   return { kind: 'plain' };
 }
@@ -762,6 +799,8 @@ function candidatesFor(prefix, ctx) {
     importableModules().forEach(function (x) { words[x] = 1; });
   } else if (ctx.kind === 'qualified') {
     moduleExports(ctx.mod).forEach(function (x) { words[x] = 1; });
+  } else if (ctx.kind === 'method') {
+    METHOD_POOL.forEach(function (x) { words[x] = 1; });
   } else {
     while ((m = re.exec(editor.value)) !== null) words[m[0]] = 1;
     if (editMode === 'src') {
