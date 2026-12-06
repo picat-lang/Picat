@@ -10,8 +10,9 @@
               without them main/0; an argument naming an existing file
               makes its content available to the program under its
               name (the playground's input.txt flow)
-     runtime  "auto" | "native" | "wasm" -- overrides the picat.runtime
-              setting for this launch
+      runtime  "auto" | "native" | "wasm" ("webasm" is accepted as an
+               alias) -- overrides the picat.runtime setting for this
+               launch
      noDebug  VS Code sets it for Run Without Debugging (Ctrl+F5):
               without it the native runtime is started with -d (the
               tracer)
@@ -21,9 +22,14 @@
    the live trace and the streaming output of a debug session. */
 'use strict';
 
+/* "webasm" is accepted as an alias of "wasm" (a natural spelling) */
+function normMode(mode) {
+  return mode === 'webasm' ? 'wasm' : mode;
+}
+
 function resolveLaunch(config, host) {
   config = config || {};
-  const mode = config.runtime || host.settings('runtime') || 'auto';
+  const mode = normMode(config.runtime || host.settings('runtime') || 'auto');
   const explicit = host.settings('nativePath') || '';
   const trace = !config.noDebug;
   const program = config.program;

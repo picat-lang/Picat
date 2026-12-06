@@ -86,6 +86,17 @@ r = resolveLaunch({ program: 'x.pi', runtime: 'wasm' }, HOST_NATIVE);
 check('the config runtime overrides the setting',
       r.kind === 'wasm', JSON.stringify(r));
 
+r = resolveLaunch({ program: 'x.pi', runtime: 'webasm' }, HOST_NATIVE);
+check('the "webasm" alias forces the wasm runtime',
+      r.kind === 'wasm', JSON.stringify(r));
+
+r = resolveLaunch({ program: 'x.pi' }, {
+  which: () => '/repo/picat', settings: (k) => k === 'runtime' ? 'webasm' : null,
+  dist: () => '/repo/vscode-picat/vendor', runnerPath: () => 'r'
+});
+check('the "webasm" alias in the setting forces the wasm runtime',
+      r.kind === 'wasm', JSON.stringify(r));
+
 console.log('config errors:');
 r = resolveLaunch({ args: [] }, HOST_NATIVE);
 check('a launch without a program is an error', !!r.error, r.error);

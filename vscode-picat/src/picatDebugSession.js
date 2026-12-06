@@ -160,12 +160,12 @@ function whichPicat() {
   }
 }
 
-/* the run's working directory: the file's workspace folder (so a
-   relative CLI argument and the program's relative file predicates
-   resolve against the folder the user works in) */
+/* the run's working directory: the file's own folder, exactly like
+   the native CLI run from that folder (so a relative CLI argument and
+   the program's relative file predicates resolve against the folder
+   the file lives in) */
 function cwdFor(file) {
-  const f = vscode.workspace.getWorkspaceFolder(vscode.Uri.file(file));
-  return (f && f.uri.fsPath) || path.dirname(file);
+  return path.dirname(file);
 }
 
 function wasmDist() {

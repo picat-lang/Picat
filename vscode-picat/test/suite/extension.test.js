@@ -126,6 +126,60 @@ async function main() {
   termSub.dispose();
   fsMod.rmSync(tmp, { recursive: true, force: true });
 
+  /* the F5 keybinding path (workbench.action.debug.start): the launch
+     configuration resolves from the opened folder's launch.json, the
+     program is the active editor's file, the tracer session starts
+     (the native runtime under -d) and is then stopped (Shift+F5) */
+  const ws = (vscode.workspace.workspaceFolders || [])[0] ?
+             vscode.workspace.workspaceFolders[0].uri.fsPath : undefined;
+  assert.ok(ws, 'the test window has a workspace folder');
+  const helloDoc = await vscode.workspace.openTextDocument(
+    vscode.Uri.file(path.join(ws, 'hello.pi')));
+  await vscode.window.showTextDocument(helloDoc);
+  let startSeen = false, stopSeen = false;
+  const f5Start = vscode.debug.onDidStartDebugSession(() => { startSeen = true; });
+  const f5Stop = vscode.debug.onDidTerminateDebugSession(() => { stopSeen = true; });
+  await vscode.commands.executeCommand('workbench.action.debug.start');
+  for (let i = 0; i < 60 && !startSeen; i++) {
+    await new Promise((r) => setTimeout(r, 500));
+  }
+  assert.ok(startSeen, 'F5 (debug.start) starts the picat debug session');
+  await vscode.commands.executeCommand('workbench.action.debug.stop');
+  for (let i = 0; i < 60 && !stopSeen; i++) {
+    await new Promise((r) => setTimeout(r, 500));
+  }
+  f5Start.dispose();
+  f5Stop.dispose();
+  assert.ok(stopSeen, 'Shift+F5 (debug.stop) stops the session');
+
+  /* the Ctrl+F5 keybinding path (workbench.action.debug.run): the
+     program runs without a tracer, to termination */
+  const readerDoc = await vscode.workspace.openTextDocument(
+    vscode.Uri.file(path.join(ws, 'reader.pi')));
+  await vscode.window.showTextDocument(readerDoc);
+  let runDone = false, runOut = '';
+  const runSub = vscode.debug.onDidTerminateDebugSession(() => { runDone = true; });
+  const runTracker = vscode.debug.registerDebugAdapterTrackerFactory('picat', {
+    createDebugAdapterTracker() {
+      return { onDidSendMessage: (m) => {
+        if (m.type === 'event' && m.event === 'output' &&
+            m.body && m.body.category === 'stdout') {
+          runOut += m.body.output;
+        }
+      } };
+    }
+  });
+  await vscode.commands.executeCommand('workbench.action.debug.run');
+  for (let i = 0; i < 120 && !runDone; i++) {
+    await new Promise((r) => setTimeout(r, 500));
+  }
+  runSub.dispose();
+  runTracker.dispose();
+  assert.ok(runDone, 'Ctrl+F5 (debug.run) runs the program to termination');
+  assert.ok(runOut.includes('1'),
+            'the Ctrl+F5 run read the relative file: ' +
+            JSON.stringify(runOut.slice(0, 120)));
+
   console.log('PASS: extension test (activation, language, completion)');
 }
 

@@ -147,7 +147,8 @@ function picatVersion(cmd) {
 
 async function detectRuntime() {
   const cfg = vscode.workspace.getConfiguration('picat');
-  const mode = cfg.get('runtime', 'auto');
+  let mode = cfg.get('runtime', 'auto');
+  if (mode === 'webasm') mode = 'wasm';   /* a natural alias */
   const explicit = cfg.get('nativePath', '');
   let cmd = explicit || null;
   if (!cmd && mode !== 'wasm') cmd = await whichPicat();
@@ -202,12 +203,12 @@ async function runFile() {
   }
 }
 
-/* the working directory of a run: the file's workspace folder, so a
-   relative CLI argument (e.g. "input.txt") and the program's relative
-   file predicates resolve against the folder the user works in */
+/* the working directory of a run: the file's own folder, exactly like
+   the native CLI run from that folder (so a relative CLI argument,
+   e.g. "input.txt", and the program's relative file predicates
+   resolve against the folder the file lives in) */
 function cwdFor(file) {
-  const f = vscode.workspace.getWorkspaceFolder(vscode.Uri.file(file));
-  return (f && f.uri.fsPath) || path.dirname(file);
+  return path.dirname(file);
 }
 
 function runNative(argv) {
