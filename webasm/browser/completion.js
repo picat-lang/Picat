@@ -11,18 +11,24 @@
   'use strict';
 
   /* the common Picat names: built-ins, keywords, directives (buffer
-     words usually carry the file-specific ones) */
+     words usually carry the file-specific ones).  The keywords are
+     the emu's own completion list (emu/getline.c gl_keywords):
+     import include module end_module table tablemode index external
+     foreach foreach_from while do end once if then elseif else catch
+     finally throw try -- plus main (the conventional entry
+     predicate). */
   var WORD_POOL = [
     'abort','abs','all_different','all_distinct','append','atom',
     'atom_to_string','between','catch','ceiling','close','compare',
     'concat','cond','copy_term','cos','count','cputime','delete',
-    'delete_all','drop','element','else','elseif','end','exp',
-    'file_bytes','file_terms','findall','floor','foreach','format',
+    'delete_all','do','drop','element','else','elseif','end',
+    'end_module','exp','external','file_bytes','file_terms','findall',
+    'finally','floor','foreach','foreach_from','format',
     'get','ground','halt','has_key','if','import','in','include',
-    'indomain','indomain_max','indomain_mid','indomain_random',
+    'index','indomain','indomain_max','indomain_mid','indomain_random',
     'indomain_split','integer','items','keys','labeling','labeling_ff',
-    'labeling_ffc','last','length','list','log','map','max','member',
-    'min','mod','module','msort','msortd','new_array','new_map',
+    'labeling_ffc','last','length','list','log','main','map','max',
+    'member','min','mod','module','msort','msortd','new_array','new_map',
     'new_string','nl','nonvar','nth','number','number_to_string',
     'numlist','of','once','open','parse_term','permutation','print',
     'printf','println','put',
@@ -30,9 +36,10 @@
     'read_real','real','rem','reverse','round','satisfy','see','select',
     'solve','solve_all','sort','sortd','split','sqrt','string',
     'string_term','stringify','sublist','substring','sum','tab','take',
-    'tan','term_str','table','throw','time','time2','to_lowercase',
-    'to_uppercase','tokens','transpose','trim','tuple','unzip','values',
-    'var','walltime','while','write','writef','zip'
+    'tablemode','tan','term_str','table','then','throw','time','time2',
+    'to_lowercase',
+    'to_uppercase','tokens','transpose','trim','try','tuple','unzip',
+    'values','var','walltime','while','write','writef','zip'
   ];
 
   /* the exports of the standard compiled-in libs (curated from their
