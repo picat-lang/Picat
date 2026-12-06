@@ -28,8 +28,11 @@
     ],
     "commands": [
       { "command": "picat.run", "title": "Picat: Run File", "icon": "$(play)" },
+      { "command": "picat.debugFile", "title": "Picat: Debug File" },
       { "command": "picat.showOutput", "title": "Picat: Show Output" },
-      { "command": "picat.selectRuntime", "title": "Picat: Select Runtime" }
+      { "command": "picat.selectRuntime", "title": "Picat: Select Runtime" },
+      { "command": "picat.addWatch", "title": "Picat: Add Watch" },
+      { "command": "picat.toggleWatches", "title": "Picat: Toggle Watches" }
     ],
     "menus": {
       "editor/title": [
@@ -38,12 +41,29 @@
           "group": "navigation",
           "when": "resourceLangId == picat"
         }
+      ],
+      "editor/context": [
+        {
+          "command": "picat.addWatch",
+          "when": "resourceLangId == picat",
+          "group": "9_picat"
+        },
+        {
+          "command": "picat.toggleWatches",
+          "when": "resourceLangId == picat",
+          "group": "9_picat"
+        }
       ]
     },
     "keybindings": [
       {
         "command": "picat.run",
         "key": "ctrl+alt+r",
+        "when": "editorTextFocus && resourceLangId == picat"
+      },
+      {
+        "command": "picat.debugFile",
+        "key": "ctrl+alt+d",
         "when": "editorTextFocus && resourceLangId == picat"
       }
     ],

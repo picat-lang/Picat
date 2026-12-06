@@ -38,6 +38,32 @@ the same candidate logic.
     (`ELECTRON_RUN_AS_NODE`, so no system node is needed).
   The output (stdout, stderr, a `[finished in X ms, status N]` line)
   goes to the "Picat" output channel.
+* **debugging**: `Picat: Debug File` (Ctrl+Alt+D) starts **Picat's own
+  tracer** in the integrated terminal with the `-d` flag and
+  `PICAT_NO_ERRHOOK=1` (the ERRHOOK build buffers stderr until exit,
+  which would hide the live trace).  This needs a native `picat` on
+  the PATH -- the webassembly runtime has no interactive tracer.  The
+  tracer commands (from `lib/sys.pi`):
+  | command | meaning |
+  |---|---|
+  | (enter) / `c` | creep: step to the next call |
+  | `l` | leap: run until the next spy point |
+  | `s` | skip: run to the end of the current call |
+  | `r` | retry: go back to the last choice point |
+  | `a` | abort the run |
+  Each stop prints the current goal **with its variables bound**, which
+  is the variable inspection the native runtime offers.
+* **the watch helper** -- debug output without hand-written printlns:
+  right-click on a selected term (or on a variable under the caret) →
+  `Picat: Add Watch` inserts `println(TERM),` on the next line,
+  respecting the comma rules (a line ending with `.` moves its period
+  down; comment, clause-head or stray lines are refused).  The
+  inserted line is tagged with a trailing `% @watch`, and
+  `Picat: Toggle Watches` (also in the right-click menu) comments or
+  uncomments every tagged line with comma repair, so the file stays
+  syntactically valid through the round trip.  Known limitation: a
+  watch placed after the last goal of a clause does not run if that
+  goal fails -- add the watch on an earlier goal.
 * a **status bar** item showing the active runtime; clicking it (or
   `Picat: Select Runtime`) switches between `auto` (native if on the
   PATH, else webassembly), `native` and `wasm`.
@@ -67,22 +93,99 @@ the same candidate logic.
 
 ## Install
 
-The extension needs its `vendor/` directory, which is generated from
-the repo (not committed): build the webasm dist first (run `make` in
-`../webasm/`, which needs emsdk), then run `make` in this folder -- it
-copies the shared completion engine and the webassembly dist into
-`vendor/`.
+The packaged extension is `picat-0.1.0.vsix` (a VSIX -- a zip with the
+extension inside).  One-time setup: the VSIX is not committed to the
+repo, it is built from it; if you already have a `picat-*.vsix` file,
+skip to step 3.
 
-* **from the folder**: copy this folder (with `vendor/`) into your
-  extensions directory (`~/.vscode/extensions/`) and restart VS Code,
-  or open this folder in VS Code and press F5 to run it in a
-  development window;
-* **from a VSIX** (when packaged): `npx @vscode/vsce package` produces
-  `picat-0.1.0.vsix`, then `code --install-extension picat-0.1.0.vsix`.
+### 1. Build the VSIX from this repo (once)
+
+```bash
+# a. build the webassembly dist (needs emsdk on the PATH; skip if
+#    ../webasm/dist/picat.js already exists)
+cd webasm && make && cd ..
+
+# b. copy the shared completion engine + the wasm dist into vendor/
+#    (also runs the test suites)
+cd vscode-picat && make
+
+# c. package the VSIX (needs network access for npx to fetch vsce)
+make package        # -> picat-0.1.0.vsix
+```
+
+### 2. What you need
+
+* VS Code 1.70 or newer;
+* for the webassembly fallback nothing else (the wasm runtime is
+  inside the VSIX; the extension spawns it with the VS Code node, so
+  no system node is needed);
+* a native `picat` on the PATH is optional: when present it is used
+  for running and debugging, otherwise the webassembly runtime runs
+  the programs.
+
+### 3. Install the VSIX
+
+Pick one of the two ways:
+
+**with the command line** (the `code` CLI ships with VS Code):
+
+```bash
+code --install-extension picat-0.1.0.vsix
+```
+
+(install for VS Code Insiders with `code-insiders --install-extension
+picat-0.1.0.vsix`; a different binary, e.g. VSCodium, has its own CLI
+name).
+
+**with the UI:**
+
+1. start VS Code;
+2. open the Extensions view (the `Ctrl+Shift+X` / `Cmd+Shift+X` icon
+   in the activity bar, or View → Extensions);
+3. open the view's `...` menu (top right of the Extensions view) and
+   pick **Install from VSIX...**;
+4. select the `picat-0.1.0.vsix` file;
+5. reload VS Code when prompted.
+
+### 4. Verify
+
+1. open any `.pi` file (or create one) -- the language shows as
+   "Picat" in the status bar;
+2. a `Picat: native` or `Picat: webassembly` item appears on the
+   right of the status bar;
+3. type `main => pri` and press Tab (or Ctrl+Space): the completion
+   offers `print`, `printf`, `println`;
+4. `Picat: Run File` (the play button in the editor title bar, or
+   Ctrl+Alt+R) runs the file; the output goes to the "Picat" output
+   channel (View → Output → Picat).
+
+### Uninstall
+
+Extensions view → find "Picat" → Uninstall (or
+`code --uninstall-extension picat-experimental.picat`).
+
+### Troubleshooting
+
+* **the completion does not offer the Picat names**: the file is not
+  recognized as Picat -- check that the file extension is `.pi` and
+  that the status bar shows "Picat" (click it to set the language by
+  hand);
+* **`Picat: webassembly` but the run says "no webassembly dist"**:
+  the VSIX was built without `vendor/` (step 1b) -- rebuild it, or
+  set `picat.wasmDistPath` to a webasm dist directory;
+* **`Picat: Debug File` says it needs a native picat**: debugging
+  uses the native tracer only -- install a native `picat` or put its
+  path in `picat.nativePath`.
+
+### Developer install (no VSIX)
+
+Open this folder in VS Code and press F5: the extension runs in a
+development window (needs `make` to have produced `vendor/` first).
+
 
 ## Tests
 
-`make test` runs both suites (plain node):
+`make test` runs the three suites (plain node):
 
 * `test/completion_test.js` -- the shared engine's contexts (the same
   scenarios the playground's page test exercises): plain words, the
@@ -93,7 +196,11 @@ copies the shared completion engine and the webassembly dist into
 * `test/runner_test.js` -- hello-world through the webassembly runner
   (needs `vendor/`) and through the native picat when one is on the
   PATH, including the `main/1`-with-arguments semantics and the
-  file-as-argument flow.
+  file-as-argument flow;
+* `test/watches_test.js` -- the watch helper's comma rules: the
+  insertion after a `,`-line and after the last goal (the period moves
+  down), the refusals (comment, clause head, empty term), and the
+  comment/uncomment round trip with comma repair.
 
 `make test-ui` runs the end-to-end test in a real VS Code (headless
 under xvfb): the extension activates, the picat language registers,

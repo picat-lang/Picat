@@ -73,3 +73,27 @@ project). Nothing here is vendored code; the project builds on the Picat
   (0 = ran fine, 1 = the main goal failed outright) and the
   `picat -v` version line ("Picat experimental, built on ... commit
   XXXX") for the runtime detection.
+
+## Debugging helpers (vscode-picat, second round)
+
+- `Picat: Debug File` (src/extension.js debugFile()) wraps the NATIVE
+  tracer: `picat -d file.pi` in the integrated terminal.  Verified in
+  the source: emu/init.c case 'd' sets dg_flag_word = DG_FLAG_DEBUG
+  (the tracer on from the start); lib/sys.pi exposes the Picat-level
+  commands (debug/nodebug/notrace/trace/spy/nospy); the tracer traffic
+  is stderr and emu/err_hook.c buffers stderr until exit, so the
+  session sets PICAT_NO_ERRHOOK=1 (the capture's own opt-out).  No new
+  C code; no Debug Adapter Protocol.
+- `src/watches.js` is the watch-helper text surgery, pure and
+  unit-tested (test/watches_test.js): a watch is a tagged debug
+  println (trailing "% @watch") inserted after the current line with
+  the comma rules of a Picat clause body (a "."-ending line moves its
+  period down; comment/clause-head/stray lines refused), and
+  toggleWatches comments/uncomments every tagged line with comma
+  repair (a commented last-goal watch turns the previous goal's ","
+  into "." and back).  Original code written for this project.
+- Coverage (instrumenting clauses, executed vs not-executed lines) was
+  analyzed and NOT implemented: compiled clauses do not carry source
+  line numbers (emu/dis.c:107 -- num_line is about bytecode
+  addresses), so the lightweight route would be program
+  instrumentation reusing the aspic two-phase rewriting pattern.

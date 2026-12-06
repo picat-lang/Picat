@@ -16,6 +16,7 @@ const vscode = require('vscode');
 const path = require('path');
 const fs = require('fs');
 const cp = require('child_process');
+const watches = require('./watches');
 
 let out = null;        /* the "Picat" output channel */
 let status = null;     /* the status bar item */
@@ -38,8 +39,11 @@ function activate(context) {
 
   context.subscriptions.push(
     vscode.commands.registerCommand('picat.run', runFile),
+    vscode.commands.registerCommand('picat.debugFile', debugFile),
     vscode.commands.registerCommand('picat.showOutput', () => out.show(true)),
-    vscode.commands.registerCommand('picat.selectRuntime', selectRuntime));
+    vscode.commands.registerCommand('picat.selectRuntime', selectRuntime),
+    vscode.commands.registerCommand('picat.addWatch', addWatch),
+    vscode.commands.registerCommand('picat.toggleWatches', toggleWatchesCmd));
 
   context.subscriptions.push(vscode.workspace.onDidChangeWorkspaceFolders(refreshPiFiles));
 
@@ -201,9 +205,88 @@ function runNative(argv) {
   });
 }
 
+/* debugging: Picat's own tracer, started with -d, in the integrated
+   terminal (interactive).  Trace traffic is stderr and the ERRHOOK
+   build buffers stderr until exit, so the session sets
+   PICAT_NO_ERRHOOK=1 (the capture's own opt-out).  Needs a native
+   picat: the webassembly runtime has no interactive tracer. */
+async function debugFile() {
+  const ed = vscode.window.activeTextEditor;
+  if (!ed || ed.document.languageId !== 'picat') {
+    vscode.window.showWarningMessage('Picat: open a .pi file to debug it.');
+    return;
+  }
+  if (!runtime) await detectRuntime();
+  if (runtime.kind !== 'native') {
+    vscode.window.showWarningMessage(
+      'Picat: debugging needs a native picat on the PATH ' +
+      '(the webassembly runtime has no interactive tracer).');
+    return;
+  }
+  await ed.document.save();
+  const file = ed.document.uri.fsPath;
+  const term = vscode.window.createTerminal({ name: 'Picat debug' });
+  term.show();
+  const env = process.platform === 'win32'
+    ? 'set PICAT_NO_ERRHOOK=1 && ' : 'PICAT_NO_ERRHOOK=1 ';
+  term.sendText(env + shellish(runtime.cmd) + ' -d ' + shellish(file));
+}
+
+/* ---- the watch helper -------------------------------------------------
+   A watch is a debug println inserted after the current line instead
+   of a manually written one; the text surgery (comma rules, tags) is
+   in watches.js, pure and unit-tested. */
+
+function addWatch() {
+  const ed = vscode.window.activeTextEditor;
+  if (!ed || ed.document.languageId !== 'picat') {
+    vscode.window.showWarningMessage('Picat: open a .pi file to add a watch.');
+    return;
+  }
+  const sel = ed.selection;
+  let term;
+  if (sel.isEmpty) {
+    /* the identifier under the caret */
+    const text = ed.document.getText();
+    const offset = ed.document.offsetAt(sel.active);
+    let start = offset;
+    while (start > 0 && /[A-Za-z0-9_]/.test(text.charAt(start - 1))) start--;
+    term = text.slice(start, offset);
+  } else {
+    term = ed.document.getText(sel).replace(/\s+/g, ' ').trim();
+  }
+  const idx = sel.active.line;
+  const lines = ed.document.getText().split(/\r?\n/);
+  const res = watches.addWatch(lines, idx, term);
+  if (res.error) {
+    vscode.window.showWarningMessage('Picat: ' + res.error);
+    return;
+  }
+  const cur = lines[idx];
+  const newTwo = res.lines[idx] + '\n' + res.lines[idx + 1];
+  ed.edit((b) => b.replace(ed.document.lineAt(idx).range, newTwo));
+}
+
+function toggleWatchesCmd() {
+  const ed = vscode.window.activeTextEditor;
+  if (!ed || ed.document.languageId !== 'picat') {
+    vscode.window.showWarningMessage('Picat: open a .pi file to toggle watches.');
+    return;
+  }
+  const lines = ed.document.getText().split(/\r?\n/);
+  const res = watches.toggleWatches(lines);
+  if (!res.n) {
+    vscode.window.showInformationMessage('Picat: no watches in this file.');
+    return;
+  }
+  ed.edit((b) => b.replace(
+    new vscode.Range(ed.document.positionAt(0),
+                     ed.document.positionAt(ed.document.getText().length)),
+    res.lines.join('\n')));
+}
+
 /* the wasm fallback: a node child (ELECTRON_RUN_AS_NODE, so no system
-   node is needed) driving the bundled dist through runner-wasm.js */
-function wasmDist() {
+   node is needed) driving the bundled dist through runner-wasm.js */function wasmDist() {
   const cfg = vscode.workspace.getConfiguration('picat');
   const p = cfg.get('wasmDistPath', '');
   if (p && fs.existsSync(path.join(p, 'picat.js'))) return p;
