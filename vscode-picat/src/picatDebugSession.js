@@ -36,7 +36,12 @@ class PicatDebugSession {
 
   /* ---- the DAP plumbing ------------------------------------------------ */
   _fire(msg) { msg.seq = this.seq++; this._emitter.fire(msg); }
-  _event(name, body) { this._fire(Object.assign({ type: 'event', seq: 0, event: name }, body)); }
+  /* DAP events carry their fields nested under "body" */
+  _event(name, body) {
+    this._fire(body
+      ? { type: 'event', seq: 0, event: name, body: body }
+      : { type: 'event', seq: 0, event: name });
+  }
   _ok(request, body) {
     this._fire({ type: 'response', seq: 0, request_seq: request.seq,
                  success: true, command: request.command, body: body || {} });
@@ -97,11 +102,13 @@ class PicatDebugSession {
     }
     const env = Object.assign({}, process.env, res.env);
     if (res.kind === 'native') {
-      this.child = cp.spawn(res.cmd, res.argv, { env: env });
+      this.child = cp.spawn(res.cmd, res.argv,
+                            { env: env, cwd: cwdFor(config.program) });
     } else {
       this.child = cp.spawn(process.execPath,
         [res.runner].concat(res.argv),
-        { env: Object.assign(env, { ELECTRON_RUN_AS_NODE: '1' }) });
+        { env: Object.assign(env, { ELECTRON_RUN_AS_NODE: '1' }),
+          cwd: cwdFor(config.program) });
     }
     this._event('process', { name: res.kind + ' picat', isLocalProcess: true,
                              systemProcessId: this.child.pid });
@@ -151,6 +158,14 @@ function whichPicat() {
   } catch (e) {
     return null;
   }
+}
+
+/* the run's working directory: the file's workspace folder (so a
+   relative CLI argument and the program's relative file predicates
+   resolve against the folder the user works in) */
+function cwdFor(file) {
+  const f = vscode.workspace.getWorkspaceFolder(vscode.Uri.file(file));
+  return (f && f.uri.fsPath) || path.dirname(file);
 }
 
 function wasmDist() {

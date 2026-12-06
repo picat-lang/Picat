@@ -202,10 +202,18 @@ async function runFile() {
   }
 }
 
+/* the working directory of a run: the file's workspace folder, so a
+   relative CLI argument (e.g. "input.txt") and the program's relative
+   file predicates resolve against the folder the user works in */
+function cwdFor(file) {
+  const f = vscode.workspace.getWorkspaceFolder(vscode.Uri.file(file));
+  return (f && f.uri.fsPath) || path.dirname(file);
+}
+
 function runNative(argv) {
   const t0 = Date.now();
   out.appendLine('$ picat ' + argv.map(shellish).join(' '));
-  const p = cp.spawn(runtime.cmd, argv);
+  const p = cp.spawn(runtime.cmd, argv, { cwd: cwdFor(argv[0]) });
   p.stdout.on('data', (d) => out.append(d.toString()));
   p.stderr.on('data', (d) => out.append(d.toString()));
   p.on('error', (e) => out.appendLine('cannot run ' + runtime.cmd + ': ' + e.message));
@@ -316,7 +324,8 @@ function runWasm(file, args) {
   const env = Object.assign({}, process.env, { ELECTRON_RUN_AS_NODE: '1' });
   out.appendLine('$ picat (webassembly) ' + shellish(file) + ' ' +
                  args.map(shellish).join(' '));
-  const p = cp.spawn(process.execPath, [runner, dist, file].concat(args), { env: env });
+  const p = cp.spawn(process.execPath, [runner, dist, file].concat(args),
+                     { env: env, cwd: cwdFor(file) });
   p.stdout.on('data', (d) => out.append(d.toString()));
   p.stderr.on('data', (d) => out.append(d.toString()));
   p.on('error', (e) => out.appendLine('cannot run the wasm runtime: ' + e.message));

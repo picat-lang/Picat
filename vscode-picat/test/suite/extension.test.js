@@ -85,8 +85,45 @@ async function main() {
   for (let i = 0; i < 120 && !done; i++) {
     await new Promise((r) => setTimeout(r, 500));
   }
-  termSub.dispose();
   assert.ok(done, 'the picat debug session ran the program to termination');
+
+  /* a file in the launch folder as a relative CLI argument: the child
+     runs in the file's folder, so the program reads it relatively
+     (a run with arguments calls main/1, so the fixture is main(_)) */
+  let captured = '';
+  let msgCount = 0;
+  const trackerSub = vscode.debug.registerDebugAdapterTrackerFactory('picat', {
+    createDebugAdapterTracker() {
+      return { onDidSendMessage: (m) => {
+        msgCount++;
+        if (m.type === 'event' && m.event === 'output' &&
+            m.body && m.body.category === 'stdout') {
+          captured += m.body.output;
+        }
+      } };
+    }
+  });
+  fsMod.writeFileSync(path.join(tmp, 'input.txt'), 'a line\n');
+  fsMod.writeFileSync(path.join(tmp, 'reader.pi'),
+    'import util.\nmain(_) => println(len(read_file_lines("input.txt"))).\n');
+  let done2 = false;
+  const termSub2 = vscode.debug.onDidTerminateDebugSession(() => { done2 = true; });
+  await vscode.debug.startDebugging(undefined, {
+    type: 'picat', request: 'launch', name: 'e2e-relative',
+    program: path.join(tmp, 'reader.pi'), args: ['input.txt'],
+    noDebug: true, runtime: 'auto'
+  });
+  for (let i = 0; i < 120 && !done2; i++) {
+    await new Promise((r) => setTimeout(r, 500));
+  }
+  termSub2.dispose();
+  trackerSub.dispose();
+  assert.ok(done2, 'the relative-argument launch ran to termination');
+  assert.ok(msgCount > 0, 'the tracker saw ' + msgCount + ' messages');
+  assert.ok(captured.includes('1'),
+            'the program read the relative CLI argument: ' +
+            JSON.stringify(captured.slice(0, 120)));
+  termSub.dispose();
   fsMod.rmSync(tmp, { recursive: true, force: true });
 
   console.log('PASS: extension test (activation, language, completion)');
