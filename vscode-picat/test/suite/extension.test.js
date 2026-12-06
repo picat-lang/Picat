@@ -1,0 +1,74 @@
+/* The end-to-end extension test, driven by @vscode/test-electron with
+   the VS Code that is installed on this machine (headless under
+   xvfb).  Asserts: the extension activates, the picat language is
+   registered, and the completion provider (the shared engine) answers
+   a real completion request on a .pi document.  Launched by
+   run_extension_test.js. */
+'use strict';
+const assert = require('assert');
+const path = require('path');
+const vscode = require('vscode');
+
+async function main() {
+  /* the extension activates on language:picat */
+  const ext = vscode.extensions.getExtension('picat-experimental.picat');
+  assert.ok(ext, 'the extension is installed');
+  await ext.activate();
+  assert.ok(ext.isActive, 'the extension activates');
+
+  /* the picat language is registered */
+  const langs = await vscode.languages.getLanguages();
+  assert.ok(langs.includes('picat'), 'the picat language is registered');
+
+  /* the completion provider answers a real request: type "pri" in a
+     .pi buffer and ask for completions */
+  const doc = await vscode.workspace.openTextDocument({
+    language: 'picat',
+    content: 'main => pri'
+  });
+  const ed = await vscode.window.showTextDocument(doc);
+  const pos = new vscode.Position(0, doc.getText().length);
+  const list = await vscode.commands.executeCommand(
+    'vscode.executeCompletionItemProvider', doc.uri, pos);
+  const labels = (list.items || []).map((i) => i.label);
+  assert.ok(labels.includes('print') && labels.includes('printf') &&
+            labels.includes('println'),
+            'the plain-word completion offers the pool: ' +
+            JSON.stringify(labels.slice(0, 8)));
+
+  /* the import context: the importable modules only */
+  const doc2 = await vscode.workspace.openTextDocument({
+    language: 'picat',
+    content: 'import c'
+  });
+  await vscode.window.showTextDocument(doc2);
+  const pos2 = new vscode.Position(0, doc2.getText().length);
+  const list2 = await vscode.commands.executeCommand(
+    'vscode.executeCompletionItemProvider', doc2.uri, pos2);
+  const labels2 = (list2.items || []).map((i) => i.label);
+  assert.ok(labels2.includes('common_constr') || labels2.includes('cp'),
+            'the import completion offers the modules: ' +
+            JSON.stringify(labels2.slice(0, 8)));
+
+  /* the object-dot method context */
+  const doc3 = await vscode.workspace.openTextDocument({
+    language: 'picat',
+    content: 'main => "abc".le'
+  });
+  await vscode.window.showTextDocument(doc3);
+  const pos3 = new vscode.Position(0, doc3.getText().length);
+  const list3 = await vscode.commands.executeCommand(
+    'vscode.executeCompletionItemProvider', doc3.uri, pos3);
+  const labels3 = (list3.items || []).map((i) => i.label);
+  assert.ok(labels3.includes('len'),
+            'the object-dot completion offers the method pool: ' +
+            JSON.stringify(labels3.slice(0, 8)));
+
+  await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
+  await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
+  await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
+
+  console.log('PASS: extension test (activation, language, completion)');
+}
+
+exports.run = main;

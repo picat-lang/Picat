@@ -311,11 +311,13 @@ $(STAGE)/kissat/kis_%.o: $(STAGE)/kissat/src/%.c
 
 # ---- link -------------------------------------------------------------
 $(DIST)/picat.js: $(STAGE)/stamp $(OBJS) browser/index.html \
+                  browser/completion.js \
                   $(wildcard examples/*) $(DATA_SRC) $(ASPICTOOLS) \
                   $(LIB_PRELOAD_FILES) $(JSONX_PI_FILES) $(GIT_STAMP)
 	mkdir -p $(DIST)
 	$(EMCC) $(CFLAGS) $(OBJS) $(EMFLAGS) -o $@
 	sed 's/__PICAT_BUILD_ID__/$(BUILD_ID)/g' browser/index.html > $(DIST)/index.html
+	cp browser/completion.js $(DIST)/completion.js
 
 serve: $(DIST)/picat.js
 	@echo "serving $(DIST) on http://localhost:8000 (Ctrl-C to stop)"

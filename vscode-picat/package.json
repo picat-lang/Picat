@@ -1,0 +1,85 @@
+{
+  "name": "picat",
+  "displayName": "Picat",
+  "description": "Editing and running Picat code: a native `picat` on the PATH is used when present (main or experimental), otherwise the webassembly runtime; the tab completion is the engine shared with the webasm playground",
+  "version": "0.1.0",
+  "publisher": "picat-experimental",
+  "license": "SEE LICENSE IN ../LICENSE",
+  "repository": { "type": "git", "url": "https://github.com/picat-lang/Picat" },
+  "engines": { "vscode": "^1.70.0" },
+  "categories": ["Programming Languages"],
+  "activationEvents": ["onLanguage:picat"],
+  "main": "./src/extension.js",
+  "contributes": {
+    "languages": [
+      {
+        "id": "picat",
+        "aliases": ["Picat", "picat"],
+        "extensions": [".pi"],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "picat",
+        "scopeName": "source.picat",
+        "path": "./syntaxes/picat.tmLanguage.json"
+      }
+    ],
+    "commands": [
+      { "command": "picat.run", "title": "Picat: Run File", "icon": "$(play)" },
+      { "command": "picat.showOutput", "title": "Picat: Show Output" },
+      { "command": "picat.selectRuntime", "title": "Picat: Select Runtime" }
+    ],
+    "menus": {
+      "editor/title": [
+        {
+          "command": "picat.run",
+          "group": "navigation",
+          "when": "resourceLangId == picat"
+        }
+      ]
+    },
+    "keybindings": [
+      {
+        "command": "picat.run",
+        "key": "ctrl+alt+r",
+        "when": "editorTextFocus && resourceLangId == picat"
+      }
+    ],
+    "configuration": {
+      "title": "Picat",
+      "properties": {
+        "picat.runtime": {
+          "type": "string",
+          "enum": ["auto", "native", "wasm"],
+          "default": "auto",
+          "description": "Which runtime runs the program: auto prefers a native `picat` on the PATH and falls back to the bundled webassembly runtime; native and wasm force one."
+        },
+        "picat.nativePath": {
+          "type": "string",
+          "default": "",
+          "description": "Full path to a native picat binary, overriding the PATH lookup."
+        },
+        "picat.wasmDistPath": {
+          "type": "string",
+          "default": "",
+          "description": "Path to a webasm dist directory (picat.js + picat.wasm + picat.data), overriding the bundled copy in vendor/."
+        },
+        "picat.runArgs": {
+          "type": "array",
+          "items": { "type": "string" },
+          "default": [],
+          "description": "Arguments after the file name, exactly like the native command line: a run with arguments calls main/1, without them main/0; an argument naming an existing file makes its content available to the program under that name."
+        }
+      }
+    },
+    "configurationDefaults": {
+      "[picat]": {
+        "editor.tabCompletion": "on",
+        "editor.tabSize": 4,
+        "editor.insertSpaces": true
+      }
+    }
+  }
+}

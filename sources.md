@@ -41,3 +41,35 @@ project). Nothing here is vendored code; the project builds on the Picat
   emu/picat build, not an external binary
 - clingo 5.8.2 (available in the environment; used by
   `aspic/test/clingo_examples.py` as a cross-check of example solutions)
+
+## VS Code extension (vscode-picat/)
+
+- The completion engine is SHARED with the webasm playground: extracted
+  verbatim into `webasm/browser/completion.js` (the pools, the context
+  detection, the candidate logic; parameterized hosts), loaded by both
+  the page (`<script src="completion.js">`, copied to dist by the
+  Makefile) and the extension (`vendor/completion.js`, copied by
+  vscode-picat/make).
+- `vscode-picat/src/extension.js` and `src/runner-wasm.js` are original
+  code written for this project, using:
+  - the VS Code Extension API (CompletionItemProvider, languages,
+    grammars, configuration, commands, StatusBar) — documented at
+    https://code.visualstudio.com/api;
+  - `editor.tabCompletion` (contributed "on" for .pi via
+    configurationDefaults) for the shell-style Tab cycling;
+  - the wasm run protocol of the playground's browser/index.html
+    (FS write /user_code.pi with the module line retargeted,
+    browser_boot('/lib2'), browser_rerun(args), the tty fsync flush,
+    browser_lint);
+  - the emscripten `locateFile` option so the node child loads
+    picat.data from the dist directory;
+  - `ELECTRON_RUN_AS_NODE=1` + process.execPath to run the wasm runner
+    without a system node.
+- Verification tools: @vscode/test-electron (the installed VS Code
+  1.96.2 binary at /usr/share/code/code, headless under xvfb with
+  XDG_RUNTIME_DIR set), @vscode/vsce for the VSIX packaging, and the
+  native picat on the PATH for the native-runtime tests.
+- Native picat exit codes probed for the runner's parity mapping
+  (0 = ran fine, 1 = the main goal failed outright) and the
+  `picat -v` version line ("Picat experimental, built on ... commit
+  XXXX") for the runtime detection.

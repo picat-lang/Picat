@@ -1,0 +1,236 @@
+/* Picat extension: editing and running Picat code.
+   - The tab completion is the engine shared with the webasm
+     playground (webasm/browser/completion.js, copied into vendor/ by
+     the extension's make): the same pools, the same four contexts
+     (plain / import / module-qualified / object-dot method), the same
+     candidate logic.  Tab cycling comes from VS Code's
+     editor.tabCompletion setting, contributed "on" for .pi files.
+   - The runtime: a native `picat` on the PATH (main or experimental)
+     runs the active file as a child process when present; otherwise
+     the bundled webassembly runtime (vendor/picat.js + picat.wasm +
+     picat.data) runs it in a node child, driven by runner-wasm.js
+     with the same protocol the browser page uses. */
+'use strict';
+
+const vscode = require('vscode');
+const path = require('path');
+const fs = require('fs');
+const cp = require('child_process');
+
+let out = null;        /* the "Picat" output channel */
+let status = null;     /* the status bar item */
+let runtime = null;    /* { kind: 'native', cmd, version } | { kind: 'wasm' } */
+let engine = null;     /* the shared completion engine */
+let wsPiFiles = [];    /* workspace .pi file basenames (module completion) */
+
+function activate(context) {
+  out = vscode.window.createOutputChannel('Picat');
+  status = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 60);
+  status.command = 'picat.selectRuntime';
+  context.subscriptions.push(out, status);
+
+  engine = loadEngine();
+  refreshPiFiles();
+
+  context.subscriptions.push(
+    vscode.languages.registerCompletionItemProvider(
+      { language: 'picat' }, complete, '.'));
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('picat.run', runFile),
+    vscode.commands.registerCommand('picat.showOutput', () => out.show(true)),
+    vscode.commands.registerCommand('picat.selectRuntime', selectRuntime));
+
+  context.subscriptions.push(vscode.workspace.onDidChangeWorkspaceFolders(refreshPiFiles));
+
+  detectRuntime();
+}
+
+function deactivate() {}
+
+/* ---- the shared completion engine ------------------------------------ */
+
+function loadEngine() {
+  try {
+    return require(path.join(__dirname, '..', 'vendor', 'completion.js'));
+  } catch (e) {
+    try {
+      /* dev mode: the repo checkout next to the extension folder */
+      return require(path.join(__dirname, '..', '..', 'webasm',
+                               'browser', 'completion.js'));
+    } catch (e2) {
+      vscode.window.showErrorMessage(
+        'Picat: the completion engine is missing. Run `make` in the ' +
+        'vscode-picat folder (it copies webasm/browser/completion.js ' +
+        'into vendor/).');
+      return null;
+    }
+  }
+}
+
+/* the workspace .pi files: their basenames feed the importable-modules
+   completion (the engine filters to module-shaped names) */
+function refreshPiFiles() {
+  const folders = vscode.workspace.workspaceFolders;
+  if (!folders || !folders.length) { wsPiFiles = []; return; }
+  vscode.workspace.findFiles('**/*.pi', null, 500).then(
+    (uris) => { wsPiFiles = uris.map((u) => path.basename(u.fsPath)); },
+    () => { wsPiFiles = []; });
+}
+
+/* the engine contract: readSource('/' + mod + '.pi') -> source or null;
+   a module source is a workspace file named mod.pi */
+function readModuleSource(mod) {
+  const name = mod.replace(/^\//, '') + '.pi';
+  const folders = vscode.workspace.workspaceFolders || [];
+  for (const f of folders) {
+    try {
+      return fs.readFileSync(path.join(f.uri.fsPath, name), 'utf8');
+    } catch (e) { /* try the next folder */ }
+  }
+  return null;
+}
+
+const complete = {
+  provideCompletionItems(document, position) {
+    if (!engine) return [];
+    const text = document.getText();
+    const offset = document.offsetAt(position);
+    const word = engine.wordAtCaret(text, offset);
+    if (!word.prefix) return [];
+    const mods = engine.importableModules(text, wsPiFiles);
+    const ctx = engine.completionContext(text, word.start, mods);
+    const cands = engine.candidatesFor(text, word.prefix, ctx, {
+      mode: 'src',
+      moduleNames: mods,
+      readSource: readModuleSource
+    });
+    return cands.map((name) => new vscode.CompletionItem(
+      name, vscode.CompletionItemKind.Function));
+  }
+};
+
+/* ---- the runtime ------------------------------------------------------ */
+
+function whichPicat() {
+  return new Promise((resolve) => {
+    const cmd = process.platform === 'win32' ? 'where' : 'which';
+    cp.execFile(cmd, ['picat'], (err, stdout) => {
+      if (err || !stdout.trim()) return resolve(null);
+      resolve(stdout.trim().split(/\r?\n/)[0]);
+    });
+  });
+}
+
+function picatVersion(cmd) {
+  return new Promise((resolve) => {
+    cp.execFile(cmd, ['-v'], { timeout: 5000 }, (err, stdout) => {
+      const line = (stdout || '').split(/\r?\n/)
+        .find((l) => /^Picat/.test(l.trim()));
+      resolve(line || null);
+    });
+  });
+}
+
+async function detectRuntime() {
+  const cfg = vscode.workspace.getConfiguration('picat');
+  const mode = cfg.get('runtime', 'auto');
+  const explicit = cfg.get('nativePath', '');
+  let cmd = explicit || null;
+  if (!cmd && mode !== 'wasm') cmd = await whichPicat();
+  if (mode === 'wasm' || !cmd) {
+    runtime = { kind: 'wasm' };
+  } else {
+    runtime = { kind: 'native', cmd: cmd, version: await picatVersion(cmd) };
+  }
+  updateStatus();
+}
+
+function updateStatus() {
+  if (runtime && runtime.kind === 'native') {
+    status.text = '$(play) Picat: native';
+    status.tooltip = runtime.version || runtime.cmd;
+  } else {
+    status.text = '$(play) Picat: webassembly';
+    status.tooltip = 'the bundled webassembly runtime (no native picat on the PATH)';
+  }
+  status.show();
+}
+
+async function selectRuntime() {
+  const cfg = vscode.workspace.getConfiguration('picat');
+  const pick = await vscode.window.showQuickPick(
+    ['auto', 'native', 'wasm'],
+    { placeHolder: 'Picat runtime (auto prefers a native picat on the PATH)' });
+  if (!pick) return;
+  await cfg.update('runtime', pick, vscode.ConfigurationTarget.Global);
+  await detectRuntime();
+}
+
+/* ---- run -------------------------------------------------------------- */
+
+function shellish(a) { return /\s/.test(a) ? JSON.stringify(a) : a; }
+
+async function runFile() {
+  const ed = vscode.window.activeTextEditor;
+  if (!ed || ed.document.languageId !== 'picat') {
+    vscode.window.showWarningMessage('Picat: open a .pi file to run it.');
+    return;
+  }
+  if (!runtime) await detectRuntime();
+  await ed.document.save();
+  const file = ed.document.uri.fsPath;
+  const args = vscode.workspace.getConfiguration('picat').get('runArgs', []) || [];
+  out.show(true);
+  if (runtime.kind === 'native') {
+    runNative([file].concat(args));
+  } else {
+    runWasm(file, args);
+  }
+}
+
+function runNative(argv) {
+  const t0 = Date.now();
+  out.appendLine('$ picat ' + argv.map(shellish).join(' '));
+  const p = cp.spawn(runtime.cmd, argv);
+  p.stdout.on('data', (d) => out.append(d.toString()));
+  p.stderr.on('data', (d) => out.append(d.toString()));
+  p.on('error', (e) => out.appendLine('cannot run ' + runtime.cmd + ': ' + e.message));
+  p.on('close', (code) => {
+    out.appendLine('[finished in ' + (Date.now() - t0) + ' ms, status ' + code + ']');
+  });
+}
+
+/* the wasm fallback: a node child (ELECTRON_RUN_AS_NODE, so no system
+   node is needed) driving the bundled dist through runner-wasm.js */
+function wasmDist() {
+  const cfg = vscode.workspace.getConfiguration('picat');
+  const p = cfg.get('wasmDistPath', '');
+  if (p && fs.existsSync(path.join(p, 'picat.js'))) return p;
+  const here = path.join(__dirname, '..', 'vendor');
+  if (fs.existsSync(path.join(here, 'picat.js'))) return here;
+  return null;
+}
+
+function runWasm(file, args) {
+  const dist = wasmDist();
+  if (!dist) {
+    out.appendLine('Picat: no webassembly dist. Run `make` in the vscode-picat ' +
+      'folder (it copies webasm/dist into vendor/), or set picat.wasmDistPath.');
+    return;
+  }
+  const t0 = Date.now();
+  const runner = path.join(__dirname, 'runner-wasm.js');
+  const env = Object.assign({}, process.env, { ELECTRON_RUN_AS_NODE: '1' });
+  out.appendLine('$ picat (webassembly) ' + shellish(file) + ' ' +
+                 args.map(shellish).join(' '));
+  const p = cp.spawn(process.execPath, [runner, dist, file].concat(args), { env: env });
+  p.stdout.on('data', (d) => out.append(d.toString()));
+  p.stderr.on('data', (d) => out.append(d.toString()));
+  p.on('error', (e) => out.appendLine('cannot run the wasm runtime: ' + e.message));
+  p.on('close', (code) => {
+    out.appendLine('[finished in ' + (Date.now() - t0) + ' ms, status ' + code + ']');
+  });
+}
+
+module.exports = { activate, deactivate };

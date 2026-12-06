@@ -1,0 +1,204 @@
+/* completion.js -- the Picat tab-completion engine, shared by the
+   webasm page (browser/index.html) and the VS Code extension
+   (vscode-picat/).  One source of truth: the pools, the contexts and
+   the candidate logic live here; the hosts keep only thin wrappers.
+   UMD: window.PicatCompletion in the browser, module.exports in
+   Node. */
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory();
+  else root.PicatCompletion = factory();
+})(typeof self !== 'undefined' ? self : this, function () {
+  'use strict';
+
+  /* the common Picat names: built-ins, keywords, directives (buffer
+     words usually carry the file-specific ones) */
+  var WORD_POOL = [
+    'abort','abs','all_different','all_distinct','append','atom',
+    'atom_to_string','between','catch','ceiling','close','compare',
+    'concat','cond','copy_term','cos','count','cputime','delete',
+    'delete_all','drop','element','else','elseif','end','exp',
+    'file_bytes','file_terms','findall','floor','foreach','format',
+    'get','ground','halt','has_key','if','import','in','include',
+    'indomain','indomain_max','indomain_mid','indomain_random',
+    'indomain_split','integer','items','keys','labeling','labeling_ff',
+    'labeling_ffc','last','length','list','log','map','max','member',
+    'min','mod','module','msort','msortd','new_array','new_map',
+    'new_string','nl','nonvar','nth','number','number_to_string',
+    'numlist','of','once','open','parse_term','permutation','print',
+    'printf','println','put',
+    'random','read_file_bytes','read_file_lines','read_int','read_line',
+    'read_real','real','rem','reverse','round','satisfy','see','select',
+    'solve','solve_all','sort','sortd','split','sqrt','string',
+    'string_term','stringify','sublist','substring','sum','tab','take',
+    'tan','term_str','table','throw','time','time2','to_lowercase',
+    'to_uppercase','tokens','transpose','trim','tuple','unzip','values',
+    'var','walltime','while','write','writef','zip'
+  ];
+
+  /* the exports of the standard compiled-in libs (curated from their
+     lib/ sources); everything else comes from the module's own source */
+  var MODULE_EXPORTS = {
+    cp: ['acyclic','acyclic_d','all_different','all_different_except_0',
+         'all_different_except_0_aux','all_distinct','alldifferent_except_0',
+         'assignment','check_args_lex','check_matrix','check_neqs_args',
+         'circuit','cumulative','diffn','disjunctive_tasks','eahc_sat',
+         'element','element0','fd_degree','fd_min_max','fd_set_false',
+         'findall','foreach','global_cardinality','handle_exception','hcp',
+         'indomain','indomain_down','lex_le','lex_le_aux','lex_lt',
+         'lex_lt_aux','matrix_element','matrix_element0','neqs','notin',
+         'nvalue','path','path_d','regular','regular_constr','reset_store',
+         'scc','scc_d','serialized','solve','solve_all','solve_once',
+         'solve_suspended','subcircuit','table_in','table_notin','throw',
+         'tree','watch_lex_le','watch_lex_lt'],
+    sat: ['acyclic','acyclic_d','all_different','all_different_except_0',
+          'all_distinct','alldifferent_except_0','argument','eahc_sat',
+          'element','element0','findall','handle_exception','hcp','path',
+          'path_d','scc','scc_d','solve','solve_all','solve_once',
+          'solve_once_aux','tree'],
+    util: ['array_matrix_to_list','array_matrix_to_list_matrix',
+           'chunks_of','columns','diagonal1','diagonal2','drop','drop_aux',
+           'find','find_first_of','find_ignore_case','find_last_of',
+           'find_list_first_of','find_list_last_of',
+           'find_struct_first_of','find_struct_last_of','foreach','join',
+           'join_aux','list_matrix_to_array_matrix','lstrip','matrix_multi',
+           'nextto','once','permutation','permutations','power_set',
+           'replace','replace_at','replace_aux','replace_list_at','rows',
+           'rstrip','split','strip','take','take_aux','transpose'],
+    io: ['at_end_of_stream','close','flush','nl','open','peek_byte',
+         'peek_char','print','printf','println','read_atom','read_byte',
+         'read_char','read_char_code','read_file_bytes','read_file_chars',
+         'read_file_codes','read_file_lines','read_file_terms',
+         'read_file_tokens','read_int','read_line','read_number',
+         'read_picat_token','read_real','read_term','readln','write',
+         'write_byte','write_char','write_char_code','writef','writeln']
+  };
+
+  /* the dot-callable predicates and functions: in Picat the dot is the
+     functional call -- "abc".len, A.map(to_int) -- so a dot whose left
+     side is not an imported module is an object, and the completion on
+     its right comes from this pool of first-argument calls (grounded in
+     the basic/util/io/fp head lists) */
+  var METHOD_POOL = ['abs','append','apply','arity','atom','atom_chars',
+    'atom_codes','avg','bind','call','callv','ceil','chr','comp','compose',
+    'copy_term','count_all','delete','delete_all','drop','find','find_all',
+    'findall','first','flatten','float','floor','fold','get','has_key',
+    'hash_code','head','heap_is_empty','heap_pop','heap_push','heap_size',
+    'heap_to_list','heap_top','insert','insert_ordered','int','integer',
+    'join','keys','last','len','length','lowercase','map','map_to_list',
+    'max','member','membchk','min','mod','name','nextto','nth',
+    'number_chars','number_codes','once','permutation','prod','put','real',
+    'reduce','rem','remove_dups','replace','reverse','round','second',
+    'select','size','slice','sort','sort_down','sort_down_remove_dups',
+    'sort_remove_dups','split','sqrt','strip','subsumes','sum','tail',
+    'take','to_array','to_atom','to_codes','to_float','to_fstring',
+    'to_hex_string','to_int','to_integer','to_list','to_lowercase',
+    'to_number','to_oct_string','to_real','to_string','to_uppercase',
+    'transpose','uppercase','values','zip'];
+
+  /* the importable modules: the standard libs, the modules the buffer
+     declares, and the .pi files the host's filesystem offers (text is
+     the buffer, fsModuleNames the raw file names to filter).  The wasm
+     loader finds module sources in the CWD, not in /lib2.  Exception:
+     aspic_runtime_template is the stage-1 template, not an importable
+     module -- the two-phase ASP execution generates /aspic_runtime.pi
+     from it at run time, so the completion offers aspic_runtime even
+     before the first run. */
+  function importableModules(text, fsModuleNames) {
+    var mods = { cp: 1, sat: 1, util: 1, io: 1, aspic_runtime: 1 }, m;
+    var re = /^\s*module\s+([A-Za-z_]\w*)\s*\./gm;
+    while ((m = re.exec(text))) mods[m[1]] = 1;
+    if (fsModuleNames) fsModuleNames.forEach(function (f) {
+      var mm = f.match(/^([A-Za-z_]\w*)\.pi$/);
+      if (mm && mm[1] !== 'aspic_runtime_template') mods[mm[1]] = 1;
+    });
+    return Object.keys(mods);
+  }
+
+  /* the exports of one module: the curated map for the standard libs,
+     else the heads scanned from the module's own .pi source
+     (readSource(mod) returns the source string or null) */
+  function moduleExports(mod, readSource) {
+    if (MODULE_EXPORTS[mod]) return MODULE_EXPORTS[mod];
+    var src = readSource ? readSource('/' + mod + '.pi') : null;
+    if (!src) return [];
+    var heads = {}, re = /^\s*([a-z][A-Za-z0-9_]*)\s*[\(=]/gm, m;
+    while ((m = re.exec(src))) heads[m[1]] = 1;
+    return Object.keys(heads);
+  }
+
+  /* what the caret is completing: an import's module name, a
+     module-qualified predicate (cp.s -> only cp's exports), an object's
+     predicate or function ("abc".l -> the dot-callable pool; the dot in
+     Picat is the functional call, so a dot whose left side is not an
+     imported module is an object, and a chain like
+     "abc".split(",").le completes its last segment from the pool), or a
+     plain word.  mods = the importableModules() result. */
+  function completionContext(text, start, mods) {
+    var before = text.slice(Math.max(0, start - 200), start);
+    var m = before.match(/([A-Za-z_]\w*)\.$/);
+    if (m) {
+      if (mods && mods.indexOf(m[1]) >= 0)
+        return { kind: 'qualified', mod: m[1] };
+      return { kind: 'method' };
+    }
+    /* a dot whose left side is not a bare atom: a computed object
+       ("abc".split(",").le, A[1].fi) is still a method call */
+    if (/[)"'\]]\.$/.test(before)) return { kind: 'method' };
+    if (/\bimport\s+$/.test(before)) return { kind: 'import' };
+    return { kind: 'plain' };
+  }
+
+  /* the candidates for one context: opts.mode ('src' or 'input' --
+     the input file view completes from the buffer words only),
+     opts.moduleNames (the importableModules() result),
+     opts.readSource(mod) for the module source scan */
+  function candidatesFor(text, prefix, ctx, opts) {
+    opts = opts || {};
+    var words = {}, re = /[A-Za-z_][A-Za-z0-9_]*/g, m, out = [], w;
+    if (ctx.kind === 'import') {
+      if (opts.moduleNames) {
+        opts.moduleNames.forEach(function (x) { words[x] = 1; });
+      }
+    } else if (ctx.kind === 'qualified') {
+      moduleExports(ctx.mod, opts.readSource).forEach(function (x) {
+        words[x] = 1;
+      });
+    } else if (ctx.kind === 'method') {
+      METHOD_POOL.forEach(function (x) { words[x] = 1; });
+    } else {
+      while ((m = re.exec(text)) !== null) words[m[0]] = 1;
+      if (opts.mode !== 'input') {
+        WORD_POOL.forEach(function (x) { words[x] = 1; });
+        /* the exports of the modules the buffer imports */
+        var ire = /^\s*import\s+([A-Za-z_]\w*)\s*\./gm, im;
+        while ((im = ire.exec(text))) {
+          moduleExports(im[1], opts.readSource).forEach(function (x) {
+            words[x] = 1;
+          });
+        }
+      }
+    }
+    for (w in words)
+      if (w !== prefix && w.indexOf(prefix) === 0) out.push(w);
+    out.sort();
+    return out;
+  }
+
+  /* the word under a caret position: the identifier ending at pos */
+  function wordAtCaret(text, pos) {
+    var i = pos;
+    while (i > 0 && /[A-Za-z0-9_]/.test(text.charAt(i - 1))) i--;
+    return { start: i, prefix: text.slice(i, pos) };
+  }
+
+  return {
+    WORD_POOL: WORD_POOL,
+    METHOD_POOL: METHOD_POOL,
+    MODULE_EXPORTS: MODULE_EXPORTS,
+    importableModules: importableModules,
+    moduleExports: moduleExports,
+    completionContext: completionContext,
+    candidatesFor: candidatesFor,
+    wordAtCaret: wordAtCaret
+  };
+});

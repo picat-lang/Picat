@@ -1,0 +1,57 @@
+{
+  "name": "Picat",
+  "scopeName": "source.picat",
+  "patterns": [
+    { "include": "#comment" },
+    { "include": "#string" },
+    { "include": "#number" },
+    { "include": "#directive" },
+    { "include": "#keyword" },
+    { "include": "#builtin" }
+  ],
+  "repository": {
+    "comment": [
+      {
+        "match": "%.*$",
+        "name": "comment.line.percentage.picat"
+      },
+      {
+        "begin": "/\\*",
+        "end": "\\*/",
+        "name": "comment.block.picat"
+      }
+    ],
+    "string": [
+      {
+        "match": "\"(?:\\\\.|[^\"\\\\])*\"",
+        "name": "string.quoted.double.picat"
+      },
+      {
+        "match": "'(?:[^'\\\\]|\\\\.)'",
+        "name": "string.quoted.single.picat"
+      }
+    ],
+    "number": [
+      {
+        "match": "\\b[0-9]+\\.[0-9]+([eE][-+]?[0-9]+)?\\b",
+        "name": "constant.numeric.float.picat"
+      },
+      {
+        "match": "\\b[0-9]+\\b",
+        "name": "constant.numeric.integer.picat"
+      }
+    ],
+    "directive": {
+      "match": "^\\s*#\\s*(if|ifdef|ifndef|elif|else|endif|include)\\b.*$",
+      "name": "meta.preprocessor.picat"
+    },
+    "keyword": {
+      "match": "\\b(import|module|main|if|then|else|elseif|end|foreach|while|do|table|solve|include|once|not|in|cond|let|true|false|fail)\\b",
+      "name": "keyword.control.picat"
+    },
+    "builtin": {
+      "match": "\\b(println|print|printf|writeln|write|writef|read_line|read_int|read_real|length|member|append|nth|sort|msort|findall|foreach|map|fold|reverse|delete|permutation|copy_term|parse_term|number_string|to_lowercase|to_uppercase|read_file_lines|read_file_terms|open|close|indomain|labeling|all_different|element|cumulative|diffn|circuit|count|table_in|new_array|new_map|new_set|get|put|has_key|keys|values|len|substring|concat|split|join|trim|slice|flatten|transpose|sum|product|max|min|abs|sqrt|floor|ceiling|round|cputime|walltime|time|time2|throw|catch|handle_exception)\\b",
+      "name": "support.function.picat"
+    }
+  }
+}

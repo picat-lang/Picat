@@ -1,0 +1,83 @@
+/* Unit tests for the shared completion engine
+   (webasm/browser/completion.js) -- the same contexts the webasm
+   page's test_page.py exercises, in plain node. */
+'use strict';
+const path = require('path');
+const PC = require(path.join(__dirname, '..', '..', 'webasm',
+                             'browser', 'completion.js'));
+
+let fails = 0;
+function check(name, cond, extra) {
+  if (cond) { console.log('  ok: ' + name); }
+  else {
+    console.log('  FAIL: ' + name + (extra ? ' ' + extra : ''));
+    fails++;
+  }
+}
+
+/* one completion step, the way both hosts drive the engine */
+function complete(text, opts) {
+  opts = opts || {};
+  const pos = opts.pos || text.length;
+  const w = PC.wordAtCaret(text, pos);
+  const mods = PC.importableModules(text, opts.fs || []);
+  const ctx = PC.completionContext(text, w.start, mods);
+  return PC.candidatesFor(text, w.prefix, ctx, {
+    mode: 'src', moduleNames: mods, readSource: opts.readSource
+  });
+}
+
+console.log('plain:');
+let c = complete('main => pri');
+check('a plain word draws from the pool (print/printf/println)',
+      c[0] === 'print' && c.indexOf('printf') > 0 && c.indexOf('println') > 0,
+      JSON.stringify(c.slice(0, 4)));
+
+console.log('import:');
+c = complete('import c', { fs: ['common_constr.pi', 'jsonx.pi'] });
+check('import completes from the importable modules',
+      c[0] === 'common_constr', JSON.stringify(c.slice(0, 3)));
+c = complete('import aspic_r', { fs: ['aspic_runtime_template.pi'] });
+check('aspic_runtime is in the import list',
+      c.indexOf('aspic_runtime') >= 0, JSON.stringify(c));
+check('aspic_runtime_template is filtered out',
+      c.indexOf('aspic_runtime_template') < 0, JSON.stringify(c));
+
+console.log('qualified:');
+c = complete('import cp.\nmain => cp.s');
+check("cp.s completes only from cp's exports",
+      c[0] === 'scc', JSON.stringify(c.slice(0, 3)));
+
+console.log('method:');
+c = complete('main => "abc".le');
+check('a string object completes from the dot-callable pool',
+      c[0] === 'len', JSON.stringify(c.slice(0, 3)));
+c = complete('main => A.ma');
+check('a variable object completes from the dot-callable pool',
+      c[0] === 'map', JSON.stringify(c.slice(0, 3)));
+c = complete('main => "abc".split(",").le');
+check("a chain's last segment completes from the pool",
+      c[0] === 'len', JSON.stringify(c.slice(0, 3)));
+
+console.log('source scan:');
+c = complete('import jsonx.\nmain => jsonx.j', {
+  fs: ['jsonx.pi'],
+  readSource: function (p) {
+    return p === '/jsonx.pi'
+      ? 'json_emit(X) = Y.\njson_parse(S) = T.\n' : null;
+  }
+});
+check("a FS module's exports come from its own source scan",
+      c[0] === 'json_emit', JSON.stringify(c.slice(0, 3)));
+
+console.log('input view:');
+c = PC.candidatesFor('zzalpha\nzzal', 'zzal', { kind: 'plain' },
+                     { mode: 'input' });
+check('the input view completes from the buffer words',
+      c[0] === 'zzalpha', JSON.stringify(c));
+
+if (fails) {
+  console.log('FAIL: completion test (' + fails + ' failed)');
+  process.exit(1);
+}
+console.log('PASS: completion test');
