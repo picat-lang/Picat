@@ -67,6 +67,62 @@
         "when": "editorTextFocus && resourceLangId == picat"
       }
     ],
+    "debuggers": [
+      {
+        "type": "picat",
+        "label": "Picat",
+        "languages": ["picat"],
+        "configurationAttributes": {
+          "launch": {
+            "properties": {
+              "program": {
+                "type": "string",
+                "description": "The Picat file to run.",
+                "default": "${file}"
+              },
+              "args": {
+                "type": "array",
+                "items": { "type": "string" },
+                "description": "Command-line arguments after the file name, exactly like the native CLI: a run with arguments calls main/1, without them main/0; an argument naming an existing file makes its content available to the program under its name (e.g. \"args\": [\"input.txt\"]).",
+                "default": []
+              },
+              "runtime": {
+                "type": "string",
+                "enum": ["auto", "native", "wasm"],
+                "description": "Which runtime runs this launch, overriding the picat.runtime setting: auto prefers a native picat on the PATH and falls back to the bundled webassembly runtime.",
+                "default": "auto"
+              }
+            },
+            "required": ["program"]
+          }
+        },
+        "configurationSnippets": [
+          {
+            "label": "Picat: Run and Debug file",
+            "description": "Run (Ctrl+F5) or debug (F5, the tracer) the current Picat file.",
+            "body": {
+              "type": "picat",
+              "request": "launch",
+              "name": "Picat: Run and Debug file",
+              "program": "^\"\\${file}\"",
+              "args": []
+            }
+          }
+        ]
+      }
+    ],
+    "breakpoints": [
+      { "language": "picat" }
+    ],
+    "launchConfigurations": [
+      {
+        "type": "picat",
+        "request": "launch",
+        "name": "Picat: Run and Debug file",
+        "program": "${file}",
+        "args": []
+      }
+    ],
     "configuration": {
       "title": "Picat",
       "properties": {

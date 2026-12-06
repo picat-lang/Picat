@@ -17,6 +17,7 @@ const path = require('path');
 const fs = require('fs');
 const cp = require('child_process');
 const watches = require('./watches');
+const { PicatDebugSession } = require('./picatDebugSession');
 
 let out = null;        /* the "Picat" output channel */
 let status = null;     /* the status bar item */
@@ -46,6 +47,14 @@ function activate(context) {
     vscode.commands.registerCommand('picat.toggleWatches', toggleWatchesCmd));
 
   context.subscriptions.push(vscode.workspace.onDidChangeWorkspaceFolders(refreshPiFiles));
+
+  /* the Run and Debug registration: Picat as a runner and a debugger
+     type, with launch configurations for the runtime arguments */
+  context.subscriptions.push(vscode.debug.registerDebugAdapterDescriptorFactory('picat', {
+    createDebugAdapterDescriptor(session) {
+      return new vscode.DebugAdapterInlineImplementation(new PicatDebugSession());
+    }
+  }));
 
   detectRuntime();
 }

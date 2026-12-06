@@ -68,6 +68,46 @@ the same candidate logic.
   `Picat: Select Runtime`) switches between `auto` (native if on the
   PATH, else webassembly), `native` and `wasm`.
 
+## Run and Debug (the launch configuration)
+
+The extension registers itself as a **runner and a debugger type** for
+Picat: the Run and Debug view (Ctrl+Shift+D) lists Picat, and a
+fresh `.vscode/launch.json` gets this template (also offered by
+"Add Configuration"):
+
+```json
+{
+  "type": "picat",
+  "request": "launch",
+  "name": "Picat: Run and Debug file",
+  "program": "${file}",
+  "args": []
+}
+```
+
+The **runtime arguments** are the `"args"` array, exactly like the
+native command line after the file name:
+
+* a run with arguments calls **`main/1`**, without them **`main/0`**;
+* an argument naming an existing file makes its content available to
+  the program under its name (e.g. `"args": ["input.txt"]`, the
+  playground's flow);
+* `"runtime"` (optional) overrides `picat.runtime` for this launch:
+  `auto` | `native` | `wasm`.
+
+`F5` debugs the file: the native runtime is started with **`-d`**
+(the tracer) and the debug console is piped to the tracer's stdin --
+typing a tracer command (`c` creep, `l` leap, `s` skip, `r` retry,
+`a` abort) or any term runs it in the tracer, and the tracer's answers
+come back as console output; each trace stop prints the current goal
+**with its variables bound**.  `Ctrl+F5` (Run Without Debugging) runs
+the program plainly.
+
+Breakpoints in the gutter are accepted but **not mapped** (compiled
+clauses carry no line info): the tracer's `spy/1` is the breakpoint
+mechanism.  Gutter breakpoints are what a later Debug Adapter work
+would map.
+
 ## Run semantics (the same on both runtimes)
 
 * a run **without arguments** calls `main/0`; a run **with arguments**

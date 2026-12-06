@@ -68,6 +68,27 @@ async function main() {
   await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
   await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
 
+  /* the runner registration: a real debug session runs the program
+     (Run Without Debugging: noDebug) through the registered adapter */
+  const os = require('os');
+  const fsMod = require('fs');
+  const tmp = fsMod.mkdtempSync(path.join(os.tmpdir(), 'picat-e2e-'));
+  const hello = path.join(tmp, 'hello.pi');
+  fsMod.writeFileSync(hello, 'main => println("hello from the debug session").\n');
+  let done = false;
+  const termSub = vscode.debug.onDidTerminateDebugSession(() => { done = true; });
+  const started = await vscode.debug.startDebugging(undefined, {
+    type: 'picat', request: 'launch', name: 'e2e',
+    program: hello, args: [], noDebug: true, runtime: 'auto'
+  });
+  assert.ok(started, 'the picat debug session starts');
+  for (let i = 0; i < 120 && !done; i++) {
+    await new Promise((r) => setTimeout(r, 500));
+  }
+  termSub.dispose();
+  assert.ok(done, 'the picat debug session ran the program to termination');
+  fsMod.rmSync(tmp, { recursive: true, force: true });
+
   console.log('PASS: extension test (activation, language, completion)');
 }
 
