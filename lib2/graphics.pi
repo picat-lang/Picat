@@ -86,6 +86,14 @@
  *
  *   clear()                 -- remove every primitive (the next
  *                                   show shows an empty window)
+ *   autofit()               -- the view fits the scene: the next
+ *                                   render computes the ortho box from
+ *                                   the scene's bounding box (a 5%
+ *                                   margin, the window's aspect
+ *                                   preserved) instead of the window,
+ *                                   so shapes at far-out coordinates
+ *                                   are fully visible; camera_top()
+ *                                   restores the plain window box
  *
  * Plots (the strip chart, replacing the old plot2d):
  *
@@ -209,7 +217,7 @@
  *   setz(W, Z) / color(W, R, G, B) / color(W, Kind) / width(W, Px)
  *   clear(W)
  *   mesh(W, Kind, Size) = Id / item(W, Id, X, Y, Z[, S[, A]]) = It
- *   camera_top(W) / camera(W, Yaw, Pitch, Dist)
+ *   camera_top(W) / camera(W, Yaw, Pitch, Dist) / autofit()
  *   poll(W) / quit(W) / take_events(W) / winsize(W) = [W2, H2]
  *   show(W) / draw(W) / dump(W, File) / fps_report(W[, Name])
  *   plot(W, V, Opts) / plot_push(V, W) / plot_update(W) / winclose(W)
@@ -562,10 +570,22 @@ matrix(M, Opts) =>
 
 % ---------- 3D ----------
 
-% the ortho top view (the default)
+% the ortho top view (the default); restores the plain window box
+% after autofit
 camera_top() =>
     Win = window(),
     put(Win, cam, 'top'),
+    put(Win, fit, 0),
+    put(get_global_map(), graphics_last_win, Win).
+
+% the view fits the scene: the next render (show, plot, examination, a
+% resize...) computes the ortho box from the scene's bounding box (a
+% 5% margin, the window's aspect preserved) instead of the window
+% itself, so shapes drawn at far-out coordinates (say 10000..2000000)
+% are fully visible.  The flag persists, so a resize re-fits.
+autofit() =>
+    Win = window(),
+    put(Win, fit, 1),
     put(get_global_map(), graphics_last_win, Win).
 
 % the perspective orbit camera (degrees); the depth test on, the items
@@ -866,9 +886,16 @@ render(Win) =>
         so_call(void, Win.get(f_disable), [$i(gl_lighting())], _),
         % the top view: the ortho box is the window itself, x right, y
         % UP, the origin at the bottom-left corner; the z layers live
-        % in [-10, 10]
-        OB = ortho_bytes(0.0, W * 1.0, 0.0, H * 1.0,
-                         zmin() - 1.0, zmax() + 1.0),
+        % in [-10, 10].  With the autofit flag set the ortho box is
+        % the scene's bounding box (expanded to the window's aspect)
+        % instead, so far-out shapes fit.
+        ( Win.get(fit, 0) =:= 1 ->
+              FB = fit_box(Win),
+              OB = ortho_bytes(FB[1], FB[2], FB[3], FB[4],
+                               zmin() - 1.0, zmax() + 1.0)
+        ;     OB = ortho_bytes(0.0, W * 1.0, 0.0, H * 1.0,
+                               zmin() - 1.0, zmax() + 1.0)
+        ),
         buf_poke(Win.get(matrix), OB),
         so_call(void, Win.get(f_loadmatrixd), [$p(Win.get(matrix))], _),
         so_call(void, Win.get(f_matrixmode), [$i(gl_modelview())], _),
@@ -888,6 +915,70 @@ render(Win) =>
             draw_prim(Win, P)
         end
     end.
+
+% ---------- autofit ----------
+
+% the autofit ortho box: the scene's bounding box, a 5% margin, then
+% expanded to the window's aspect ratio (centered), so nothing
+% stretches.  With nothing to fit (no coordinate-carrying primitive in
+% the scene) the box is the window itself.
+fit_box(Win) = [X1b, X2b, Y1b, Y2b] =>
+    W = Win.get(w) * 1.0, H = Win.get(h) * 1.0,
+    ( fit_scan(Win.get(scene), X1, X2, Y1, Y2) ->
+          Mx = (X2 - X1) * 0.05 + 0.5,
+          My = (Y2 - Y1) * 0.05 + 0.5,
+          Xa = X1 - Mx, Xb = X2 + Mx, Ya = Y1 - My, Yb = Y2 + My,
+          Bw = Xb - Xa, Bh = Yb - Ya,
+          Aspect = W / H,
+          if Bw / Bh < Aspect then
+              % too tall: widen, centered
+              Need = Bh * Aspect, Cx = (Xa + Xb) / 2.0,
+              X1b = Cx - Need / 2.0, X2b = Cx + Need / 2.0,
+              Y1b = Ya, Y2b = Yb
+          else
+              % too wide: heighten, centered
+              Need = Bw / Aspect, Cy = (Ya + Yb) / 2.0,
+              Y1b = Cy - Need / 2.0, Y2b = Cy + Need / 2.0,
+              X1b = Xa, X2b = Xb
+          end
+    ;   X1b = 0.0, X2b = W, Y1b = 0.0, Y2b = H
+    ).
+
+% the bounding box over the scene's coordinate-carrying primitives;
+% fails when there is none (an empty scene, or only the
+% window-relative plot/matrix kinds)
+fit_scan(Scene, X1, X2, Y1, Y2) ?=>
+    Exs = [E : P in Scene, prim_extent(P, E)],
+    Exs.length > 0,
+    X1 = min([E[1] : E in Exs]), X2 = max([E[2] : E in Exs]),
+    Y1 = min([E[3] : E in Exs]), Y2 = max([E[4] : E in Exs]).
+
+% the world extent of a primitive as [X1, X2, Y1, Y2].  The
+% window-relative kinds (plot, matrix re-strip/re-grid per window) hit
+% the final fail, so the call fails for them and the fit ignores them.
+prim_extent(P, E) ?=>
+    K = P.get(kind),
+    ( K == 'disc' ->
+          X = P.get(x) * 1.0, Y = P.get(y) * 1.0, R = P.get(r) * 1.0,
+          E = [X - R, X + R, Y - R, Y + R]
+    ; K == 'rect' ->
+          X = P.get(x) * 1.0, Y = P.get(y) * 1.0,
+          Hw = P.get(w) / 2.0, Hh = P.get(h) / 2.0,
+          E = [X - Hw, X + Hw, Y - Hh, Y + Hh]
+    ; K == 'line' ->
+          E = [min(P.get(x1), P.get(x2)) * 1.0,
+               max(P.get(x1), P.get(x2)) * 1.0,
+               min(P.get(y1), P.get(y2)) * 1.0,
+               max(P.get(y1), P.get(y2)) * 1.0]
+    ; K == 'item' ->
+          X = P.get(x) * 1.0, Y = P.get(y) * 1.0, S = P.get(s) * 1.0,
+          E = [X - S, X + S, Y - S, Y + S]
+    ; K == 'text' ->
+          S = P.get(s) * 1.0,
+          E = [P.get(x) * 1.0, P.get(x) * 1.0 + P.get(str).length * 6 * S,
+               P.get(y) * 1.0, P.get(y) * 1.0 + 7 * S]
+    ; fail
+    ).
 
 % one primitive
 draw_prim(Win, P) =>

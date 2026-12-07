@@ -26,15 +26,42 @@
 %%   p3dn   -- the explicit colors: C as a number scale (the ramp
 %%             over the entry range)
 %%   3d     -- the perspective orbit camera and one sphere mesh
+%%   autofit -- two green rects at far-out coordinates that the plain
+%%             window box leaves off-screen; autofit() fits the view
+%%             to the scene, camera_top() restores the plain box
+%%             (dumps a second frame, see the 5th argument)
 
 module graphics_dump.
 
 import graphics.
 import util.
 
+main([Scenario,W,H,File,TopFile|_]) ?=> Scenario == "autofit",
+    serve_autofit(to_integer(W), to_integer(H), File, TopFile).
 main([Scenario,W,H,File|_]) =>
     serve(Scenario, to_integer(W), to_integer(H), File).
 main => serve("shapes", 900, 500, "scratch/dump.ppm").
+
+% autofit: two green rects at far-out coordinates (x 10000..24000,
+% y 7500..16000) that the plain window box (0..W, 0..H) leaves
+% entirely off-screen; autofit() fits the view to the scene's bounding
+% box, so the rects fill most of the frame.  The autofit frame goes to
+% File.  Then a small red disc at window pixels is added and
+% camera_top() restores the plain window box: it is back at its known
+% window position while the far-out rects are gone; that frame goes to
+% TopFile.
+serve_autofit(W, H, File, TopFile) =>
+    _ = window(W, H, "live autofit"),
+    setz(0), color('green'),
+    rect(15000, 10000, 10000, 5000),
+    rect(20000, 12000, 8000, 8000),
+    autofit(),
+    show(),
+    dump(File),
+    setz(1), color('red'), disc(W // 5, H // 2, 40),
+    camera_top(),
+    show(),
+    dump(TopFile).
 
 serve("shapes", W, H, File) =>
     _ = window(W, H, "live shapes"),

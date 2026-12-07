@@ -27,6 +27,10 @@
 #   p3dn   -- the explicit colors, C as a number scale: the ramp over
 #             the entry range (both ends visible)
 #   3d     -- the perspective orbit camera renders the sphere mesh
+#   autofit -- two green rects at far-out coordinates the plain window
+#             box leaves off-screen: the autofit frame shows them
+#             filling most of the frame, the camera_top frame restores
+#             the plain box (the red disc back at its window position)
 # Also runs the ONE-CALL shower check (test/graphics_oncall.pi: plot
 # renders the initial frame and the retained-scene live resize redraw
 # fires inside wait_key) and validates both frames.  Also runs the
@@ -255,6 +259,84 @@ EOF
 if [ $? -ne 0 ]; then echo "FAIL: pixel validation"; exit 1; fi
 echo "ok: 9 scenarios pixel validation"
 
+# autofit: two green rects at far-out coordinates (x 10000..24000,
+# y 7500..16000) the plain window box (0..900, 0..500) leaves entirely
+# off-screen; the autofit frame shows them filling most of the frame
+# and the camera_top frame restores the plain box (the red disc back
+# at its known window position, the rects gone)
+F1="$D/graphics_dump_autofit.ppm"
+F2="$D/graphics_dump_autofit_top.ppm"
+rm -f "$F1" "$F2"
+PICATPATH="$SRC/lib:$SRC/lib2" timeout 120 \
+    xvfb-run -a -s "-screen 0 1024x768x24" \
+    env __GLX_VENDOR_LIBRARY_NAME=mesa LIBGL_ALWAYS_SOFTWARE=1 \
+    "$PICAT" "$SRC/test/graphics_dump.pi" autofit 900 500 "$F1" "$F2" \
+    > "$LOG/autofit.log" 2>&1
+if [ $? -ne 0 ] || [ ! -f "$F1" ] || [ ! -f "$F2" ]; then
+    echo "FAIL: live autofit (see $LOG/autofit.log)"
+    tail -5 "$LOG/autofit.log"
+    exit 1
+fi
+python3 - "$F1" "$F2" <<'PYAEND'
+import sys
+
+def load(p):
+    d = open(p, "rb").read()
+    parts = d.split(b"\n", 3)
+    w, h = map(int, parts[1].split())
+    assert (w, h) == (900, 500), f"{p}: dims {w}x{h}"
+    px = parts[3]
+    def get(x, y):
+        i = (y * w + x) * 3
+        return px[i], px[i+1], px[i+2]
+    return w, h, px, get
+
+def near(c, ref, tol=40):
+    return all(abs(a - b) <= tol for a, b in zip(c, ref))
+
+def is_green(c):
+    return near(c, (0, 136, 0))
+
+# frame 1: autofit -- the two far-out green rects fill most of the
+# frame, centered (the fit box carries a 5% margin and the window's
+# aspect): the scene x 10000..24000 inside the fit box 8585..25415
+# lands at about 8.4% .. 91.6% of the width
+w, h, px, get = load(sys.argv[1])
+total = w * h
+green = sum(1 for o in range(0, len(px), 3)
+            if is_green((px[o], px[o+1], px[o+2])))
+assert green > total * 0.4, f"autofit: only {green}/{total} green px"
+def col_green(x):
+    return any(is_green(get(x, y)) for y in range(0, h, 2))
+left = next(x for x in range(w) if col_green(x))
+right = next(x for x in range(w - 1, -1, -1) if col_green(x))
+lf, rf = left / w, right / w
+assert 0.04 < lf < 0.16, f"autofit: left edge {lf:.2%}, expected ~8.4%"
+assert 0.84 < rf < 0.96, f"autofit: right edge {rf:.2%}, expected ~91.6%"
+print(f"autofit: the far-out rects fill the frame ok "
+      f"(green {green * 100 // total}%, span {lf:.0%}..{rf:.0%})")
+
+# frame 2: camera_top restores the plain window box -- the red disc is
+# back at its known window position and the far-out rects are gone
+w, h, px, get = load(sys.argv[2])
+total = w * h
+def win_get(x, y):
+    return get(x, h - 1 - y)
+cx, cy = w // 5, h // 2
+assert near(win_get(cx, cy), (204, 0, 0)), \
+    f"camera_top: disc center {win_get(cx, cy)}, expected red"
+red = sum(1 for o in range(0, len(px), 3)
+          if near((px[o], px[o+1], px[o+2]), (204, 0, 0)))
+green = sum(1 for o in range(0, len(px), 3)
+            if is_green((px[o], px[o+1], px[o+2])))
+assert red > 100, f"camera_top: only {red} red disc px"
+assert green < total * 0.001, f"camera_top: {green} green px left"
+print(f"camera_top: the plain window box restored ok "
+      f"(disc {red} px, rects gone)")
+PYAEND
+if [ $? -ne 0 ]; then echo "FAIL: autofit pixels"; exit 1; fi
+echo "ok: autofit (the far-out scene fits, camera_top restores the window box)"
+
 # the one-call shower: the initial 1024x640 frame and the 600x300
 # retained-scene live-resize redraw fired inside wait_key, both
 # with the green line present (never all black)
@@ -330,5 +412,5 @@ if [ $RC -ne 0 ] || ! grep -q "plot3d: the drag rotated the camera" "$LOG/plot3d
     exit 1
 fi
 echo "ok: graphics plot3d (the one-call point plot, the mouse drag rotates, the wheel zooms, esc ends the loop)"
-echo "PASS: graphics (9 scenarios: shapes/z-layering/layered plots/matrix/polys/color specs/plot3d/category colors/number scale/3d orbit; the one-call shower + the live resize redraw; the examination and plot3d interactive modes with the mouse rotation and the wheel zoom)"
+echo "PASS: graphics (9 scenarios: shapes/z-layering/layered plots/matrix/polys/color specs/plot3d/category colors/number scale/3d orbit; the one-call shower + the live resize redraw; autofit + camera_top; the examination and plot3d interactive modes with the mouse rotation and the wheel zoom)"
 exit 0
