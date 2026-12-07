@@ -333,6 +333,10 @@ def main():
               "term-full" in (page.get_attribute("body", "class") or ""))
         check("Run is available in the term-full mode too",
               page.is_visible("#runterm"), str(page.is_visible("#runterm")))
+        check("the build stamp (the commit ID) is hidden in the "
+              "single-pane mode",
+              not page.is_visible("#buildid"),
+              str(page.is_visible("#buildid")))
         page.wait_for_function(
             "document.getElementById('state').textContent"
             ".includes('idle — last run ok')", timeout=180000)

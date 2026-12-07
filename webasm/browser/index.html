@@ -215,8 +215,9 @@
   body.edit-full main section:last-child { display: none; }
   body.term-full main section:first-child { display: none; }
   /* the single-pane modes hide the header (the brand and the example
-     selector) as well: the pane takes the space */
-  body.edit-full header, body.term-full header { display: none; }
+     selector) as well as the build stamp: the pane takes the space */
+  body.edit-full header, body.term-full header,
+  body.edit-full #buildid, body.term-full #buildid { display: none; }
   #showoutput, #termedit, #runterm { display: none; }   /* visible only in their mode */
   body.edit-full #showoutput { display: inline-block; }
   body.term-full #termedit, body.term-full #runterm { display: inline-block; }
