@@ -214,9 +214,12 @@
      output shown full screen with one button, without leaving the mode */
   body.edit-full main section:last-child { display: none; }
   body.term-full main section:first-child { display: none; }
-  #showoutput, #termedit { display: none; }   /* visible only in their mode */
+  /* the single-pane modes hide the header (the brand and the example
+     selector) as well: the pane takes the space */
+  body.edit-full header, body.term-full header { display: none; }
+  #showoutput, #termedit, #runterm { display: none; }   /* visible only in their mode */
   body.edit-full #showoutput { display: inline-block; }
-  body.term-full #termedit { display: inline-block; }
+  body.term-full #termedit, body.term-full #runterm { display: inline-block; }
   .fsbtn { color: var(--dim); font-size: 14px; line-height: 1; }
   .fsbtn:hover { color: var(--text); }
   .pane-title {
@@ -427,6 +430,8 @@
       </div>
       <button type="button" class="fsbtn" id="editfull"
               title="full-screen editor (click again to go back to the split)">&#x26F6;</button>
+      <button type="button" class="fsbtn" id="savefile"
+              title="download the file that is showing (the source or the input)">&#x2193;</button>
       <input type="text" id="argsbox" spellcheck="false"
              placeholder="arguments, e.g. -g goal2(2)">
       <button type="button" id="showoutput" title="show the output full screen">Show output</button>
@@ -444,6 +449,7 @@
     <div class="pane-title" id="termttl"><span>terminal</span>
       <button type="button" id="termedit" title="back to the editor">editor</button>
       <span id="buildid">__PICAT_BUILD_ID__</span>
+      <button type="button" class="run" id="runterm" disabled>&#9654; Run</button>
       <button type="button" class="fsbtn" id="termfull"
               title="full-screen terminal (click again to go back to the split)">&#x26F6;</button>
     </div>
@@ -931,8 +937,7 @@ function finishRun(res) {
   setState(ok ? 'idle — last run ok' : 'idle — last run failed',
            ok ? 'ok' : 'err');
   running = false;
-  $('run').disabled = false;
-  $('run').innerHTML = '&#9654; Run';
+  runBtns(false);
 }
 
 /* ---- syntax coloring: a small Picat tokenizer, rendered by the #hl
@@ -1011,6 +1016,15 @@ function setPaneMode(mode) {
   hl.scrollLeft = editor.scrollLeft;
   if (!lintgutter.hidden) renderLintMarks();
 }
+
+/* the two Run buttons (the editor toolbar, and the terminal title bar
+   in the term-full mode) share their state and label */
+function runBtns(running) {
+  var html = running ? '&#9654; Running&hellip;' : '&#9654; Run';
+  $('run').disabled = running;     $('run').innerHTML = html;
+  $('runterm').disabled = running; $('runterm').innerHTML = html;
+}
+$('runterm').addEventListener('click', run);
 $('editfull').addEventListener('click', function () {
   setPaneMode(document.body.classList.contains('edit-full') ? '' : 'edit');
 });
@@ -1190,8 +1204,7 @@ function run() {
      switches to the full-screen terminal right away (the toolbar's
      Edit button comes back to return) */
   if (document.body.classList.contains('edit-full')) setPaneMode('term');
-  $('run').disabled = true;
-  $('run').innerHTML = '&#9654; Running&hellip;';
+  runBtns(true);
   setState('running…');
   terminal.textContent = '';
   /* picat requires the module name to match the file name, and the file
@@ -1262,7 +1275,7 @@ $('filemenu-btn').addEventListener('click', function (e) {
 document.addEventListener('click', function () {
   menu.classList.remove('open');
 });
-$('save-file').addEventListener('click', function () {
+function downloadShowing() {
   /* Save writes what is showing: the source or the input file.  In
      input mode the textarea holds the input, but it may not have been
      stashed since the last keystroke: stash first, then read. */
@@ -1275,7 +1288,9 @@ $('save-file').addEventListener('click', function () {
     ? activeInputName() : srcName();
   a.click();
   setTimeout(function () { URL.revokeObjectURL(a.href); }, 5000);
-});
+}
+$('save-file').addEventListener('click', downloadShowing);
+$('savefile').addEventListener('click', downloadShowing);
 $('open-file').addEventListener('click', function () {
   $('file-input').click();
 });
@@ -1460,7 +1475,7 @@ createModule().then(function () {
   populateExamples();
   applyStored();             // the stored edit overrides the example
   applySharedLink();         // a ?program= link overrides the stored edit
-  $('run').disabled = false;
+  runBtns(false);
   setState('ready');
   setEditorName();
 }).catch(function (e) {

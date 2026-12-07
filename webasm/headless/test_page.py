@@ -320,11 +320,19 @@ def main():
         page.click("#editfull")
         check("the editor went full screen",
               "edit-full" in (page.get_attribute("body", "class") or ""))
+        check("the header (brand + example selector) is hidden in the "
+              "single-pane mode",
+              not page.is_visible("header"),
+              str(page.is_visible("header")))
+        check("the download button is available in the single-pane mode",
+              page.is_visible("#savefile"), str(page.is_visible("#savefile")))
         page.click("#run")
         page.wait_for_function(
             "document.body.classList.contains('term-full')", timeout=30000)
         check("Run switched right away to the full-screen terminal",
               "term-full" in (page.get_attribute("body", "class") or ""))
+        check("Run is available in the term-full mode too",
+              page.is_visible("#runterm"), str(page.is_visible("#runterm")))
         page.wait_for_function(
             "document.getElementById('state').textContent"
             ".includes('idle — last run ok')", timeout=180000)
@@ -334,6 +342,8 @@ def main():
         check("the editor button returned to the maximized editor",
               "edit-full" in (page.get_attribute("body", "class") or ""))
         page.click("#editfull")   # back to the split for the next tests
+        check("the header is visible again in the split view",
+              page.is_visible("header"), str(page.is_visible("header")))
 
         check("no page errors", not errors, str(errors[:3]))
         browser.close()
