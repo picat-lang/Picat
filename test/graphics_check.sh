@@ -337,6 +337,59 @@ PYAEND
 if [ $? -ne 0 ]; then echo "FAIL: autofit pixels"; exit 1; fi
 echo "ok: autofit (the far-out scene fits, camera_top restores the window box)"
 
+# the 2D scene examination: two fake wheel notches (XTest) zoom the
+# top view around the pointer and a fake drag pans it; the fixture
+# self-asserts the zoom factor ((1/0.9)^2) and the panned world units
+# (-81.0, +40.5), re-renders the final view and dumps it; the pixel
+# check proves the zoom (the 200x120 world rect reads ~247x148 px) and
+# the pan (the rect's center moved (300, 200) -> (400, 249))
+EX2="$D/graphics_examine2d.ppm"
+rm -f "$EX2"
+PICATPATH="$SRC/lib:$SRC/lib2" timeout 120 \
+    xvfb-run -a -s "-screen 0 1024x768x24" \
+    env __GLX_VENDOR_LIBRARY_NAME=mesa LIBGL_ALWAYS_SOFTWARE=1 \
+    "$PICAT" "$SRC/test/graphics_examine2d.pi" "$EX2" \
+    > "$LOG/examine2d.log" 2>&1
+RC=$?
+if [ $RC -ne 0 ] || [ ! -f "$EX2" ] || \
+   ! grep -q "examine2d: two notches zoomed" "$LOG/examine2d.log"; then
+    echo "FAIL: graphics examine2d (rc=$RC, see $LOG/examine2d.log)"
+    tail -5 "$LOG/examine2d.log"
+    exit 1
+fi
+python3 - "$EX2" <<'PYEX2'
+import sys
+
+d = open(sys.argv[1], "rb").read()
+parts = d.split(b"\n", 3)
+w, h = map(int, parts[1].split())
+assert (w, h) == (600, 400), f"dims {w}x{h}"
+px = parts[3]
+def is_green(x, y):
+    i = (y * w + x) * 3
+    return abs(px[i]) <= 40 and abs(px[i+1] - 136) <= 40 \
+        and abs(px[i+2]) <= 40
+xs, ys = [], []
+for y in range(h):
+    for x in range(0, w, 2):
+        if is_green(x, y):
+            xs.append(x); ys.append(y)
+assert xs, "no green rect px"
+cx, cy = sum(xs) / len(xs), sum(ys) / len(ys)
+wp = max(xs) - min(xs) + 2   # the sampled columns step 2
+hp = max(ys) - min(ys) + 2
+# the zoom-in (x1.2346) grows the 200x120 rect to ~247x148 px and the
+# pan moves its center (300, 200) -> (400, 249)
+assert 380 < cx < 420, f"rect center x {cx:.0f}, expected ~400 (pan)"
+assert 235 < cy < 265, f"rect center y {cy:.0f}, expected ~249 (pan)"
+assert 235 < wp < 260, f"rect width {wp} px, expected ~247 (zoom)"
+assert 138 < hp < 160, f"rect height {hp} px, expected ~148 (zoom)"
+print(f"examine2d: the wheel zoom grew the rect to {wp}x{hp} px and "
+      f"the drag panned its center to ({cx:.0f}, {cy:.0f}) ok")
+PYEX2
+if [ $? -ne 0 ]; then echo "FAIL: examine2d pixels"; exit 1; fi
+echo "ok: graphics examine2d (the wheel zoom around the pointer, the drag pans, esc ends the loop)"
+
 # the one-call shower: the initial 1024x640 frame and the 600x300
 # retained-scene live-resize redraw fired inside wait_key, both
 # with the green line present (never all black)
@@ -412,5 +465,5 @@ if [ $RC -ne 0 ] || ! grep -q "plot3d: the drag rotated the camera" "$LOG/plot3d
     exit 1
 fi
 echo "ok: graphics plot3d (the one-call point plot, the mouse drag rotates, the wheel zooms, esc ends the loop)"
-echo "PASS: graphics (9 scenarios: shapes/z-layering/layered plots/matrix/polys/color specs/plot3d/category colors/number scale/3d orbit; the one-call shower + the live resize redraw; autofit + camera_top; the examination and plot3d interactive modes with the mouse rotation and the wheel zoom)"
+echo "PASS: graphics (9 scenarios: shapes/z-layering/layered plots/matrix/polys/color specs/plot3d/category colors/number scale/3d orbit; the one-call shower + the live resize redraw; autofit + camera_top; the 2D examination with the wheel zoom and the drag pan; the examination and plot3d interactive modes with the mouse rotation and the wheel zoom)"
 exit 0

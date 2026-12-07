@@ -152,6 +152,10 @@ dflt_fov_f = 1.7320508075688774.   % 1/tan(30 deg): vertical fov 60
 dflt_near = 0.5.  dflt_far = 100.0.
 dflt_dist = 10.0.
 
+% the 2D zoom clamp (the top view's zoom factor, examine2d): 0.05 =
+% 20x out (seeing 20x wider than the base box) to 100.0 = 100x in
+dflt_z2min = 0.05.  dflt_z2max = 100.0.
+
 % ---------- window and context ----------
 
 % open the window + context + fixed-function state; fails loudly (no
@@ -466,9 +470,14 @@ poll_more(Win) =>
             % at offset 84.  Buttons 4 and 5 are the mouse wheel:
             % a notch zooms (4 in, 5 out) and must NOT start a drag
             % (the wheel's press+release pair would otherwise become
-            % a click event)
+            % a click event).  In the 2D mode the wheel zooms the top
+            % view around the pointer instead of the orbit dist.
             Btn = peek_le(Win.get(event_buf) + 84, 4),
-            if Btn = 4 then
+            if Win.get(mode2d, 0) =:= 1, (Btn = 4 ; Btn = 5) then
+                gl3d_wheel_2d(Win, Btn,
+                              peek_le(Win.get(event_buf) + 64, 4),
+                              peek_le(Win.get(event_buf) + 68, 4))
+            elseif Btn = 4 then
                 gl3d_wheel_zoom(Win, 1)
             elseif Btn = 5 then
                 gl3d_wheel_zoom(Win, 0 - 1)
@@ -493,23 +502,29 @@ poll_more(Win) =>
             put(Win, drag_on, 0)
         elseif Type = ev_motion() then
             % XMotionEvent: x@64, y@68; Button1MotionMask delivers
-            % motion while button 1 is held -- accumulate the drag
-            % deltas into the camera yaw/pitch (0.5 deg/pixel, pitch
-            % clamped to +-89 so the scene never flips over)
+            % motion while button 1 is held.  In the 2D mode the drag
+            % PANS the top view (the content follows the mouse);
+            % otherwise the deltas accumulate into the camera
+            % yaw/pitch (0.5 deg/pixel, pitch clamped to +-89 so the
+            % scene never flips over)
             if Win.get(drag_on) == 1 then
                 Dx = peek_le(Win.get(event_buf) + 64, 4) - Win.get(drag_x),
                 Dy = peek_le(Win.get(event_buf) + 68, 4) - Win.get(drag_y),
                 if abs(Dx) + abs(Dy) > 2 then
                     put(Win, drag_moved, 1)
                 end,
-                put(Win, yaw, Win.get(yaw) + Dx * 0.5),
-                Pitch = Win.get(pitch) + Dy * 0.5,
-                if Pitch > 89 then
-                    put(Win, pitch, 89.0)
-                elseif Pitch < 0.0 - 89 then
-                    put(Win, pitch, 0.0 - 89.0)
+                if Win.get(mode2d, 0) =:= 1 then
+                    gl3d_pan_2d(Win, Dx, Dy)
                 else
-                    put(Win, pitch, Pitch)
+                    put(Win, yaw, Win.get(yaw) + Dx * 0.5),
+                    Pitch = Win.get(pitch) + Dy * 0.5,
+                    if Pitch > 89 then
+                        put(Win, pitch, 89.0)
+                    elseif Pitch < 0.0 - 89 then
+                        put(Win, pitch, 0.0 - 89.0)
+                    else
+                        put(Win, pitch, Pitch)
+                    end
                 end,
                 put(Win, drag_x, Win.get(drag_x) + Dx),
                 put(Win, drag_y, Win.get(drag_y) + Dy)
@@ -555,6 +570,49 @@ gl3d_wheel_zoom(Win, Dir) =>
     else
         put(Win, dist, Dn)
     end.
+
+% ---------- 2D view: wheel zoom + drag pan (the top view) ----------
+
+% one mouse-wheel notch in the 2D top view (examine2d): Btn 4 zooms
+% in, 5 out, AROUND THE POINTER (the CAD-style zoom: the world point
+% under the pointer stays put).  The zoom factor is multiplicative
+% (1/0.9 per notch in, 0.9 out -- the same step as the orbit dist)
+% and clamped to [dflt_z2min, dflt_z2max]; the pan offsets are
+% adjusted so the anchored world point is kept even when the clamp
+% bites.  Mx/My are the pointer's raw X pixels (top-down) at the
+% notch; basew (the base box width in world units, stored by the
+% render) and the live zoom factor convert pixels to world units.
+gl3d_wheel_2d(Win, Btn, Mx, My) =>
+    W = Win.get(w), H = Win.get(h),
+    Zold = Win.get(zoomf, 1.0),
+    if Btn = 4 then F = 1.0 / 0.9 else F = 0.9 end,
+    Zraw = Zold * F,
+    if Zraw < dflt_z2min() then
+        Znew = dflt_z2min()
+    elseif Zraw > dflt_z2max() then
+        Znew = dflt_z2max()
+    else
+        Znew = Zraw
+    end,
+    % the world size of one window pixel before and after the zoom
+    Wpp = Win.get(basew, W) / Zold / W,
+    Wppn = Wpp * Zold / Znew,
+    % the pan offsets adjusted so the world point under the pointer
+    % is kept (the pointer's y is top-down, the world y is up)
+    put(Win, panx, Win.get(panx, 0.0) + (Mx - W / 2.0) * (Wpp - Wppn)),
+    put(Win, pany, Win.get(pany, 0.0) - (My - H / 2.0) * (Wpp - Wppn)),
+    put(Win, zoomf, Znew).
+
+% one drag delta in the 2D top view (examine2d): the pan offsets move
+% OPPOSITE the pointer so the content follows the mouse.  Dx is X's
+% rightward pixels, Dy is X's DOWNWARD pixels (the world y is up, so
+% a downward drag increases pany -- the view region moves up).
+% basew (stored by the render) and the live zoom factor convert
+% pixels to world units.
+gl3d_pan_2d(Win, Dx, Dy) =>
+    Wpp = Win.get(basew, Win.get(w)) / Win.get(zoomf, 1.0) / Win.get(w),
+    put(Win, panx, Win.get(panx, 0.0) - Dx * Wpp),
+    put(Win, pany, Win.get(pany, 0.0) + Dy * Wpp).
 
 gl3d_quit(Win) => Win.get(quit) == 1.
 

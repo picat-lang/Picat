@@ -1,0 +1,85 @@
+%% graphics_examine2d.pi -- a test fixture for lib2/graphics.pi's
+%% examine2d(): fakes two mouse-wheel notches (buttons 4/5, the zoom
+%% around the pointer), a drag (the pan) and an esc key with the XTest
+%% extension (queued in the X server; the examination loop drains them
+%% on its first poll), runs examine2d(), and self-asserts that
+%%   - two zoom-in notches multiplied the zoom factor by (1/0.9)^2
+%%     (the pointer sits on the window center, so the zoom adds no pan),
+%%   - the drag (+100 px right, +50 px down at the zoomed view) panned
+%%     by the expected world units (-81.0, +40.5 -- the content follows
+%%     the mouse, the world y is up),
+%%   - the esc ended the loop (examine2d returned).
+%% The final view is re-rendered and dumped, so the pixel check in
+%% test/graphics_check.sh proves the zoom (a 200x120 world rect reads
+%% ~247x148 px) and the pan (the rect's center at ~window (400, 249)).
+%%
+%% Run from the repo root (headless under xvfb-run):
+%%     PICATPATH=lib:lib2 emu/picat test/graphics_examine2d.pi <ppm>
+
+module graphics_examine2d.
+
+import graphics.
+import so.
+import util.
+
+main([File|_]) =>
+    _ = window(600, 400, "examine2d"),
+    color('green'), rect(300, 200, 200, 120),
+    show(),
+    % the XTest events: two wheel notches (button 4 press+release) at
+    % the window center (300, 200) -- the zoom anchors at the pointer,
+    % which sits on the center, so the zoom adds no pan -- then the
+    % drag: press at (300, 200), move +100 px right and +50 px down
+    % (X's y is top-down), release -- then the esc key (keycode 9)
+    % ends the loop
+    so_open("libXtst.so.6", Xtst),
+    so_sym(Xtst, "XTestFakeMotionEvent", FMotion),
+    so_sym(Xtst, "XTestFakeButtonEvent", FButton),
+    so_sym(Xtst, "XTestFakeKeyEvent", FKey),
+    Dpy = winexists().get(dpy),
+    so_call(int, FMotion, [$p(Dpy), $i(0), $i(300), $i(200), $i(0)], _),
+    so_call(int, FButton, [$p(Dpy), $i(4), $i(1), $i(300), $i(200), $i(0)], _),
+    so_call(int, FButton, [$p(Dpy), $i(4), $i(0), $i(300), $i(200), $i(0)], _),
+    so_call(int, FButton, [$p(Dpy), $i(4), $i(1), $i(300), $i(200), $i(0)], _),
+    so_call(int, FButton, [$p(Dpy), $i(4), $i(0), $i(300), $i(200), $i(0)], _),
+    so_call(int, FButton, [$p(Dpy), $i(1), $i(1), $i(300), $i(200), $i(0)], _),
+    so_call(int, FMotion, [$p(Dpy), $i(0), $i(400), $i(250), $i(0)], _),
+    so_call(int, FButton, [$p(Dpy), $i(1), $i(0), $i(400), $i(250), $i(0)], _),
+    so_call(int, FKey, [$p(Dpy), $i(9), $i(1), $i(0)], _),
+    examine2d(),
+    Win = winexists(),
+    Zoomf = Win.get(zoomf),
+    (abs(Zoomf - 1.0 / 0.9 / 0.9) < 0.001 ->
+        true
+    ;
+        printf("FAIL: the zoom factor is %w, expected ~%w\n",
+               [Zoomf, 1.0 / 0.9 / 0.9]),
+        throw(abort)),
+    % the drag panned at the zoomed view: boxw = 600/zoomf = 486, so
+    % one window pixel is 0.81 world units: -100 px right -> panx
+    % -81.0, +50 px down (X top-down) -> pany +40.5
+    Panx = Win.get(panx),
+    Pany = Win.get(pany),
+    (abs(Panx + 81.0) < 0.5 ->
+        true
+    ;
+        printf("FAIL: panx %w, expected ~-81.0\n", Panx),
+        throw(abort)),
+    (abs(Pany - 40.5) < 0.5 ->
+        true
+    ;
+        printf("FAIL: pany %w, expected ~+40.5\n", Pany),
+        throw(abort)),
+    printf("examine2d: two notches zoomed x%.4f, the drag panned (%.1f, %.1f), esc ended the loop\n",
+           Zoomf, Panx, Pany),
+    % re-render the final view and dump it, so the pixel check proves
+    % the zoom (the rect reads ~247 px wide, was 200) and the pan
+    draw(),
+    dump(File),
+    winclose().
+
+main =>
+    serve("scratch/graphics_examine2d.ppm").
+
+serve(File) =>
+    main([File|[]]).
