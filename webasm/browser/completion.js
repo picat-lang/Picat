@@ -15,31 +15,27 @@
      the emu's own completion list (emu/getline.c gl_keywords):
      import include module end_module table tablemode index external
      foreach foreach_from while do end once if then elseif else catch
-     finally throw try -- plus main (the conventional entry
-     predicate). */
+      finally throw try -- plus main (the conventional entry
+      predicate). */
+  /* Only names that are in scope WITHOUT an import: the Picat docs
+     say basic, math, io and sys are imported by default, so the pool
+     holds the names defined in those modules (verified against their
+     lib sources) plus the language keywords.  The other libraries'
+     names (cp/sat/util/...) enter the pool only through the explicit
+     "import X." scan below -- a buffer that does not import them
+     must not see them. */
   var WORD_POOL = [
-    'abort','abs','all_different','all_distinct','append','atom',
-    'atom_to_string','between','catch','ceiling','close','compare',
-    'concat','cond','copy_term','cos','count','cputime','delete',
-    'delete_all','do','drop','element','else','elseif','end',
-    'end_module','exp','external','file_bytes','file_terms','findall',
-    'finally','floor','foreach','foreach_from','format',
-    'get','ground','halt','has_key','if','import','in','include',
-    'index','indomain','indomain_max','indomain_mid','indomain_random',
-    'indomain_split','integer','items','keys','labeling','labeling_ff',
-    'labeling_ffc','last','length','list','log','main','map','max',
-    'member','min','mod','module','msort','msortd','new_array','new_map',
-    'new_string','nl','nonvar','nth','number','number_to_string',
-    'numlist','of','once','open','parse_term','permutation','print',
-    'printf','println','put',
-    'random','read_file_bytes','read_file_lines','read_int','read_line',
-    'read_real','real','rem','reverse','round','satisfy','see','select',
-    'solve','solve_all','sort','sortd','split','sqrt','string',
-    'string_term','stringify','sublist','substring','sum','tab','take',
-    'tablemode','tan','term_str','table','then','throw','time','time2',
-    'to_lowercase',
-    'to_uppercase','tokens','transpose','trim','try','tuple','unzip',
-    'values','var','walltime','while','write','writef','zip'
+    'abort','abs','append','atom','between','catch','ceiling','close','cond',
+    'copy_term','cos','delete','delete_all','do','else','elseif','end',
+    'end_module','exp','external','findall','floor','foreach','get','ground',
+    'halt','has_key','if','import','in','include','integer','keys','last',
+    'length','list','log','main','map','max','member','min','mod','module',
+    'new_array','new_map','nl','nonvar','nth','number','once','open',
+    'parse_term','print','printf','println','put','random','read_file_bytes',
+    'read_file_lines','read_int','read_line','read_real','real','rem',
+    'reverse','round','select','sort','sort_down','sqrt','string','sum',
+    'table','tablemode','tan','then','throw','time','time2','to_lowercase',
+    'to_uppercase','values','var','while','write','writef','zip'
   ];
 
   /* the exports of the standard compiled-in libs (curated from their

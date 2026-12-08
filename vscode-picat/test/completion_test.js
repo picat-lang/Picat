@@ -32,6 +32,24 @@ let c = complete('main => pri');
 check('a plain word draws from the pool (print/printf/println)',
       c[0] === 'print' && c.indexOf('printf') > 0 && c.indexOf('println') > 0,
       JSON.stringify(c.slice(0, 4)));
+/* the pool holds only names that are in scope without an import (the
+   Picat docs: basic, math, io, sys are imported by default) -- a
+   buffer that does not import cp/sat/util must not see their names */
+c = complete('main => lab');
+check('a plain word never offers an unimported cp name (labeling)',
+      c.indexOf('labeling') < 0, JSON.stringify(c));
+c = complete('main => sol');
+check('a plain word never offers an unimported cp name (solve)',
+      c.indexOf('solve') < 0, JSON.stringify(c));
+c = complete('main => spl');
+check('a plain word never offers an unimported util name (split)',
+      c.indexOf('split') < 0, JSON.stringify(c));
+c = complete('import cp.\nmain => sol');
+check('an explicit import brings the cp names in (solve)',
+      c.indexOf('solve') >= 0, JSON.stringify(c));
+c = complete('import util.\nmain => spl');
+check('an explicit import brings the util names in (split)',
+      c.indexOf('split') >= 0, JSON.stringify(c));
 
 console.log('import:');
 c = complete('import c', { fs: ['common_constr.pi', 'jsonx.pi'] });

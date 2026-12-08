@@ -15,7 +15,7 @@ async function main() {
     const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'picat-e2e-'));
     fs.mkdirSync(path.join(folder, '.vscode'));
     fs.writeFileSync(path.join(folder, '.vscode', 'launch.json'),
-      JSON.stringify({ version: '0.3.0', configurations: [{
+      JSON.stringify({ version: '0.4.0', configurations: [{
         type: 'picat', request: 'launch', name: 'Picat: Run and Debug file',
         program: '${file}', args: [] }] }, null, 2));
     fs.writeFileSync(path.join(folder, 'hello.pi'),

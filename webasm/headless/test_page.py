@@ -25,6 +25,11 @@ Scenarios:
                 mid-word caret (the replacement stays before the
                 cursor), the buffer words, the import list, the
                 module exports, the graphics names
+  nopol        the completion pool holds only names that are in scope
+                without an import (the default modules basic, math,
+                io, sys per the Picat docs); a buffer that does not
+                import cp/sat/util never sees their names, an explicit
+                import brings them in
   keys         ctrl-/ toggles % line comments (the current line or a
                 selection, the marker at the indent, blank lines
                 skipped), ctrl-S saves what is showing as a download
@@ -309,6 +314,35 @@ def main():
               open(d.path()).read() == "in1\nin2")
         page.click("#mode-src")
 
+        print("nopol:")
+        # the pool holds only names in scope without an import (the
+        # Picat docs: basic, math, io, sys are imported by default) --
+        # cp/sat/util names enter only through an explicit import
+        page.fill("#editor", "main => lab")
+        page.evaluate("var e = document.getElementById('editor');"
+                      "e.setSelectionRange(e.value.length, e.value.length);"
+                      "e.focus()")
+        page.keyboard.press("Tab")
+        check("a plain word never offers an unimported cp name (labeling)",
+              page.input_value("#editor") == "main => lab    ",
+              repr(page.input_value("#editor")))
+        page.fill("#editor", "main => sol")
+        page.evaluate("var e = document.getElementById('editor');"
+                      "e.setSelectionRange(e.value.length, e.value.length);"
+                      "e.focus()")
+        page.keyboard.press("Tab")
+        check("a plain word never offers an unimported cp name (solve)",
+              page.input_value("#editor") == "main => sol    ",
+              repr(page.input_value("#editor")))
+        page.fill("#editor", "import cp.\nmain => sol")
+        page.evaluate("var e = document.getElementById('editor');"
+                      "e.setSelectionRange(e.value.length, e.value.length);"
+                      "e.focus()")
+        page.keyboard.press("Tab")
+        check("an explicit import brings the cp names in (solve)",
+              page.input_value("#editor") == "import cp.\nmain => solve",
+              repr(page.input_value("#editor")))
+
         print("modcomp:")
         page.fill("#editor", "import c")
         page.evaluate(
@@ -466,7 +500,7 @@ def main():
               + ", ".join(failures) + ")")
         sys.exit(1)
     print("PASS: page test (boot/autosave/input editor/input file/"
-          "open/tabcomp/keys/modcomp/methodcomp/runswitch)")
+          "open/tabcomp/keys/nopol/modcomp/methodcomp/runswitch)")
 
 
 if __name__ == "__main__":

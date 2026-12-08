@@ -64,10 +64,17 @@ Prerequisites:
   the caret; pressing **Tab** again cycles to the next candidate and
   **Shift-Tab** to the previous one, exactly like a command line.  The
   candidates depend on what the caret is completing:
-  - a **plain word**: the identifiers already in the buffer, the
-    common Picat built-ins and keywords (the `WORD_POOL` list in the
-    page), and the exports of the modules the buffer imports
-    (`import cp.` brings cp's predicates into the pool);
+  - a **plain word**: the identifiers already in the buffer, names
+    that are in scope **without an import** — the Picat docs say the
+    modules `basic`, `math`, `io` and `sys` are imported by default,
+    so the pool holds the names defined in those modules (verified
+    against their lib sources) plus the language keywords (the
+    `WORD_POOL` list in the page) — and the exports of the modules
+    the buffer imports explicitly (`import cp.` brings cp's
+    predicates into the pool).  A library that is neither
+    default-imported nor explicitly imported does not pollute the
+    completion: its names are offered only once the buffer imports
+    it;
   - `import ` + a prefix: the **importable modules** only — the
     standard libs, the modules the editor declares, and the `.pi`
     files preloaded at the wasm FS root (the wasm loader finds module
