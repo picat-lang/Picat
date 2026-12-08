@@ -66,7 +66,15 @@
  *                                fixes the viewport; a mouse CLICK
  *                                (press + release without a real
  *                                drag) becomes an application-level
- *                                event
+ *                                event, and a RIGHT-CLICK (button 3,
+ *                                no real drag) is the "fit the view"
+ *                                gesture: in the 2D mode (mode2d) it
+ *                                sets the fit flag and resets the
+ *                                pan/zoom state (the same as the
+ *                                graphics library's autofit()), in the
+ *                                orbit mode it resets the camera to
+ *                                the default start (30, 20, the
+ *                                current distance)
  *   gl3d_take_events(Win) = Es  -- consume the application-level
  *                                events seen since the last take:
  *                                [kind = click, x, y]
@@ -483,6 +491,7 @@ poll_more(Win) =>
                 gl3d_wheel_zoom(Win, 0 - 1)
             else
                 put(Win, drag_on, 1),
+                put(Win, drag_btn, Btn),
                 put(Win, drag_x, peek_le(Win.get(event_buf) + 64, 4)),
                 put(Win, drag_y, peek_le(Win.get(event_buf) + 68, 4)),
                 put(Win, drag_moved, 0)
@@ -492,12 +501,31 @@ poll_more(Win) =>
             % application-level event; the y is FLIPPED to the y-up
             % window pixels (the same coordinates the 2D shapes draw
             % in) -- X's y runs top-down, the raw X y is used for the
-            % drag deltas only
+            % drag deltas only.  A RIGHT-CLICK (button 3) is the
+            % "autofit the view" gesture instead: in the 2D mode it
+            % sets the fit flag and resets the pan/zoom state (the
+            % same as autofit()), in the orbit mode it resets the
+            % camera to the default start (30, 20, the current
+            % distance), which is the default angle examination()
+            % starts from; a right-DRAG keeps panning/rotating and
+            % emits no click
             if Win.get(drag_on) == 1, Win.get(drag_moved) == 0 then
-                put(Win, events, [new_map([kind = 'click',
-                                           x = Win.get(drag_x),
-                                           y = Win.get(h) - Win.get(drag_y)])
-                                  | Win.get(events)])
+                if Win.get(drag_btn) == 3 then
+                    if Win.get(mode2d, 0) =:= 1 then
+                        put(Win, fit, 1),
+                        put(Win, panx, 0.0),
+                        put(Win, pany, 0.0),
+                        put(Win, zoomf, 1.0)
+                    else
+                        gl3d_set_camera(Win, 30.0, 20.0,
+                                         Win.get(dist, dflt_dist()))
+                    end
+                else
+                    put(Win, events, [new_map([kind = 'click',
+                                               x = Win.get(drag_x),
+                                               y = Win.get(h) - Win.get(drag_y)])
+                                      | Win.get(events)])
+                end
             end,
             put(Win, drag_on, 0)
         elseif Type = ev_motion() then

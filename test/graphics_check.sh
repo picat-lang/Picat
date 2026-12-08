@@ -31,6 +31,12 @@
 #             box leaves off-screen: the autofit frame shows them
 #             filling most of the frame, the camera_top frame restores
 #             the plain box (the red disc back at its window position)
+#   examine2d -- the 2D scene examination: a fake wheel zoom + a fake
+#             drag pan (XTest), the self-asserted zoom/pan, the dumped
+#             frame proves both
+#   rightfit -- the right-click autofit gesture: a fake right mouse
+#             click re-fits the view (the fit flag set, the pan/zoom
+#             reset, the far-out rect fills the frame)
 # Also runs the ONE-CALL shower check (test/graphics_oncall.pi: plot
 # renders the initial frame and the retained-scene live resize redraw
 # fires inside wait_key) and validates both frames.  Also runs the
@@ -390,6 +396,60 @@ PYEX2
 if [ $? -ne 0 ]; then echo "FAIL: examine2d pixels"; exit 1; fi
 echo "ok: graphics examine2d (the wheel zoom around the pointer, the drag pans, esc ends the loop)"
 
+# the right-click autofit gesture: a fake right mouse click (XTest,
+# button 3 press+release with no real drag) re-fits the view -- the
+# fixture self-asserts the fit flag and the pan/zoom reset, re-renders
+# the fitted view and dumps it; the pixel check proves the far-out
+# rect (x 13000..17000, y 8800..11200) now fills most of the frame
+# (the autofit; the plain window box 0..600/0..400 leaves it entirely
+# off-screen)
+RF="$D/graphics_rightfit.ppm"
+rm -f "$RF"
+PICATPATH="$SRC/lib:$SRC/lib2" timeout 120 \
+    xvfb-run -a -s "-screen 0 1024x768x24" \
+    env __GLX_VENDOR_LIBRARY_NAME=mesa LIBGL_ALWAYS_SOFTWARE=1 \
+    "$PICAT" "$SRC/test/graphics_rightfit.pi" "$RF" \
+    > "$LOG/rightfit.log" 2>&1
+RC=$?
+if [ $RC -ne 0 ] || [ ! -f "$RF" ] || \
+   ! grep -q "rightfit: the right-click re-fitted" "$LOG/rightfit.log"; then
+    echo "FAIL: graphics rightfit (rc=$RC, see $LOG/rightfit.log)"
+    tail -5 "$LOG/rightfit.log"
+    exit 1
+fi
+python3 - "$RF" <<'PYRF'
+import sys
+
+d = open(sys.argv[1], "rb").read()
+parts = d.split(b"\n", 3)
+w, h = map(int, parts[1].split())
+assert (w, h) == (600, 400), f"dims {w}x{h}"
+px = parts[3]
+def is_green(x, y):
+    i = (y * w + x) * 3
+    return abs(px[i]) <= 40 and abs(px[i+1] - 136) <= 40 \
+        and abs(px[i+2]) <= 40
+green = sum(1 for o in range(0, len(px), 3)
+            if abs(px[o]) <= 40 and abs(px[o+1] - 136) <= 40
+            and abs(px[o+2]) <= 40)
+total = w * h
+# the fit box carries a 5% margin and the window's aspect, so the
+# 4000x2400 rect inside x 13000..17000, y 8800..11200 lands at about
+# 4.5% .. 95.4% of the width and fills ~74% of the frame
+assert green > total * 0.55, f"rightfit: only {green}/{total} green px"
+def col_green(x):
+    return any(is_green(x, y) for y in range(0, h, 2))
+left = next(x for x in range(w) if col_green(x))
+right = next(x for x in range(w - 1, -1, -1) if col_green(x))
+lf, rf = left / w, right / w
+assert 0.02 < lf < 0.08, f"rightfit: left edge {lf:.2%}, expected ~4.5%"
+assert 0.92 < rf < 0.98, f"rightfit: right edge {rf:.2%}, expected ~95.4%"
+print(f"rightfit: the far-out rect fills the frame ok "
+      f"(green {green * 100 // total}%, span {lf:.0%}..{rf:.0%})")
+PYRF
+if [ $? -ne 0 ]; then echo "FAIL: rightfit pixels"; exit 1; fi
+echo "ok: graphics rightfit (the right-click re-fits the view)"
+
 # the one-call shower: the initial 1024x640 frame and the 600x300
 # retained-scene live-resize redraw fired inside wait_key, both
 # with the green line present (never all black)
@@ -465,5 +525,5 @@ if [ $RC -ne 0 ] || ! grep -q "plot3d: the drag rotated the camera" "$LOG/plot3d
     exit 1
 fi
 echo "ok: graphics plot3d (the one-call point plot, the mouse drag rotates, the wheel zooms, esc ends the loop)"
-echo "PASS: graphics (9 scenarios: shapes/z-layering/layered plots/matrix/polys/color specs/plot3d/category colors/number scale/3d orbit; the one-call shower + the live resize redraw; autofit + camera_top; the 2D examination with the wheel zoom and the drag pan; the examination and plot3d interactive modes with the mouse rotation and the wheel zoom)"
+echo "PASS: graphics (9 scenarios: shapes/z-layering/layered plots/matrix/polys/color specs/plot3d/category colors/number scale/3d orbit; the one-call shower + the live resize redraw; autofit + camera_top; the 2D examination with the wheel zoom and the drag pan; the right-click autofit; the examination and plot3d interactive modes with the mouse rotation and the wheel zoom)"
 exit 0

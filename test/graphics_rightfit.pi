@@ -1,0 +1,64 @@
+%% graphics_rightfit.pi -- a test fixture for the RIGHT-CLICK autofit
+%% gesture (lib2/gl3d.pi's poll): fakes a right mouse click (button 3
+%% press+release at the window center) and an esc key with the XTest
+%% extension (queued in the X server; the examination loop drains them
+%% on its first poll), runs examine2d() over a FAR-OUT green rect the
+%% plain window box (0..600, 0..400) leaves entirely off-screen, and
+%% self-asserts that the right-click:
+%%   - set the fit flag (fit =:= 1), and
+%%   - reset the 2D view state (panx/pany back to 0, zoomf back to
+%%     1.0) -- the same as autofit().
+%% The final view is re-rendered and dumped, so the pixel check proves
+%% the far-out rect now fills most of the frame (the autofit).
+%%
+%% Run from the repo root (headless under xvfb-run):
+%%     PICATPATH=lib:lib2 emu/picat test/graphics_rightfit.pi <ppm>
+
+module graphics_rightfit.
+
+import graphics.
+import so.
+import util.
+
+main([File|_]) =>
+    _ = window(600, 400, "rightfit"),
+    color('green'), rect(15000, 10000, 4000, 2400),
+    show(),
+    % the XTest events: the right-click at the window center (300, 200)
+    % -- the press+release pair with no real drag between them is the
+    % autofit gesture -- then the esc key (keycode 9) ends the loop
+    so_open("libXtst.so.6", Xtst),
+    so_sym(Xtst, "XTestFakeButtonEvent", FButton),
+    so_sym(Xtst, "XTestFakeKeyEvent", FKey),
+    Dpy = winexists().get(dpy),
+    so_call(int, FButton, [$p(Dpy), $i(3), $i(1), $i(300), $i(200), $i(0)], _),
+    so_call(int, FButton, [$p(Dpy), $i(3), $i(0), $i(300), $i(200), $i(0)], _),
+    so_call(int, FKey, [$p(Dpy), $i(9), $i(1), $i(0)], _),
+    examine2d(),
+    Win = winexists(),
+    Fit = Win.get(fit, 0),
+    (Fit =:= 1 ->
+        true
+    ;
+        printf("FAIL: the right-click did not set the fit flag (%w)\n", Fit),
+        throw(abort)),
+    (abs(Win.get(panx, 0.0)) < 0.001, abs(Win.get(pany, 0.0)) < 0.001,
+     abs(Win.get(zoomf, 1.0) - 1.0) < 0.001 ->
+        true
+    ;
+        printf("FAIL: the right-click did not reset the pan/zoom (%.3f, %.3f, %.3f)\n",
+               Win.get(panx, 0.0), Win.get(pany, 0.0),
+               Win.get(zoomf, 1.0)),
+        throw(abort)),
+    printf("rightfit: the right-click re-fitted the view (fit=%w, pan/zoom reset)\n", Fit),
+    % re-render the fitted view and dump it, so the pixel check proves
+    % the far-out rect now fills the frame
+    draw(),
+    dump(File),
+    winclose().
+
+main =>
+    serve("scratch/graphics_rightfit.ppm").
+
+serve(File) =>
+    main([File|[]]).

@@ -93,18 +93,24 @@
  *                                   preserved) instead of the window,
  *                                   so shapes at far-out coordinates
  *                                   are fully visible; camera_top()
- *                                   restores the plain window box
+ *                                   restores the plain window box;
+ *                                   a RIGHT-CLICK in the examination
+ *                                   loops does the same (in the orbit
+ *                                   examination it resets the camera
+ *                                   to the default start instead)
  *   examine2d()             -- the 2D scene examination: the top
  *                                   view and a blocking loop until
  *                                   esc/q or the WM close ends it;
  *                                   the mouse wheel ZOOMS around the
  *                                   pointer (buttons 4/5,
  *                                   multiplicative, clamped to 20x
- *                                   out .. 100x in) and the drag
- *                                   PANS (the content follows the
- *                                   mouse); autofit() first, then
- *                                   examine2d(), is the way to look
- *                                   at a far-out scene
+ *                                   out .. 100x in), the drag PANS
+ *                                   (the content follows the mouse),
+ *                                   and a RIGHT-CLICK re-fits the
+ *                                   view (the same as autofit());
+ *                                   autofit() first, then examine2d(),
+ *                                   is the way to look at a far-out
+ *                                   scene
  *
  * Plots (the strip chart, replacing the old plot2d):
  *
@@ -597,7 +603,10 @@ camera_top() =>
 % resize...) computes the ortho box from the scene's bounding box (a
 % 5% margin, the window's aspect preserved) instead of the window
 % itself, so shapes drawn at far-out coordinates (say 10000..2000000)
-% are fully visible.  The flag persists, so a resize re-fits.
+% are fully visible.  The flag persists, so a resize re-fits.  The
+% examination loops do the same with a RIGHT-CLICK (in the orbit
+% examination the right-click resets the camera to the default start
+% instead, since the perspective camera has no fit box).
 autofit() =>
     Win = window(),
     put(Win, fit, 1),
@@ -620,7 +629,9 @@ camera(Yaw, Pitch, Dist) =>
 % blocking loop of poll / render / show until esc/q or the WM close
 % ends it.  The mouse drag ROTATES the scene (the drag turns the orbit
 % camera); a resize re-renders live (the render rebuilds the camera
-% from the current size every frame).  The way to LOOK at a scene.
+% from the current size every frame); a RIGHT-CLICK resets the camera
+% to the default start (30, 20, the current distance).  The way to
+% LOOK at a scene.
 examination() =>
     Win = window(),
     % start fresh: esc/q in an earlier examination left the quit flag
@@ -652,10 +663,11 @@ examination() =>
 % blocking loop of poll / render / show until esc/q or the WM close
 % ends it.  The mouse wheel ZOOMS around the pointer (buttons 4/5,
 % multiplicative, clamped to 20x out .. 100x in) and the drag PANS
-% (the content follows the mouse).  The pan/zoom survive the loop and
-% a later examine2d continues from there; autofit()/camera_top()
-% reset the view.  The way to LOOK at a 2D scene (also a far-out one:
-% autofit() first, then examine2d()).
+% (the content follows the mouse); a RIGHT-CLICK re-fits the view
+% (the same as autofit(): the fit flag set, the pan/zoom reset).  The
+% pan/zoom survive the loop and a later examine2d continues from
+% there; autofit()/camera_top() reset the view.  The way to LOOK at a
+% 2D scene (also a far-out one: autofit() first, then examine2d()).
 examine2d() =>
     Win = window(),
     % start fresh: esc/q in an earlier loop left the quit flag set
