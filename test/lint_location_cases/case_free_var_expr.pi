@@ -1,0 +1,45 @@
+module case_free_var_expr.
+
+% An assignment `K := K + 1` whose K is UNBOUND at the first use (a
+% fresh local: no K = 0 before the loops) dies in the COMPILE/LINT
+% pass (-c) with
+%
+%     ** Error  : Free variable in expression: '+'
+%
+% repeated THREE times for the TWO `K := K + 1` occurrences in the
+% source (the count does not match the source) and NO line/column
+% location whatsoever -- the reader cannot tell which foreach the
+% error is in.  The ERRHOOK lint now locates the cause: an
+% assignment whose right-hand side uses its own left-hand variable,
+% with no binding of that variable before it, is reported as
+%
+%     *** lint: line 34: 'K' is unbound in its own ':=' assignment
+%         -- the 'Free variable in expression' cause (candidate)
+%
+% pointing at the first `K := K + 1` (line 34).  The fix in the
+% program: bind K first (K = 0) before the first foreach.  The
+% password-generator material in the header comments is the case's
+% original context (a seed/password report loop); p/1 prints the
+% map/list arguments it is called with.
+%
+% Seed: cwnfmhvt
+% Password start: 1347
+% Password length: 16
+
+
+
+main=>
+A="cwnfmhvt".to_array
+,L=new_array(3000)
+,foreach(X in A) K:=K+1,L[K]=X end
+,foreach(S in 1..60)
+p(s=S)
+,foreach(I in 1..S)
+K:=K+1
+,p([s=S,i=I])
+%,L[K]=L[S+S+1-I]
+end
+end
+.
+
+p(X)=>println(X).

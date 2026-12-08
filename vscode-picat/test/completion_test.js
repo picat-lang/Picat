@@ -48,6 +48,25 @@ c = complete('import cp.\nmain => cp.s');
 check("cp.s completes only from cp's exports",
       c[0] === 'scc', JSON.stringify(c.slice(0, 3)));
 
+console.log('graphics:');
+c = complete('import graphics.\nmain => re');
+check('a graphics import offers rect',
+      c.indexOf('rect') >= 0, JSON.stringify(c.slice(0, 5)));
+c = complete('import graphics.\nmain => d');
+check('a graphics import offers the shape verbs (disc) and draw/dump',
+      c.indexOf('disc') >= 0 && c.indexOf('draw') >= 0 &&
+      c.indexOf('dump') >= 0, JSON.stringify(c));
+c = complete('import graphics.\nmain => ex');
+check('a graphics import offers examination and examine2d',
+      c[0] === 'examination' && c.indexOf('examine2d') > 0,
+      JSON.stringify(c));
+c = complete('import graphics.\nmain => graphics.r');
+check('graphics.r completes only from graphics exports',
+      c[0] === 'rect', JSON.stringify(c.slice(0, 4)));
+c = complete('import g', { fs: [] });
+check('import g completes graphics', c[0] === 'graphics',
+      JSON.stringify(c));
+
 console.log('method:');
 c = complete('main => "abc".le');
 check('a string object completes from the dot-callable pool',
@@ -75,6 +94,13 @@ c = PC.candidatesFor('zzalpha\nzzal', 'zzal', { kind: 'plain' },
                      { mode: 'input' });
 check('the input view completes from the buffer words',
       c[0] === 'zzalpha', JSON.stringify(c));
+
+console.log('mid-word caret:');
+let w = PC.wordAtCaret('main => nearray', 10);
+check('a mid-word caret keeps the prefix before it',
+      w.prefix === 'ne' && w.start === 8, JSON.stringify(w));
+check('the word extends past the caret (end)',
+      w.end === 15, JSON.stringify(w));
 
 if (fails) {
   console.log('FAIL: completion test (' + fails + ' failed)');

@@ -64,6 +64,38 @@ async function main() {
             'the object-dot completion offers the method pool: ' +
             JSON.stringify(labels3.slice(0, 8)));
 
+  /* the graphics import: the curated lib2 exports (rect, examination,
+     ...) feed both the plain-word and the qualified completion */
+  const doc4 = await vscode.workspace.openTextDocument({
+    language: 'picat',
+    content: 'import graphics.\nmain => rec'
+  });
+  await vscode.window.showTextDocument(doc4);
+  const pos4 = new vscode.Position(1, doc4.getText().length);
+  const list4 = await vscode.commands.executeCommand(
+    'vscode.executeCompletionItemProvider', doc4.uri, pos4);
+  const labels4 = (list4.items || []).map((i) => i.label);
+  assert.ok(labels4.includes('rect'),
+            'the graphics import offers rect: ' +
+            JSON.stringify(labels4.slice(0, 8)));
+
+  /* the user's own library in a workspace SUBFOLDER: the source scan
+     finds it at any depth and its exports complete */
+  const doc5 = await vscode.workspace.openTextDocument({
+    language: 'picat',
+    content: 'import mymod.\nmain => dou'
+  });
+  await vscode.window.showTextDocument(doc5);
+  const pos5 = new vscode.Position(1, doc5.getText().length);
+  const list5 = await vscode.commands.executeCommand(
+    'vscode.executeCompletionItemProvider', doc5.uri, pos5);
+  const labels5 = (list5.items || []).map((i) => i.label);
+  assert.ok(labels5.includes('double_it'),
+            'the subfolder user library offers its exports: ' +
+            JSON.stringify(labels5.slice(0, 8)));
+
+  await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
+  await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
   await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
   await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
   await vscode.commands.executeCommand('workbench.action.closeActiveEditor');

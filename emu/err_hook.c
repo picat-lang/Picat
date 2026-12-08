@@ -871,6 +871,146 @@ static void err_report_singletons(const char *path)
         fprintf(stderr, "*** lint: ... and %d more singleton variable(s)\n", total - shown);
 }
 
+/* word-boundary occurrence of name (tlen chars) in s: 1 yes, 0 no */
+static int line_has_ident(const char *s, const char *name, int tlen)
+{
+    int i;
+    char c;
+    for (i = 0; s[i] != '\0'; i++) {
+        if (s[i] != name[0]) continue;
+        if (i > 0 &&
+            ((s[i-1] >= 'A' && s[i-1] <= 'Z') ||
+             (s[i-1] >= 'a' && s[i-1] <= 'z') ||
+             (s[i-1] >= '0' && s[i-1] <= '9') || s[i-1] == '_'))
+            continue;
+        if (strncmp(s + i, name, (size_t)tlen) != 0) continue;
+        c = s[i + tlen];
+        if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
+            (c >= '0' && c <= '9') || c == '_')
+            continue;
+        return 1;
+    }
+    return 0;
+}
+
+/* locate the cause of a "Free variable in expression" compile error: an
+   assignment `V := ...V...` whose V was never bound BEFORE it -- no bare
+   `V = ...` unification, no `foreach (V in ...)` loop variable, no pure
+   `V := ...` assignment without V in its own right-hand side.  The first
+   such line per variable is the cause; the compiler's own error carries
+   no line at all, so this points the reader at the foreach/statement to
+   fix (bind the variable first: K = 0).  Advisory only: never affects
+   the exit code. */
+static void err_report_freevar(const char *path)
+{
+    struct { char name[64]; int line; int pos; } bound[512];
+    struct { char name[64]; int line; } reported[64];
+    char *buf, *p;
+    long len;
+    int lineno = 1;
+    int nbound = 0, nrep = 0, shown = 0;
+    int i, k;
+
+    err_instring = 0;
+    err_inqatom = 0;
+    buf = err_read_file(path, &len);
+    if (buf == NULL) return;
+    p = buf;
+    while (*p != '\0') {
+        char raw[ERR_LINEBUF], clean[ERR_LINEBUF];
+        int curlin = lineno;
+        p = err_next_line(p, raw, (int)sizeof(raw), &lineno);
+        if (p == NULL) break;
+        err_strip_noise(raw, clean, (int)sizeof(clean));
+        for (i = 0; clean[i] != '\0'; i++) {
+            char name[64];
+            int start, tlen, j, selfref, boundbefore, isrep;
+            if (!((clean[i] >= 'A' && clean[i] <= 'Z') || clean[i] == '_'))
+                continue;
+            /* a token starts here only at a word boundary */
+            if (i > 0 &&
+                ((clean[i-1] >= 'A' && clean[i-1] <= 'Z') ||
+                 (clean[i-1] >= 'a' && clean[i-1] <= 'z') ||
+                 (clean[i-1] >= '0' && clean[i-1] <= '9') ||
+                 clean[i-1] == '_'))
+                continue;
+            start = i;
+            while ((clean[i] >= 'a' && clean[i] <= 'z') ||
+                   (clean[i] >= 'A' && clean[i] <= 'Z') ||
+                   (clean[i] >= '0' && clean[i] <= '9') || clean[i] == '_') i++;
+            tlen = i - start;
+            if (tlen < 1 || tlen >= (int)sizeof(name)) continue;
+            memcpy(name, clean + start, (size_t)tlen);
+            name[tlen] = '\0';
+            if (name[0] == '_') continue;               /* don't-care */
+            j = i;
+            while (clean[j] == ' ' || clean[j] == '\t') j++;
+            if (clean[j] == ':' && clean[j+1] == '=') {
+                /* an assignment: self-referencing or pure? */
+                selfref = line_has_ident(clean + j + 2, name, tlen);
+                boundbefore = 0;
+                for (k = 0; k < nbound; k++)
+                    if (strcmp(bound[k].name, name) == 0 &&
+                        (bound[k].line < curlin ||
+                         (bound[k].line == curlin && bound[k].pos < start))) {
+                        boundbefore = 1; break;
+                    }
+                if (!selfref) {
+                    /* a pure assignment binds the variable */
+                    if (nbound < (int)(sizeof(bound) / sizeof(bound[0]))) {
+                        memcpy(bound[nbound].name, name, (size_t)tlen + 1);
+                        bound[nbound].line = curlin;
+                        bound[nbound].pos = start;
+                        nbound++;
+                    }
+                    continue;
+                }
+                /* self-referencing: the cause candidate, once per var */
+                isrep = 0;
+                for (k = 0; k < nrep; k++)
+                    if (strcmp(reported[k].name, name) == 0) { isrep = 1; break; }
+                if (!isrep && !boundbefore &&
+                    nrep < (int)(sizeof(reported) / sizeof(reported[0]))) {
+                    memcpy(reported[nrep].name, name, (size_t)tlen + 1);
+                    reported[nrep].line = curlin;
+                    nrep++;
+                }
+                continue;
+            }
+            if (clean[j] == '=' && clean[j+1] != '=' &&
+                clean[j+1] != '<' && clean[j+1] != '>') {
+                /* a bare unification binds the variable */
+                if (nbound < (int)(sizeof(bound) / sizeof(bound[0]))) {
+                    memcpy(bound[nbound].name, name, (size_t)tlen + 1);
+                    bound[nbound].line = curlin;
+                    bound[nbound].pos = start;
+                    nbound++;
+                }
+                continue;
+            }
+            if (strncmp(clean + j, " in ", 4) == 0) {
+                /* a foreach loop variable binds the variable */
+                if (nbound < (int)(sizeof(bound) / sizeof(bound[0]))) {
+                    memcpy(bound[nbound].name, name, (size_t)tlen + 1);
+                    bound[nbound].line = curlin;
+                    bound[nbound].pos = start;
+                    nbound++;
+                }
+                continue;
+            }
+        }
+    }
+    free(buf);
+    for (i = 0; i < nrep && shown < 8; i++) {
+        fprintf(stderr,
+                "*** lint: line %d: '%s' is unbound in its own ':=' assignment -- the 'Free variable in expression' cause (candidate)\n",
+                reported[i].line, reported[i].name);
+        shown++;
+    }
+    if (nrep > shown)
+        fprintf(stderr, "*** lint: ... and %d more unbound-assignment candidate(s)\n", nrep - shown);
+}
+
 int err_lint_main_file(void)
 {
     char *buf, *p;
@@ -1119,6 +1259,7 @@ int err_lint_main_file(void)
         }
     }
     /* the singleton warnings are advisory only: they never count here */
+    if (err_misleading_seen) err_report_freevar(err_main_file);
     if (!err_brack_bad) err_report_singletons(err_main_file);
     free(buf);
     return errors;

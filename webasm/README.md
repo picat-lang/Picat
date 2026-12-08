@@ -89,6 +89,16 @@ Prerequisites:
   - the **input file view**: the buffer words only.
   With no candidate, Tab keeps inserting four spaces.  Any typing,
   caret move or blur drops the completion session; Escape clears it.
+* **comment/uncomment**: **Ctrl-/** (Cmd-/ on a Mac) toggles `%` line
+  comments on the selected lines (the current line with no
+  selection), the VS Code way: uncomment when every non-empty selected
+  line is already commented, comment otherwise; blank lines are left
+  alone and the marker goes at the first non-blank position followed
+  by one space (`% code`).
+* **save**: **Ctrl-S** (Cmd-S on a Mac) saves what is showing — the
+  program source or the input file — as a download, the same as the
+  Save button (the name is the module's `.pi` name or the input
+  file's name; the browser's own Save dialog does not fire).
 * **the source/input switch.** The same textarea edits either the
   program source or the input file: click **input** and the pane label
   names the input file the arguments name (e.g. `input.txt`, from an

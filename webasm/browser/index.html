@@ -709,8 +709,14 @@ function completeTab(dir) {
     var ctx = (editMode === 'src') ? completionContext(w.start)
                                    : { kind: 'plain' };
     cands = candidatesFor(w.prefix, ctx);
+    /* a mid-word caret: drop the candidate that equals the word the
+       user already has (completing it would duplicate the tail) */
+    var fullWord = editor.value.slice(w.start, w.end);
+    cands = cands.filter(function (c) { return c !== fullWord; });
     if (!cands.length) return false;
     rangeStart = w.start;
+    /* only the text BEFORE the cursor is replaced (the shell way):
+       the tail after the cursor is the user's text, untouched */
     rangeEnd = w.start + w.prefix.length;
     idx = (dir > 0) ? 0 : cands.length - 1;
   }
@@ -750,9 +756,79 @@ editor.addEventListener('keydown', function (e) {
     }
     return;
   }
+  if ((e.ctrlKey || e.metaKey) && e.key === '/') {
+    e.preventDefault();
+    toggleComment();
+    return;
+  }
   if (e.key === 'Escape') clearComp();
   if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); run(); }
 });
+
+/* ---- ctrl-/: toggle % comments ------------------------------------- */
+/*
+  toggleComment() toggles % line comments on the selected lines (the
+  current line with no selection), the VS Code way: uncomment when
+  every non-empty selected line is already commented, comment
+  otherwise; blank lines are left alone; the marker goes at the first
+  non-blank position followed by one space ("% code"), uncomment
+  removes "%" plus one optional space.  The selection/caret shifts by
+  the deltas of the touched lines so it stays on the same text.
+  */
+function toggleComment() {
+  var v = editor.value, s = editor.selectionStart, e2 = editor.selectionEnd;
+  var i0 = v.slice(0, s).split('\n').length - 1;
+  var i1 = (e2 > s) ? v.slice(0, e2 - 1).split('\n').length - 1 : i0;
+  if (i1 < i0) i1 = i0;
+  var lines = v.split('\n');
+  var any = false, allCommented = true;
+  for (var i = i0; i <= i1; i++) {
+    var t = lines[i].replace(/^[ \t]*/, '');
+    if (t === '') continue;
+    any = true;
+    if (t.charAt(0) !== '%') allCommented = false;
+  }
+  if (!any) return;             /* only blank lines under the caret */
+  var dline = {};               /* touched line index -> its length delta */
+  for (var i = i0; i <= i1; i++) {
+    var indent = (lines[i].match(/^[ \t]*/) || [''])[0];
+    var t = lines[i].slice(indent.length);
+    if (t === '') continue;
+    if (allCommented) {
+      var rest = t.slice(1);
+      if (rest.charAt(0) === ' ') rest = rest.slice(1);
+      dline[i] = rest.length - t.length;
+      lines[i] = indent + rest;
+    } else {
+      dline[i] = 2;
+      lines[i] = indent + '% ' + t;
+    }
+  }
+  editor.value = lines.join('\n');
+  function dBefore(i) {
+    var d = 0;
+    for (var j = 0; j < i && j < lines.length; j++) d += (dline[j] || 0);
+    return d;
+  }
+  /* the line's delta counts for the caret only when the caret sits
+     past the change point on that line (the first non-blank char) */
+  function dAt(i, pos, indlen) {
+    if (dline[i] === undefined) return 0;
+    var seg = v.slice(0, pos), nl = seg.lastIndexOf('\n');
+    var ls = (nl >= 0) ? nl + 1 : 0;
+    return (pos - ls >= indlen + (allCommented ? 0 : 1)) ? dline[i] : 0;
+  }
+  var ind0 = ((v.split('\n')[i0] || '').match(/^[ \t]*/) || [''])[0].length;
+  var ind1 = ((v.split('\n')[i1] || '').match(/^[ \t]*/) || [''])[0].length;
+  var ns = s + dBefore(i0) + dAt(i0, s, ind0);
+  var ne = e2 + dBefore(i1) + dAt(i1, e2, ind1);
+  editor.selectionStart = ns;
+  editor.selectionEnd = Math.max(ns, ne);
+  stashActive();  /* programmatic .value fires no input event */
+  saveState();
+  clearComp();
+  renderHl();
+}
 editor.addEventListener('input', clearComp);
 editor.addEventListener('click', clearComp);
 editor.addEventListener('blur', clearComp);
@@ -1292,6 +1368,15 @@ function downloadShowing() {
 }
 $('save-file').addEventListener('click', downloadShowing);
 $('savefile').addEventListener('click', downloadShowing);
+/* ctrl-S / cmd-S anywhere saves what is showing (the source or the
+   input file), the same as the Save button; the browser's own Save
+   dialog must not fire */
+document.addEventListener('keydown', function (e) {
+  if ((e.ctrlKey || e.metaKey) && (e.key === 's' || e.key === 'S')) {
+    e.preventDefault();
+    downloadShowing();
+  }
+});
 $('open-file').addEventListener('click', function () {
   $('file-input').click();
 });

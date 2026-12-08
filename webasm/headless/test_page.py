@@ -20,7 +20,15 @@ Scenarios:
                with the regular Picat predicates (open + read_line),
                run with input.txt as argument
   openfile     File > Open replaces the editor that is showing (the
-               source when the source is up, the input when it is)
+                source when the source is up, the input when it is)
+  tabcomp      the Tab completion: word completion, cycling, the
+                mid-word caret (the replacement stays before the
+                cursor), the buffer words, the import list, the
+                module exports, the graphics names
+  keys         ctrl-/ toggles % line comments (the current line or a
+                selection, the marker at the indent, blank lines
+                skipped), ctrl-S saves what is showing as a download
+                (the source or the input file)
 
 Usage:  python3 webasm/headless/test_page.py [--headless]
 Requires: playwright (pip install playwright), the prior `make` in
@@ -94,7 +102,7 @@ def main():
 
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=True)
-        ctx = browser.new_context()
+        ctx = browser.new_context(accept_downloads=True)  # the ctrl-S save
         page = ctx.new_page()
         errors = []
         page.on("pageerror", lambda e: errors.append(str(e)))
@@ -208,6 +216,25 @@ def main():
         check("Tab with no candidate kept the four-space insert",
               page.input_value("#editor") == "main =>     ",
               repr(page.input_value("#editor")))
+        # a mid-word caret: the cursor sits after "ne" inside the word
+        # "nearray" -- only the text BEFORE the cursor is replaced (the
+        # shell way): the candidate new_array lands before the cursor,
+        # the tail "array" stays after it; the duplicate candidate
+        # "nearray" (the word the user already has) is not offered
+        page.fill("#editor", "main => nearray")
+        page.evaluate(
+            "var e = document.getElementById('editor');"
+            "e.setSelectionRange(10, 10);"
+            "e.focus()")
+        page.keyboard.press("Tab")
+        check("a mid-word caret completes before the cursor "
+              "(new_array, the tail untouched)",
+              page.input_value("#editor") == "main => new_arrayarray",
+              repr(page.input_value("#editor")))
+        page.keyboard.press("Tab")
+        check("the mid-word session cycles before the cursor too",
+              page.input_value("#editor") == "main => new_maparray",
+              repr(page.input_value("#editor")))
         page.click("#mode-input")
         page.fill("#editor", "zzalpha\nzzal")
         page.evaluate(
@@ -218,6 +245,68 @@ def main():
         check("the input view completes from the buffer words",
               page.input_value("#editor") == "zzalpha\nzzalpha",
               repr(page.input_value("#editor")))
+        page.click("#mode-src")
+
+        print("keys:")
+        # ctrl-/: the current line (no selection) toggles a % comment
+        page.fill("#editor", "main => println(1)\n    println(2)")
+        page.evaluate("var e = document.getElementById('editor');"
+                      "e.setSelectionRange(0, 0);e.focus()")
+        page.keyboard.press("Control+/")
+        check("ctrl-/ commented the current line",
+              page.input_value("#editor")
+              == "% main => println(1)\n    println(2)",
+              repr(page.input_value("#editor")))
+        page.keyboard.press("Control+/")
+        check("ctrl-/ toggled the line back off",
+              page.input_value("#editor")
+              == "main => println(1)\n    println(2)",
+              repr(page.input_value("#editor")))
+        # a selection spanning lines: the marker at the first non-blank
+        page.fill("#editor", "    a,\n    b.")
+        page.evaluate("var e = document.getElementById('editor');"
+                      "e.setSelectionRange(0, e.value.length);e.focus()")
+        page.keyboard.press("Control+/")
+        check("ctrl-/ commented a selection (the marker at the indent)",
+              page.input_value("#editor") == "    % a,\n    % b.",
+              repr(page.input_value("#editor")))
+        page.keyboard.press("Control+/")
+        check("ctrl-/ uncommented the selection",
+              page.input_value("#editor") == "    a,\n    b.",
+              repr(page.input_value("#editor")))
+        # blank lines are skipped inside a selection
+        page.fill("#editor", "a,\n\nb.")
+        page.evaluate("var e = document.getElementById('editor');"
+                      "e.setSelectionRange(0, e.value.length);e.focus()")
+        page.keyboard.press("Control+/")
+        check("ctrl-/ skipped the blank line in a selection",
+              page.input_value("#editor") == "% a,\n\n% b.",
+              repr(page.input_value("#editor")))
+        # ctrl-S: saves what is showing as a download (the source name
+        # comes from the module line)
+        page.fill("#editor", "module keys_test.\nmain=>println(1).")
+        page.evaluate("var e = document.getElementById('editor');e.focus()")
+        with page.expect_download() as dl:
+            page.keyboard.press("Control+s")
+        d = dl.value
+        check("ctrl-S saved the source (the module name)",
+              d.suggested_filename == "keys_test.pi",
+              d.suggested_filename)
+        check("ctrl-S saved the editor's content",
+              "module keys_test." in open(d.path()).read())
+        # ctrl-S in input mode saves the input file (the name the
+        # argument names; the argsbox is empty here, so input.txt)
+        page.click("#mode-input")
+        page.fill("#editor", "in1\nin2")
+        page.evaluate("var e = document.getElementById('editor');e.focus()")
+        with page.expect_download() as dl:
+            page.keyboard.press("Control+s")
+        d = dl.value
+        check("ctrl-S saved the input file (the input name)",
+              d.suggested_filename == "input.txt",
+              d.suggested_filename)
+        check("ctrl-S saved the input's content",
+              open(d.path()).read() == "in1\nin2")
         page.click("#mode-src")
 
         print("modcomp:")
@@ -256,6 +345,24 @@ def main():
         page.keyboard.press("Tab")
         check("a FS module's exports come from its own source scan",
               page.input_value("#editor").endswith("jsonx.json_emit"),
+              repr(page.input_value("#editor")))
+        page.fill("#editor", "import graphics.\nmain => rec")
+        page.evaluate(
+            "var e = document.getElementById('editor');"
+            "e.setSelectionRange(e.value.length, e.value.length);"
+            "e.focus()")
+        page.keyboard.press("Tab")
+        check("a graphics import offers rect",
+              page.input_value("#editor").endswith("rect"),
+              repr(page.input_value("#editor")))
+        page.fill("#editor", "import graphics.\nmain => ex")
+        page.evaluate(
+            "var e = document.getElementById('editor');"
+            "e.setSelectionRange(e.value.length, e.value.length);"
+            "e.focus()")
+        page.keyboard.press("Tab")
+        check("a graphics import offers examination",
+              page.input_value("#editor").endswith("examination"),
               repr(page.input_value("#editor")))
 
         print("methodcomp:")
@@ -359,7 +466,7 @@ def main():
               + ", ".join(failures) + ")")
         sys.exit(1)
     print("PASS: page test (boot/autosave/input editor/input file/"
-          "open/tabcomp/modcomp/methodcomp/runswitch)")
+          "open/tabcomp/keys/modcomp/methodcomp/runswitch)")
 
 
 if __name__ == "__main__":

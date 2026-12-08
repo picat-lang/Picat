@@ -15,7 +15,7 @@ async function main() {
     const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'picat-e2e-'));
     fs.mkdirSync(path.join(folder, '.vscode'));
     fs.writeFileSync(path.join(folder, '.vscode', 'launch.json'),
-      JSON.stringify({ version: '0.2.0', configurations: [{
+      JSON.stringify({ version: '0.3.0', configurations: [{
         type: 'picat', request: 'launch', name: 'Picat: Run and Debug file',
         program: '${file}', args: [] }] }, null, 2));
     fs.writeFileSync(path.join(folder, 'hello.pi'),
@@ -25,6 +25,13 @@ async function main() {
       'main => println(len(read_file_lines("input.txt"))).\n' +
       'main(_) => println(len(read_file_lines("input.txt"))).\n');
     fs.writeFileSync(path.join(folder, 'input.txt'), 'a line\n');
+    /* the user's own library in a workspace SUBFOLDER: the source scan
+       finds it at any depth and its exports complete */
+    fs.mkdirSync(path.join(folder, 'mylibs'));
+    fs.writeFileSync(path.join(folder, 'mylibs', 'mymod.pi'),
+      'module mymod.\n\n' +
+      'double_it(X) = 2 * X.\n' +
+      'greet => println("hi from mymod").\n');
 
     /* the VS Code installed on this machine (a full Electron binary
        lives at /usr/share/code/code); without it the runner would

@@ -43,8 +43,16 @@
   ];
 
   /* the exports of the standard compiled-in libs (curated from their
-     lib/ sources); everything else comes from the module's own source */
+     lib/ sources) and of the lib2 modules the release ships (curated
+     from their sources, so the completion works without the module
+     file at hand); everything else comes from the module's own source */
   var MODULE_EXPORTS = {
+    graphics: ['autofit','camera','camera_top','clear','color','disc',
+               'draw','dump','examination','examine2d','fps_report',
+               'item','line','matrix','mesh','plot','plot3d','plot_push',
+               'plot_update','poll','quit','rect','setz','show',
+               'take_events','text','wait','wait_key','width','window',
+               'winclose','winexists','winsize'],
     cp: ['acyclic','acyclic_d','all_different','all_different_except_0',
          'all_different_except_0_aux','all_distinct','alldifferent_except_0',
          'assignment','check_args_lex','check_matrix','check_neqs_args',
@@ -102,16 +110,17 @@
     'to_number','to_oct_string','to_real','to_string','to_uppercase',
     'transpose','uppercase','values','zip'];
 
-  /* the importable modules: the standard libs, the modules the buffer
-     declares, and the .pi files the host's filesystem offers (text is
-     the buffer, fsModuleNames the raw file names to filter).  The wasm
-     loader finds module sources in the CWD, not in /lib2.  Exception:
-     aspic_runtime_template is the stage-1 template, not an importable
-     module -- the two-phase ASP execution generates /aspic_runtime.pi
-     from it at run time, so the completion offers aspic_runtime even
-     before the first run. */
+   /* the importable modules: the standard libs, the lib2 modules the
+      release ships, the modules the buffer declares, and the .pi files
+      the host's filesystem offers (text is the buffer, fsModuleNames
+      the raw file names to filter).  The wasm loader finds module
+      sources in the CWD, not in /lib2.  Exception: aspic_runtime_template
+      is the stage-1 template, not an importable module -- the two-phase
+      ASP execution generates /aspic_runtime.pi from it at run time, so
+      the completion offers aspic_runtime even before the first run. */
   function importableModules(text, fsModuleNames) {
-    var mods = { cp: 1, sat: 1, util: 1, io: 1, aspic_runtime: 1 }, m;
+    var mods = { cp: 1, sat: 1, util: 1, io: 1, graphics: 1,
+                 aspic_runtime: 1 }, m;
     var re = /^\s*module\s+([A-Za-z_]\w*)\s*\./gm;
     while ((m = re.exec(text))) mods[m[1]] = 1;
     if (fsModuleNames) fsModuleNames.forEach(function (f) {
@@ -191,11 +200,15 @@
     return out;
   }
 
-  /* the word under a caret position: the identifier ending at pos */
+  /* the word under a caret position: the identifier around pos -- the
+     prefix is the part BEFORE the caret, end the word's last character
+     + 1 (the caret may sit mid-word, so the word can extend past it) */
   function wordAtCaret(text, pos) {
     var i = pos;
     while (i > 0 && /[A-Za-z0-9_]/.test(text.charAt(i - 1))) i--;
-    return { start: i, prefix: text.slice(i, pos) };
+    var j = pos;
+    while (j < text.length && /[A-Za-z0-9_]/.test(text.charAt(j))) j++;
+    return { start: i, end: j, prefix: text.slice(i, pos) };
   }
 
   return {

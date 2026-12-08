@@ -5,6 +5,10 @@
      (plain / import / module-qualified / object-dot method), the same
      candidate logic.  Tab cycling comes from VS Code's
      editor.tabCompletion setting, contributed "on" for .pi files.
+     Every module completes from its own source scan: the workspace
+     .pi files at any depth (the user's own libraries), PICATPATH, and
+     the lib2/lib dirs next to the picat binary; a few core libs are
+     also curated in the engine for the no-binary case.
    - The runtime: a native `picat` on the PATH (main or experimental)
      runs the active file as a child process when present; otherwise
      the bundled webassembly runtime (vendor/picat.js + picat.wasm +
@@ -23,7 +27,8 @@ let out = null;        /* the "Picat" output channel */
 let status = null;     /* the status bar item */
 let runtime = null;    /* { kind: 'native', cmd, version } | { kind: 'wasm' } */
 let engine = null;     /* the shared completion engine */
-let wsPiFiles = [];    /* workspace .pi file basenames (module completion) */
+let wsPiFiles = [];    /* workspace + standard-library .pi basenames */
+let piSourceMap = {};  /* .pi basename -> full path (the source scan) */
 
 function activate(context) {
   out = vscode.window.createOutputChannel('Picat');
@@ -81,25 +86,63 @@ function loadEngine() {
   }
 }
 
-/* the workspace .pi files: their basenames feed the importable-modules
-   completion (the engine filters to module-shaped names) */
-function refreshPiFiles() {
-  const folders = vscode.workspace.workspaceFolders;
-  if (!folders || !folders.length) { wsPiFiles = []; return; }
-  vscode.workspace.findFiles('**/*.pi', null, 500).then(
-    (uris) => { wsPiFiles = uris.map((u) => path.basename(u.fsPath)); },
-    () => { wsPiFiles = []; });
+/* the standard-library dirs: PICATPATH, plus the dirs next to the
+   picat binary (the repo layout emu/picat with lib2/ and lib/ as
+   siblings; the release layout bin/picat with lib2/ one level up).
+   Every module in them completes from its own source scan. */
+function picatLibDirs() {
+  const dirs = [];
+  const pp = process.env.PICATPATH;
+  if (pp) {
+    pp.split(path.delimiter).forEach((d) => {
+      if (d) { try { if (fs.statSync(d).isDirectory()) dirs.push(d); } catch (e) { /* absent */ } }
+    });
+  }
+  if (runtime && runtime.kind === 'native' && runtime.cmd) {
+    const bin = path.dirname(runtime.cmd);
+    [path.join(bin, '..', 'lib2'), path.join(bin, '..', 'lib'),
+     path.join(bin, 'lib2'), path.join(bin, 'lib')].forEach((d) => {
+      try { if (fs.statSync(d).isDirectory()) dirs.push(d); } catch (e) { /* absent */ }
+    });
+  }
+  return dirs;
 }
 
-/* the engine contract: readSource('/' + mod + '.pi') -> source or null;
-   a module source is a workspace file named mod.pi */
-function readModuleSource(mod) {
-  const name = mod.replace(/^\//, '') + '.pi';
-  const folders = vscode.workspace.workspaceFolders || [];
-  for (const f of folders) {
-    try {
-      return fs.readFileSync(path.join(f.uri.fsPath, name), 'utf8');
-    } catch (e) { /* try the next folder */ }
+/* the workspace .pi files at ANY depth (the user's own libraries) plus
+   the standard-library modules: their basenames feed the
+   importable-modules completion and their full paths the source scan */
+function refreshPiFiles() {
+  const folders = vscode.workspace.workspaceFolders;
+  if (!folders || !folders.length) { wsPiFiles = []; piSourceMap = {}; return; }
+  vscode.workspace.findFiles('**/*.pi', null, 500).then((uris) => {
+    wsPiFiles = [];
+    piSourceMap = {};
+    uris.forEach((u) => {
+      const b = path.basename(u.fsPath);
+      wsPiFiles.push(b);
+      if (!piSourceMap[b]) piSourceMap[b] = u.fsPath;
+    });
+    picatLibDirs().forEach((d) => {
+      try {
+        fs.readdirSync(d).forEach((f) => {
+          if (f.endsWith('.pi')) {
+            wsPiFiles.push(f);
+            if (!piSourceMap[f]) piSourceMap[f] = path.join(d, f);
+          }
+        });
+      } catch (e) { /* the dir is absent */ }
+    });
+  }, () => { wsPiFiles = []; piSourceMap = {}; });
+}
+
+/* the engine contract: readSource('/' + mod + '.pi') -> source or null
+   (the engine passes the module's FILE PATH, leading slash included);
+   the source comes from the cached workspace/standard-library paths */
+function readModuleSource(p) {
+  const name = p.replace(/^\//, '');
+  const full = piSourceMap[name];
+  if (full) {
+    try { return fs.readFileSync(full, 'utf8'); } catch (e) { /* stale */ }
   }
   return null;
 }
@@ -157,6 +200,8 @@ async function detectRuntime() {
   } else {
     runtime = { kind: 'native', cmd: cmd, version: await picatVersion(cmd) };
   }
+  /* the standard-library dirs depend on the resolved binary */
+  refreshPiFiles();
   updateStatus();
 }
 
