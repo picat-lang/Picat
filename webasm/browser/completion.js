@@ -106,16 +106,20 @@
     'to_number','to_oct_string','to_real','to_string','to_uppercase',
     'transpose','uppercase','values','zip'];
 
-   /* the importable modules: the standard libs, the lib2 modules the
-      release ships, the modules the buffer declares, and the .pi files
-      the host's filesystem offers (text is the buffer, fsModuleNames
-      the raw file names to filter).  The wasm loader finds module
-      sources in the CWD, not in /lib2.  Exception: aspic_runtime_template
-      is the stage-1 template, not an importable module -- the two-phase
-      ASP execution generates /aspic_runtime.pi from it at run time, so
-      the completion offers aspic_runtime even before the first run. */
+    /* the importable modules: the compiled-in standard libs, the
+       modules the buffer declares, and the .pi files the host's
+       filesystem offers (text is the buffer, fsModuleNames the raw
+       file names to filter).  Only what is actually importable is
+       proposed: the webasm build compiles in cp/sat/util/io but ships
+       no graphics, so graphics is offered only when the host offers
+       graphics.pi (the native release and the VS Code extension do).
+       The wasm loader finds module sources in the CWD, not in /lib2.
+       Exception: aspic_runtime_template is the stage-1 template, not
+       an importable module -- the two-phase ASP execution generates
+       /aspic_runtime.pi from it at run time, so the completion offers
+       aspic_runtime even before the first run. */
   function importableModules(text, fsModuleNames) {
-    var mods = { cp: 1, sat: 1, util: 1, io: 1, graphics: 1,
+    var mods = { cp: 1, sat: 1, util: 1, io: 1,
                  aspic_runtime: 1 }, m;
     var re = /^\s*module\s+([A-Za-z_]\w*)\s*\./gm;
     while ((m = re.exec(text))) mods[m[1]] = 1;
@@ -181,9 +185,15 @@
       while ((m = re.exec(text)) !== null) words[m[0]] = 1;
       if (opts.mode !== 'input') {
         WORD_POOL.forEach(function (x) { words[x] = 1; });
-        /* the exports of the modules the buffer imports */
+        /* the exports of the modules the buffer imports -- only the
+           ones actually importable on this host: a buffer may say
+           "import graphics." where graphics.pi does not exist (the
+           webasm build ships no graphics), and offering its exports
+           would be a lie */
         var ire = /^\s*import\s+([A-Za-z_]\w*)\s*\./gm, im;
         while ((im = ire.exec(text))) {
+          if (opts.moduleNames && opts.moduleNames.indexOf(im[1]) < 0)
+            continue;
           moduleExports(im[1], opts.readSource).forEach(function (x) {
             words[x] = 1;
           });

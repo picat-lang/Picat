@@ -313,6 +313,30 @@ def main():
         check("ctrl-S saved the input's content",
               open(d.path()).read() == "in1\nin2")
         page.click("#mode-src")
+        # Tab right after a dot (no prefix) completes the module's
+        # exports -- the qualified context
+        page.fill("#editor", "import cp.\nmain => cp.")
+        page.evaluate("var e = document.getElementById('editor');"
+                      "e.setSelectionRange(e.value.length, e.value.length);"
+                      "e.focus()")
+        page.keyboard.press("Tab")
+        check("Tab after a dot completes the module's exports",
+              page.input_value("#editor") == "import cp.\nmain => cp.acyclic",
+              repr(page.input_value("#editor")))
+        # ctrl-space completes with no prefix (the whole pool), and
+        # never inserts four spaces
+        page.fill("#editor", "main => ")
+        page.evaluate("var e = document.getElementById('editor');"
+                      "e.setSelectionRange(e.value.length, e.value.length);"
+                      "e.focus()")
+        page.keyboard.press("Control+Space")
+        check("ctrl-space offers the pool with no prefix",
+              page.input_value("#editor") == "main => abort",
+              repr(page.input_value("#editor")))
+        page.keyboard.press("Tab")
+        check("ctrl-space's session cycles like Tab's",
+              page.input_value("#editor") == "main => abs",
+              repr(page.input_value("#editor")))
 
         print("nopol:")
         # the pool holds only names in scope without an import (the
@@ -380,23 +404,27 @@ def main():
         check("a FS module's exports come from its own source scan",
               page.input_value("#editor").endswith("jsonx.json_emit"),
               repr(page.input_value("#editor")))
+        # the webasm build ships no graphics: it must not be proposed
+        # for import (global_reif, which IS in the wasm FS, completes
+        # instead), and a buffer that says "import graphics." must not
+        # see graphics's exports
+        page.fill("#editor", "import g")
+        page.evaluate(
+            "var e = document.getElementById('editor');"
+            "e.setSelectionRange(e.value.length, e.value.length);"
+            "e.focus()")
+        page.keyboard.press("Tab")
+        check("graphics is not proposed for import in the webasm",
+              page.input_value("#editor") == "import global_reif",
+              repr(page.input_value("#editor")))
         page.fill("#editor", "import graphics.\nmain => rec")
         page.evaluate(
             "var e = document.getElementById('editor');"
             "e.setSelectionRange(e.value.length, e.value.length);"
             "e.focus()")
         page.keyboard.press("Tab")
-        check("a graphics import offers rect",
-              page.input_value("#editor").endswith("rect"),
-              repr(page.input_value("#editor")))
-        page.fill("#editor", "import graphics.\nmain => ex")
-        page.evaluate(
-            "var e = document.getElementById('editor');"
-            "e.setSelectionRange(e.value.length, e.value.length);"
-            "e.focus()")
-        page.keyboard.press("Tab")
-        check("a graphics import offers examination",
-              page.input_value("#editor").endswith("examination"),
+        check("an unavailable import's exports are not offered",
+              page.input_value("#editor") == "import graphics.\nmain => rec    ",
               repr(page.input_value("#editor")))
 
         print("methodcomp:")

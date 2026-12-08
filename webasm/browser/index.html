@@ -694,7 +694,7 @@ function clearComp() { comp = null; }
    (Shift-Tab) the previous one; with no live session it starts one
    from the word under the caret.  Returns false when there is nothing
    to complete (Tab then keeps its four-space insert). */
-function completeTab(dir) {
+function completeTab(dir, force) {
   var rangeStart, rangeEnd, cands, idx, cand;
   if (comp) {
     rangeStart = comp.start;
@@ -703,11 +703,12 @@ function completeTab(dir) {
     idx = (comp.idx + dir + cands.length) % cands.length;
   } else {
     var w = wordAtCaret();
-    if (!w.prefix) return false;
-    /* the import/qualified contexts only make sense in the source
-       view; the input file view completes from the buffer words */
+    /* an empty prefix completes only on ctrl-space (force) or right
+       after a dot / "import " (the qualified and import contexts) --
+       plain Tab elsewhere keeps the four-space insert */
     var ctx = (editMode === 'src') ? completionContext(w.start)
                                    : { kind: 'plain' };
+    if (!w.prefix && !force && ctx.kind === 'plain') return false;
     cands = candidatesFor(w.prefix, ctx);
     /* a mid-word caret: drop the candidate that equals the word the
        user already has (completing it would duplicate the tail) */
@@ -759,6 +760,14 @@ editor.addEventListener('keydown', function (e) {
   if ((e.ctrlKey || e.metaKey) && e.key === '/') {
     e.preventDefault();
     toggleComment();
+    return;
+  }
+  /* ctrl-space completes like Tab, but also with no prefix under the
+     caret (the whole pool), and never falls back to the four-space
+     insert; an open session cycles either way */
+  if ((e.ctrlKey || e.metaKey) && e.code === 'Space') {
+    e.preventDefault();
+    completeTab(e.shiftKey ? -1 : 1, true);
     return;
   }
   if (e.key === 'Escape') clearComp();

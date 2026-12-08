@@ -15,7 +15,7 @@ async function main() {
     const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'picat-e2e-'));
     fs.mkdirSync(path.join(folder, '.vscode'));
     fs.writeFileSync(path.join(folder, '.vscode', 'launch.json'),
-      JSON.stringify({ version: '0.4.0', configurations: [{
+      JSON.stringify({ version: '0.4.1', configurations: [{
         type: 'picat', request: 'launch', name: 'Picat: Run and Debug file',
         program: '${file}', args: [] }] }, null, 2));
     fs.writeFileSync(path.join(folder, 'hello.pi'),
@@ -32,6 +32,18 @@ async function main() {
       'module mymod.\n\n' +
       'double_it(X) = 2 * X.\n' +
       'greet => println("hi from mymod").\n');
+
+    /* the machine's standard libraries are declared with PICATPATH (the
+       regular Picat mechanism): the resolved picat binary here is an
+       install without lib2/ next to it, and the source tree's lib2
+       (graphics.pi and the rest) must still be available to the
+       extension's completion */
+    const repoRoot = path.join(__dirname, '..', '..');
+    process.env.PICATPATH = [
+      path.join(repoRoot, 'lib2'),
+      path.join(repoRoot, 'lib'),
+      process.env.PICATPATH || ''
+    ].filter((d) => d).join(path.delimiter);
 
     /* the VS Code installed on this machine (a full Electron binary
        lives at /usr/share/code/code); without it the runner would

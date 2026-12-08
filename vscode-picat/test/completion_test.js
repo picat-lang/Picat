@@ -67,23 +67,36 @@ check("cp.s completes only from cp's exports",
       c[0] === 'scc', JSON.stringify(c.slice(0, 3)));
 
 console.log('graphics:');
-c = complete('import graphics.\nmain => re');
+c = complete('import graphics.\nmain => re', { fs: ['graphics.pi'] });
 check('a graphics import offers rect',
       c.indexOf('rect') >= 0, JSON.stringify(c.slice(0, 5)));
-c = complete('import graphics.\nmain => d');
+c = complete('import graphics.\nmain => d', { fs: ['graphics.pi'] });
 check('a graphics import offers the shape verbs (disc) and draw/dump',
       c.indexOf('disc') >= 0 && c.indexOf('draw') >= 0 &&
       c.indexOf('dump') >= 0, JSON.stringify(c));
-c = complete('import graphics.\nmain => ex');
+c = complete('import graphics.\nmain => ex', { fs: ['graphics.pi'] });
 check('a graphics import offers examination and examine2d',
       c[0] === 'examination' && c.indexOf('examine2d') > 0,
       JSON.stringify(c));
-c = complete('import graphics.\nmain => graphics.r');
+c = complete('import graphics.\nmain => graphics.r',
+             { fs: ['graphics.pi'] });
 check('graphics.r completes only from graphics exports',
       c[0] === 'rect', JSON.stringify(c.slice(0, 4)));
+c = complete('import g', { fs: ['graphics.pi'] });
+check('import g completes graphics when the host offers it',
+      c[0] === 'graphics', JSON.stringify(c));
 c = complete('import g', { fs: [] });
-check('import g completes graphics', c[0] === 'graphics',
-      JSON.stringify(c));
+check('import g never completes graphics when the host has no file',
+      c.indexOf('graphics') < 0, JSON.stringify(c));
+/* a buffer may say "import graphics." where graphics.pi does not
+   exist (the webasm build ships no graphics) -- the plain pool must
+   not offer its exports there, while a host that has the file does */
+c = complete('import graphics.\nmain => rec', { fs: [] });
+check('an unavailable import contributes no exports',
+      c.indexOf('rect') < 0, JSON.stringify(c));
+c = complete('import graphics.\nmain => rec', { fs: ['graphics.pi'] });
+check('an available import contributes its exports',
+      c.indexOf('rect') >= 0, JSON.stringify(c.slice(0, 5)));
 
 console.log('method:');
 c = complete('main => "abc".le');

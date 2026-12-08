@@ -62,30 +62,38 @@ Prerequisites:
   working without the persistence.
 * **tab completion, the shell way**: **Tab** completes the word under
   the caret; pressing **Tab** again cycles to the next candidate and
-  **Shift-Tab** to the previous one, exactly like a command line.  The
-  candidates depend on what the caret is completing:
+  **Shift-Tab** to the previous one, exactly like a command line.
+  **Ctrl-Space** (Cmd-Space on a Mac) is a completion key too, and
+  unlike Tab it also works with nothing under the caret (the whole
+  pool), and never inserts four spaces.  The candidates depend on
+  what the caret is completing:
   - a **plain word**: the identifiers already in the buffer, names
     that are in scope **without an import** — the Picat docs say the
     modules `basic`, `math`, `io` and `sys` are imported by default,
     so the pool holds the names defined in those modules (verified
     against their lib sources) plus the language keywords (the
     `WORD_POOL` list in the page) — and the exports of the modules
-    the buffer imports explicitly (`import cp.` brings cp's
-    predicates into the pool).  A library that is neither
-    default-imported nor explicitly imported does not pollute the
-    completion: its names are offered only once the buffer imports
-    it;
+    the buffer imports explicitly **and that are actually
+    importable here** (`import cp.` brings cp's predicates into the
+    pool).  A library that is neither default-imported nor
+    explicitly imported does not pollute the completion, and an
+    import whose module does not exist on this host (e.g. `graphics`
+    in the webasm build, which ships no graphics) contributes
+    nothing;
   - `import ` + a prefix: the **importable modules** only — the
-    standard libs, the modules the editor declares, and the `.pi`
-    files preloaded at the wasm FS root (the wasm loader finds module
-    sources in the CWD, not in `/lib2`); `aspic_runtime` is offered
-    instead of its stage-1 template `aspic_runtime_template` (the
-    two-phase ASP execution generates `/aspic_runtime.pi` from the
-    template at run time);
-  - a **module-qualified word** (`cp.s` + Tab): the exports of that
-    module only — the curated map for the standard compiled-in libs
-    (`cp`, `sat`, `util`, `io`), else the heads scanned from the
-    module's own `.pi` source in the FS;
+    compiled-in libs (`cp`, `sat`, `util`, `io`), the modules the
+    editor declares, and the `.pi` files preloaded at the wasm FS
+    root (the wasm loader finds module sources in the CWD, not in
+    `/lib2`; `graphics.pi` is not in the webasm FS, so graphics is
+    not proposed there — the VS Code extension, whose host offers
+    the source tree's lib2, does propose it); `aspic_runtime` is
+    offered instead of its stage-1 template `aspic_runtime_template`
+    (the two-phase ASP execution generates `/aspic_runtime.pi` from
+    the template at run time);
+  - a **module-qualified word** (`cp.s` + Tab, or Tab right after a
+    dot): the exports of that module only — the curated map for the
+    standard compiled-in libs (`cp`, `sat`, `util`, `io`), else the
+    heads scanned from the module's own `.pi` source in the FS;
   - an **object's dot-call** (`"abc".le` + Tab, `A.ma` + Tab): the
     dot in Picat is the functional call, so a dot whose left side is
     not an imported module is an object, not a module — the
@@ -94,7 +102,8 @@ Prerequisites:
     basic/util/io/fp head lists); a chain
     (`"abc".split(",").le`) completes its last segment the same way;
   - the **input file view**: the buffer words only.
-  With no candidate, Tab keeps inserting four spaces.  Any typing,
+  With no candidate, Tab keeps inserting four spaces (ctrl-space
+  does nothing instead).  Any typing,
   caret move or blur drops the completion session; Escape clears it.
 * **comment/uncomment**: **Ctrl-/** (Cmd-/ on a Mac) toggles `%` line
   comments on the selected lines (the current line with no

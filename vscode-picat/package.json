@@ -2,7 +2,7 @@
   "name": "picat",
   "displayName": "Picat",
   "description": "Editing and running Picat code: a native `picat` on the PATH is used when present (main or experimental), otherwise the webassembly runtime; the tab completion is the engine shared with the webasm playground",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "publisher": "picat-experimental",
   "license": "SEE LICENSE IN ../LICENSE",
   "repository": { "type": "git", "url": "https://github.com/picat-lang/Picat" },

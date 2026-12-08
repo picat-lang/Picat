@@ -140,7 +140,7 @@ launch.json, F5 opens the debug picker instead of running.
 
 ## Install
 
-The packaged extension is `picat-0.4.0.vsix` (a VSIX -- a zip with the
+The packaged extension is `picat-0.4.1.vsix` (a VSIX -- a zip with the
 extension inside).  One-time setup: the VSIX is not committed to the
 repo, it is built from it; if you already have a `picat-*.vsix` file,
 skip to step 3.
@@ -157,7 +157,7 @@ cd webasm && make && cd ..
 cd vscode-picat && make
 
 # c. package the VSIX (needs network access for npx to fetch vsce)
-make package        # -> picat-0.4.0.vsix
+make package        # -> picat-0.4.1.vsix
 ```
 
 ### 2. What you need
@@ -177,11 +177,11 @@ Pick one of the two ways:
 **with the command line** (the `code` CLI ships with VS Code):
 
 ```bash
-code --install-extension picat-0.4.0.vsix
+code --install-extension picat-0.4.1.vsix
 ```
 
 (install for VS Code Insiders with `code-insiders --install-extension
-picat-0.4.0.vsix`; a different binary, e.g. VSCodium, has its own CLI
+picat-0.4.1.vsix`; a different binary, e.g. VSCodium, has its own CLI
 name).
 
 **with the UI:**
@@ -191,7 +191,7 @@ name).
    in the activity bar, or View → Extensions);
 3. open the view's `...` menu (top right of the Extensions view) and
    pick **Install from VSIX...**;
-4. select the `picat-0.4.0.vsix` file;
+4. select the `picat-0.4.1.vsix` file;
 5. reload VS Code when prompted.
 
 ### 4. Verify
@@ -257,7 +257,7 @@ VS Code completion API.  It uses the VS Code binary at
 `/usr/share/code/code` (edit `test/run_extension_test.js` for another
 one).
 
-`make package` produces the VSIX (`picat-0.4.0.vsix`, needs npx
+`make package` produces the VSIX (`picat-0.4.1.vsix`, needs npx
 network access for vsce).
 
 ## Layout
