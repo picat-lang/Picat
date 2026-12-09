@@ -2,14 +2,16 @@
 %
 % A self-contained implementation of the Picat 2D graphics drawing API
 % that renders to the browser canvas through the /gfx_frame command
-% stream instead of the X11/OpenGL FFI.  It uses ONLY Picat builtins
+% stream instead of the X11/OpenGL FFI.  It uses only Picat builtins
 % (open/write_byte/close for the file, to_string/reverse/new_map/put/
-% get for the scene, round for winsize) -- it does NOT import so/timex/
-% gl3d/io (the native-only or non-preloaded modules absent from the
-% webasm build), so it loads where lib2/graphics.pi cannot, needing only
-% its own preload.  graphics.pi delegates to it when running under
-% webasm, so user programs are unchanged (they still write
-% import graphics.).
+% get for the scene, round for winsize) plus cos/sin from the
+% default-imported math module (the mesh item rotation) -- it does NOT
+% import so/timex/gl3d/io (the native-only or non-preloaded modules
+% absent from the webasm build), so it loads where lib2/graphics.pi
+% cannot, needing only its own preload.  The webasm build preloads this
+% file under BOTH /gfx_web.pi and /graphics.pi, so a user program's
+%  import graphics.  works unchanged; graphics.pi itself does not
+% delegate here, it is simply not the module that gets loaded.
 %
 % The drawing commands (window/rect/disc/line/text/color/clear/setz/
 % width) build the SAME primitive maps graphics.pi builds (kind, cr/cg/
@@ -107,7 +109,13 @@ window(W, H, Title) = Win =>
                     % time a category asks for a color, npal counts the
                     % categories seen so far; graphics.pi's window starts
                     % both at 0 the same way
-                    pal = 0, npal = 0]),
+                    pal = 0, npal = 0,
+                    % the mesh registry (the mesh/item primitive family):
+                    % meshes maps the integer id to [Kind, Size, R, G, B]
+                    % and meshn is the id the next mesh gets; graphics.pi
+                    % keeps its display lists in gl3d and counts them the
+                    % same way
+                    meshes = new_map(), meshn = 0]),
     put(get_global_map(), gfx_last_win, Win),
     Win = Win.
 
@@ -221,6 +229,67 @@ text(X, Y, Str, Scale) =>
                            cg = Win.get(colg), cb = Win.get(colb),
                            x = X, y = Y, s = Scale, str = Str])),
     put(get_global_map(), gfx_last_win, Win).
+
+% ---------- the meshes and the items ----------
+%
+% The lower-level primitive family: mesh() compiles one shape with the
+% CURRENT drawing color baked in and hands back an integer id, and
+% item() places an instance of it in the scene at (X, Y, Z), scaled by S
+% and rotated A degrees about the z axis.  graphics.pi draws these
+% through the OpenGL pipeline (gl3d display lists); here the top view
+% renders them on the 2D canvas, because that is what the programs using
+% them actually draw -- the clock, the knight tour and the balls are all
+% seen from above.  The item stays a mutable map the application keeps
+% and mutates every frame (a clock animation puts a new rotation on a
+% hand), so the shape is expanded when the scene is serialized, never
+% when the item is added.
+
+mesh(Kind, Size) = Id =>
+    Win = window(),
+    Id = mesh(Win, Kind, Size),
+    put(get_global_map(), gfx_last_win, Win).
+
+mesh(Win, Kind, Size) = Id =>
+    Id = Win.get(meshn, 0) + 1,
+    put(Win, meshn, Id),
+    M = Win.get(meshes, new_map()),
+    put(M, Id, [Kind, Size, Win.get(colr), Win.get(colg), Win.get(colb)]),
+    put(Win, meshes, M).
+
+% place one instance of mesh Id.  Two styles, kept apart by the
+% integer(Id) guard on the id-first clauses exactly as graphics.pi does:
+% the ID-FIRST forms (the one-call flow -- the item joins the global-map
+% registered window) and the WINDOW-FIRST forms (the frame loop -- the
+% item joins the given window, so show(Win) sees later put/3 mutations).
+% A is the rotation in degrees about the z axis: 0 = unrotated, positive
+% = counterclockwise on screen, so a clock hand at fraction f of its
+% circle from 12 o'clock uses A = 90 - 360*f.
+
+item(Id, X, Y, Z) = It, integer(Id) =>
+    It = item(Id, X, Y, Z, 1.0, 0.0).
+
+item(Id, X, Y, Z, S) = It, integer(Id) =>
+    It = item(Id, X, Y, Z, S, 0.0).
+
+item(Win, Id, X, Y, Z) = It =>
+    It = item(Win, Id, X, Y, Z, 1.0, 0.0).
+
+item(Id, X, Y, Z, S, A) = It, integer(Id) =>
+    Win = window(),
+    New = new_map([kind = 'item', id = Id, x = X, y = Y, z = Z, s = S,
+                   a = A]),
+    add_prim(Win, New),
+    put(get_global_map(), gfx_last_win, Win),
+    It = New.
+
+item(Win, Id, X, Y, Z, S) = It =>
+    It = item(Win, Id, X, Y, Z, S, 0.0).
+
+item(Win, Id, X, Y, Z, S, A) = It =>
+    New = new_map([kind = 'item', id = Id, x = X, y = Y, z = Z, s = S,
+                   a = A]),
+    add_prim(Win, New),
+    It = New.
 
 % ---------- high-level plotting ----------
 %
@@ -521,34 +590,98 @@ gfx_frame_text(Win) = Txt =>
     Prims = reverse(Win.get(scene)),
     Bg = "clear " ++ to_string(Win.get(bgr)) ++ " " ++ to_string(Win.get(bgg))
          ++ " " ++ to_string(Win.get(bgb)),
-    Txt = gfx_join([Bg | [gfx_prim_line(P) : P in Prims]], "\n").
+    Txt = gfx_join([Bg | [gfx_prim_line(Win, P) : P in Prims]], "\n").
 
 % the shared color+z tail of a shape command: " R G B Z"
 gfx_tail(P) = T =>
     T = " " ++ to_string(P.get(cr)) ++ " " ++ to_string(P.get(cg))
         ++ " " ++ to_string(P.get(cb)) ++ " " ++ to_string(P.get(zlayer)).
 
-% one primitive -> one command line, dispatched on its kind
-gfx_prim_line(P) = L =>
-    L = gfx_kind_line(P.get(kind), P).
+% one primitive -> one command line, dispatched on its kind.  The window
+% comes along because an item is expanded against the mesh registry.
+gfx_prim_line(Win, P) = L =>
+    L = gfx_kind_line(Win, P.get(kind), P).
 
-gfx_kind_line('rect', P) = L =>
+gfx_kind_line(Win, 'rect', P) = L =>
     L = "rect " ++ to_string(P.get(x)) ++ " " ++ to_string(P.get(y))
         ++ " " ++ to_string(P.get(w)) ++ " " ++ to_string(P.get(h))
         ++ gfx_tail(P).
 
-gfx_kind_line('disc', P) = L =>
+gfx_kind_line(Win, 'disc', P) = L =>
     L = "disc " ++ to_string(P.get(x)) ++ " " ++ to_string(P.get(y))
         ++ " " ++ to_string(P.get(r)) ++ gfx_tail(P).
 
-gfx_kind_line('line', P) = L =>
+gfx_kind_line(Win, 'line', P) = L =>
     L = "line " ++ to_string(P.get(x1)) ++ " " ++ to_string(P.get(y1))
         ++ " " ++ to_string(P.get(x2)) ++ " " ++ to_string(P.get(y2))
         ++ " " ++ to_string(P.get(wd)) ++ gfx_tail(P).
 
-gfx_kind_line('text', P) = L =>
+gfx_kind_line(Win, 'text', P) = L =>
     L = "text " ++ to_string(P.get(x)) ++ " " ++ to_string(P.get(y))
         ++ " " ++ to_string(P.get(s)) ++ gfx_tail(P) ++ " " ++ P.get(str).
+
+% an item prim -> the command its mesh stands for in the top view.  The
+% view looks straight down the z axis, so a 'disc' (and a 'sphere', whose
+% silhouette from above is its equator) is a disc of radius Size*S; a
+% 'square' is the square spanning [-Size, Size] scaled by S and turned by
+% A; a 'poly' is its unit-space vertex pairs scaled by S and turned by A.
+% The turn happens HERE because an animation mutates the item's a every
+% frame and re-serializes, so the page only fills the polygon it is
+% given.  A mesh id the window never registered falls back to a unit disc
+% in the current color rather than taking the whole frame down.
+gfx_kind_line(Win, 'item', P) = L =>
+    [Kind, Size, R, G, B] = gfx_mesh_of(Win, P.get(id)),
+    S = P.get(s, 1.0) * 1.0,
+    X = P.get(x) * 1.0,
+    Y = P.get(y) * 1.0,
+    A = P.get(a, 0.0) * 1.0,
+    Z = P.get(zlayer),
+    ( Kind == 'disc' ->
+          L = gfx_disc_line(X, Y, Size * S, R, G, B, Z)
+    ; Kind == 'sphere' ->
+          L = gfx_disc_line(X, Y, Size * S, R, G, B, Z)
+    ; Kind == 'square' ->
+          L = gfx_poly_line(gfx_turn([[-Size, -Size], [Size, -Size],
+                                      [Size, Size], [-Size, Size]],
+                                     S, A, X, Y), R, G, B, Z)
+    ; Kind == 'poly' ->
+          L = gfx_poly_line(gfx_turn(Size, S, A, X, Y), R, G, B, Z)
+    ;
+          println("gfx_web: unknown mesh kind " ++ to_string(Kind)),
+          L = gfx_disc_line(X, Y, S, R, G, B, Z)
+    ).
+
+% the mesh an id stands for: [Kind, Size, R, G, B], or a unit disc in the
+% current color when the id was never registered on this window
+gfx_mesh_of(Win, Id) = M =>
+    Ms = Win.get(meshes, new_map()),
+    M = Ms.get(Id, ['disc', 1.0, Win.get(colr), Win.get(colg),
+                    Win.get(colb)]).
+
+% turn a list of unit-space [X, Y] pairs by A degrees about the z axis,
+% scale by S and move to (X0, Y0) -- the top view of the item transform
+gfx_turn(Verts, S, A, X0, Y0) = V =>
+    Th = A * math.pi / 180.0,
+    Ca = cos(Th),
+    Sa = sin(Th),
+    V = [ [X0 + S * (Vx * Ca - Vy * Sa),
+           Y0 + S * (Vx * Sa + Vy * Ca)] : [Vx, Vy] in Verts ].
+
+% a filled polygon command: the color, the z layer, the vertex count,
+% then the vertices as "x y" pairs (the page fills the closed path)
+gfx_poly_line(V, R, G, B, Z) = L =>
+    L = "poly " ++ to_string(R) ++ " " ++ to_string(G) ++ " "
+        ++ to_string(B) ++ " " ++ to_string(Z) ++ " "
+        ++ to_string(V.length) ++ " "
+        ++ gfx_join([gfx_vertex(P) : P in V], " ").
+
+gfx_vertex(P) = T =>
+    T = to_string(P[1]) ++ " " ++ to_string(P[2]).
+
+gfx_disc_line(X, Y, Rad, R, G, B, Z) = L =>
+    L = "disc " ++ to_string(X) ++ " " ++ to_string(Y) ++ " "
+        ++ to_string(Rad) ++ " " ++ to_string(R) ++ " " ++ to_string(G)
+        ++ " " ++ to_string(B) ++ " " ++ to_string(Z).
 
 % join a list of strings with a separator (Picat has no concat/2)
 gfx_join([], _) = "".
@@ -641,6 +774,9 @@ prim_extent(P, E) ?=>
                max(P.get(x1), P.get(x2)) * 1.0,
                min(P.get(y1), P.get(y2)) * 1.0,
                max(P.get(y1), P.get(y2)) * 1.0]
+    ; K == 'item' ->
+          X = P.get(x) * 1.0, Y = P.get(y) * 1.0, S = P.get(s, 1.0) * 1.0,
+          E = [X - S, X + S, Y - S, Y + S]
     ; K == 'text' ->
           S = P.get(s) * 1.0,
           E = [P.get(x) * 1.0, P.get(x) * 1.0 + P.get(str).length * 6 * S,
@@ -1265,6 +1401,70 @@ gfx_do_reset3d(Win, ClickSeq, ClickBtn) =>
     else
         true
     end.
+
+% ---------- the explicit-window forms ----------
+%
+% graphics.pi carries a second family that takes the window handle as its
+% first argument, for the frame-loop style programs (the animations) that
+% hold a Win and mutate it every frame; the bare forms above act on the
+% global-map registered window instead.  The bodies are the same state
+% writes, so a program written against the native runs here unchanged.
+
+color(Win, [R, G, B]) =>
+    put(Win, colr, R), put(Win, colg, G), put(Win, colb, B).
+
+color(Win, {R, G, B}) =>
+    put(Win, colr, R), put(Win, colg, G), put(Win, colb, B).
+
+color(Win, Kind) =>
+    T = color_table(),
+    RGB = T.get(Kind, [0, 170, 70]),
+    color(Win, RGB[1], RGB[2], RGB[3]).
+
+color(Win, R, G, B) =>
+    put(Win, colr, R), put(Win, colg, G), put(Win, colb, B).
+
+width(Win, Px) =>
+    put(Win, lw, Px).
+
+setz(Win, Z) =>
+    put(Win, zcur, Z).
+
+% clearwindow: the scene clear, in both styles.  graphics.pi's clear(Win)
+% cannot work -- clear/1 is a BUILTIN that empties a map outright (lib/
+% basic.pi declares it, exs/euler/p39.pi uses it as M.clear(), and a user
+% clause cannot override a builtin), so a clear(Win) would wipe the whole
+% window state (w, h, the scene, the colors, the mesh registry) instead of
+% just the scene.  The window-first form is therefore named clearwindow.
+% clear() itself is unaffected: clear/0 is not a builtin, so the bare form
+% keeps working for the programs that already call it.
+
+clearwindow() =>
+    clear().
+
+clearwindow(Win) =>
+    put(Win, scene, []).
+
+winclose(Win) =>
+    put(get_global_map(), gfx_last_win, 0).
+
+winsize(Win) = [W, H] =>
+    [W, H] = [Win.get(w), Win.get(h)].
+
+% the frame loop: poll drains the DOM events the page recorded, quit
+% succeeds once the pane asked to end (esc/q), and show/draw publish the
+% scene to the canvas
+poll(Win) =>
+    gfx_poll(Win).
+
+quit(Win) =>
+    gfx_quit(Win).
+
+show(Win) =>
+    gfx_emit(Win).
+
+draw(Win) =>
+    gfx_emit(Win).
 
 % ---------- input (the application-level event API) ----------
 % the browser examination consumes the DOM events itself (gfx_poll,

@@ -1716,6 +1716,15 @@ function gfxParseFrame(frameText) {
     } else if (t[0] === 'disc') {
       cmds.push({ op: 'disc', x: +t[1], y: +t[2], rad: +t[3],
                   r: +t[4], g: +t[5], b: +t[6], z: +t[7] });
+    } else if (t[0] === 'poly') {
+      /* a filled polygon from a mesh item: the color, the z layer, the
+         vertex count, then the "x y" pairs (the library already applied
+         the item's scale and rotation, so this just fills the path) */
+      var np = +t[5], pts = [], k;
+      for (k = 0; k < np; k++)
+        pts.push([+t[6 + 2 * k], +t[7 + 2 * k]]);
+      cmds.push({ op: 'poly', pts: pts, r: +t[1], g: +t[2], b: +t[3],
+                  z: +t[4] });
     } else if (t[0] === 'line') {
       cmds.push({ op: 'line', x1: +t[1], y1: +t[2], x2: +t[3], y2: +t[4],
                   w: +t[5], r: +t[6], g: +t[7], b: +t[8], z: +t[9] });
@@ -1770,6 +1779,16 @@ function gfxRenderFrame(canvas, frameText, viewW, viewH, viewX, viewY) {
       ctx.fillStyle = col;
       ctx.beginPath();
       ctx.arc(PX(c.x), PY(c.y), c.rad * s, 0, 2 * Math.PI);
+      ctx.fill();
+    } else if (c.op === 'poly') {
+      ctx.fillStyle = col;
+      ctx.beginPath();
+      for (var k = 0; k < c.pts.length; k++) {
+        var p = c.pts[k];
+        if (k === 0) ctx.moveTo(PX(p[0]), PY(p[1]));
+        else ctx.lineTo(PX(p[0]), PY(p[1]));
+      }
+      ctx.closePath();
       ctx.fill();
     } else if (c.op === 'line') {
       ctx.strokeStyle = col;

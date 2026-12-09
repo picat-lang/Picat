@@ -244,7 +244,7 @@
  * names with the window as the FIRST argument operate on that object:
  *
  *   setz(W, Z) / color(W, R, G, B) / color(W, Kind) / width(W, Px)
- *   clear(W)
+ *   clearwindow(W)
  *   mesh(W, Kind, Size) = Id / item(W, Id, X, Y, Z[, S[, A]]) = It
  *   camera_top(W) / camera(W, Yaw, Pitch, Dist) / autofit()
  *   examination() / examine2d()
@@ -1863,7 +1863,18 @@ color(Win, R, G, B) =>
 width(Win, Px) =>
     put(Win, lw, Px).
 
-clear(Win) =>
+% clearwindow: the scene clear, in both styles.  The window-first form is
+% named clearwindow rather than clear(Win) because clear/1 is a BUILTIN
+% that empties a map outright (lib/basic.pi declares it, and a user clause
+% cannot override a builtin) -- a clear(Win) could never run, and would
+% have wiped the whole window state instead of just the scene.  The dead
+% clear(Win) clause that used to sit here is removed.  clear/0 is not a
+% builtin, so the bare clear() keeps working for the programs that call
+% it.
+clearwindow() =>
+    clear().
+
+clearwindow(Win) =>
     put(Win, scene, []).
 
 mesh(Win, Kind, Size) = Id =>

@@ -885,6 +885,66 @@ def main():
               "plot3d ended" in term, term[-200:])
         page.evaluate("window.gfxShow(false)")
 
+        print("gfxmesh:")
+        # the mesh/item primitive family, end to end: a user program
+        # drawing a clock face (a disc mesh) and a hand (a poly mesh
+        # turned 90 deg) through mesh()/item().  The bare (id-first)
+        # forms are used consistently -- the global map keeps a deep copy
+        # of the window, so mixing a window-first mesh with an id-first
+        # item would lose the mesh registry.  The top view renders them
+        # on the 2D canvas: the disc as a disc, the poly as the filled
+        # polygon the library scaled and turned.
+        page.click("#mode-src")
+        page.fill("#argsbox", "")
+        page.fill("#editor",
+                  "import graphics.\n"
+                  "main =>\n"
+                  "    _ = window(300, 200),\n"
+                  "    color(40, 40, 50),\n"
+                  "    clearwindow(),\n"
+                  "    Face = mesh('disc', 1.0),\n"
+                  "    Hand = mesh('poly', [[0.0, -0.08], [1.0, 0.0],"
+                  " [0.0, 0.08]]),\n"
+                  "    _ = item(Face, 150.0, 100.0, 0.0, 80.0),\n"
+                  "    _ = item(Hand, 150.0, 100.0, 0.0, 60.0, 90.0),\n"
+                  "    show(),\n"
+                  "    println(\"clock drawn\").\n")
+        page.click("#run")
+        page.wait_for_function(
+            "document.getElementById('state').textContent"
+            ".includes('idle — last run ok')", timeout=180000)
+        term = page.text_content("#terminal")
+        check("the mesh/item program ran in the webasm runtime",
+              "clock drawn" in term, term[-200:])
+        frame = page.evaluate(
+            "(function () { try { return M.FS.readFile('/gfx_frame',"
+            " {encoding: 'utf8'}); } catch (e) { return ''; } })()")
+        check("/gfx_frame carries the disc mesh (radius = Size*S)",
+              "disc 150.0 100.0 80.0 40 40 50" in frame, frame[:160])
+        check("/gfx_frame carries the poly mesh turned 90 deg",
+              "poly 40 40 50 0.0 3 154.8 100.0 150.0 160.0 145.2 100.0"
+              in frame, frame[:160])
+        page.evaluate("window.gfxShow(true)")
+        page.wait_for_timeout(300)
+        stats = page.evaluate(
+            """() => {
+                var cv = document.getElementById('gfx-canvas');
+                var d = cv.getContext('2d')
+                        .getImageData(0, 0, cv.width, cv.height).data;
+                var dark = 0, light = 0;
+                for (var i = 0; i < d.length; i += 4) {
+                  if (d[i] + d[i + 1] + d[i + 2] < 300) dark++;
+                  else if (d[i] > 230 && d[i + 1] > 230 && d[i + 2] > 230)
+                    light++;
+                }
+                return [dark, light];
+            }""")
+        check("the page drew the disc mesh to the canvas",
+              stats[0] > 1000, str(stats))
+        check("the canvas kept its background around the mesh",
+              stats[1] > 1000, str(stats))
+        page.evaluate("window.gfxShow(false)")
+
         print("modcomp:")
         page.fill("#editor", "import c")
         page.evaluate(
@@ -1048,7 +1108,7 @@ def main():
         sys.exit(1)
     print("PASS: page test (boot/autosave/input editor/input file/"
           "open/tabcomp/keys/nopol/gfxrender/gfxpane/gfxweb/gfxexamine/"
-          "gfxplot3d/gfxplot3dc/modcomp/methodcomp/runswitch)")
+          "gfxplot3d/gfxplot3dc/gfxmesh/modcomp/methodcomp/runswitch)")
 
 
 if __name__ == "__main__":
