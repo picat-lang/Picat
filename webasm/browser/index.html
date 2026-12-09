@@ -1709,7 +1709,14 @@ createModule().then(function () {
  *   rect X Y W H R G B Z            (X, Y is the CENTER)
  *   disc X Y RADIUS R G B Z
  *   line X1 Y1 X2 Y2 WIDTH R G B Z
+ *   polyline R G B Z WIDTH N x1 y1 ... xN yN
  *   text X Y SCALE R G B Z STRING   (X, Y is the left baseline)
+ *
+ * polyline is the strip chart (plot/1,2,3): the library decimates the
+ * samples to at most one min/max pair per pixel column and hands the
+ * whole trace over in one command, so a 900-pixel window emits at most
+ * 1800 vertices no matter how many samples were pushed.  Consecutive
+ * vertices may share an x -- that vertical zigzag IS the chart.
  *
  * gfxRenderFrame(canvas, frameText) draws that stream onto the canvas
  * with the 2D canvas API -- the PORTABLE path that works with or
@@ -1747,6 +1754,14 @@ function gfxParseFrame(frameText) {
     } else if (t[0] === 'line') {
       cmds.push({ op: 'line', x1: +t[1], y1: +t[2], x2: +t[3], y2: +t[4],
                   w: +t[5], r: +t[6], g: +t[7], b: +t[8], z: +t[9] });
+    } else if (t[0] === 'polyline') {
+      /* the strip chart: color, z layer, stroke width, vertex count,
+         then the "x y" pairs.  One command for the whole trace */
+      var nq = +t[6], qpts = [], q;
+      for (q = 0; q < nq; q++)
+        qpts.push([+t[7 + 2 * q], +t[8 + 2 * q]]);
+      cmds.push({ op: 'polyline', pts: qpts, w: +t[5], r: +t[1],
+                  g: +t[2], b: +t[3], z: +t[4] });
     } else if (t[0] === 'text') {
       m = ln.match(/^text\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(.*)$/);
       if (m) cmds.push({ op: 'text', x: +m[1], y: +m[2], s: +m[3],
@@ -1809,6 +1824,22 @@ function gfxRenderFrame(canvas, frameText, viewW, viewH, viewX, viewY) {
       }
       ctx.closePath();
       ctx.fill();
+    } else if (c.op === 'polyline') {
+      /* the strip chart.  Round joins and caps stand in for the native's
+         glLineSmooth/glBlend when the plot asked to be smooth: the
+         trace is a fast-moving zigzag and the joins are where the
+         difference shows */
+      ctx.strokeStyle = col;
+      ctx.lineWidth = Math.max(1, c.w * s);
+      ctx.lineJoin = 'round';
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      for (var k = 0; k < c.pts.length; k++) {
+        var q = c.pts[k];
+        if (k === 0) ctx.moveTo(PX(q[0]), PY(q[1]));
+        else ctx.lineTo(PX(q[0]), PY(q[1]));
+      }
+      ctx.stroke();
     } else if (c.op === 'line') {
       ctx.strokeStyle = col;
       ctx.lineWidth = c.w * s;

@@ -290,6 +290,122 @@ matrix(M, Opts) =>
         wait_key(Wait)
     end.
 
+% ---------- the strip chart ----------
+%
+% plot/1,2,3 render a vector as a live strip chart: a scope trace, left
+% = oldest, right = newest.  graphics.pi draws it as a line strip (or a
+% quad ribbon when the line is thick) in the 3D scene; here the same
+% vertices become one polyline command on the 2D canvas.
+%
+% The buffer is a list held NEWEST FIRST so a push is an O(1) prepend,
+% with progressive decimation past the cap -- keep every second sample
+% and double the step, so the trace keeps its whole history at half the
+% resolution rather than dropping the old end.  The drawing window
+% decimates further to at most one min/max pair per pixel column, which
+% is what bounds the command stream no matter how many samples were
+% pushed: a 900-pixel-wide window emits at most 1800 vertices.
+
+plot(V) =>
+    plot(V, new_map()).
+
+plot(V, Opts) =>
+    Win = window(get(Opts, title, "picat graphics")),
+    plot(Win, V, Opts),
+    Wait = get(Opts, wait, 0),
+    if Wait != 0 then
+        wait_key(Wait)
+    end.
+
+% the explicit-window form: the frame loop owns the timing, so there is
+% no wait handling here.  This is the form the live animations use --
+% the window object is held across the loop, and a push goes onto THAT
+% object.  The bare plot_push/1 has to round-trip through the global
+% map instead, because window() hands back a deep copy
+plot(Win, V, Opts) =>
+    % drain the events first so a resize that happened while the
+    % program was busy is processed and the size is current
+    gfx_poll(Win),
+    P = new_map([kind = 'plot', cr = Win.get(colr), cg = Win.get(colg),
+                 cb = Win.get(colb),
+                 samples = [], count = 0, step = 1,
+                 mode = get(Opts, mode, 'all'),
+                 n_last = get(Opts, samples, 1200),
+                 ymode = 'auto', ylo = 0.0, yhi = 1.0,
+                 wd = Win.get(lw),
+                 smooth = get(Opts, smooth, 0)]),
+    Yl = get(Opts, ymin, none),
+    if Yl != none then
+        put(P, ymode, 'fixed'),
+        put(P, ylo, Yl),
+        put(P, yhi, get(Opts, ymax, Yl + 1.0))
+    end,
+    foreach (X in V)
+        gfx_plot_push_prim(P, X)
+    end,
+    % replace the plot at the current z, keep everything else
+    Z = Win.get(zcur),
+    Scene = [Q : Q in Win.get(scene),
+             not (Q.get(kind) == 'plot', Q.get(zlayer) == Z)],
+    put(Win, scene, Scene),
+    add_prim(Win, P),
+    put(get_global_map(), gfx_last_win, Win),
+    gfx_emit(Win).
+
+% add one sample to the most recent plot's buffer.  The bare form reads
+% the registered window (a deep copy), pushes, and stores it back, so
+% the push survives to the next command
+plot_push(V) =>
+    Win = window(),
+    Last = gfx_plot_find_last(Win.get(scene)),
+    if Last != 0 then
+        gfx_plot_push_prim(Last, V),
+        put(get_global_map(), gfx_last_win, Win)
+    end.
+
+% the explicit-window form: the push lands on the object the loop holds
+plot_push(Win, V) =>
+    Last = gfx_plot_find_last(Win.get(scene)),
+    if Last != 0 then
+        gfx_plot_push_prim(Last, V)
+    end.
+
+% re-render after pushes
+plot_update() =>
+    Win = window(),
+    gfx_emit(Win).
+
+plot_update(Win) =>
+    gfx_emit(Win).
+
+% the most recent plot primitive in the scene (0 if none)
+gfx_plot_find_last([P|Rest]) = Found =>
+    if P.get(kind) == 'plot' then
+        Found = P
+    else
+        Found = gfx_plot_find_last(Rest)
+    end.
+
+gfx_plot_find_last([]) = 0 => true.
+
+% one sample onto the buffer: newest first, and past the cap keep every
+% second sample and double the step.  Samples is read BEFORE the put,
+% so its length + 1 is the NEW length -- the same test the native makes
+gfx_plot_push_prim(P, V) =>
+    Samples = P.get(samples),
+    Count = P.get(count) + 1,
+    put(P, samples, [V | Samples]),
+    put(P, count, Count),
+    if Samples.length + 1 > gfx_plot_cap() then
+        put(P, samples, gfx_plot_decimate(P.get(samples))),
+        put(P, step, P.get(step) * 2)
+    end.
+
+% keep every second sample; newest first stays newest first
+gfx_plot_decimate([V, _ | Rest]) = [V | gfx_plot_decimate(Rest)] => true.
+gfx_plot_decimate(L) = L => true.
+
+gfx_plot_cap() = 9000.
+
 % ---------- the meshes and the items ----------
 %
 % The lower-level primitive family: mesh() compiles one shape with the
@@ -753,6 +869,8 @@ gfx_prim_lines_one(Win, P) = Ls =>
           Ls = gfx_item_lines(Win, P)
     ; K == 'matrix' ->
           Ls = gfx_matrix_lines(Win, P)
+    ; K == 'plot' ->
+          Ls = gfx_plot_lines(Win, P)
     ;
           Ls = [gfx_kind_line(K, P)]
     ).
@@ -982,6 +1100,151 @@ gfx_mat_ramp(V, Min, Max) = RGB =>
         F = (T - 0.5) * 2.0,
         RGB = [round(242 + (200 - 242) * F), round(242 + (45 - 242) * F),
                round(242 + (40 - 242) * F)]
+    end.
+
+% ---------- the strip chart's vertices ----------
+%
+% The chart is decimated twice: the buffer past its cap (see
+% gfx_plot_push_prim) and, here, the drawing window to at most one
+% min/max pair per pixel column.  That second pass is what bounds the
+% command stream -- a window 900 pixels wide emits at most 1800
+% vertices no matter how many samples were pushed -- and it is also
+% what makes a fast-moving trace look like a filled band rather than a
+% single line, because a column whose samples span a range draws both
+% ends of it.
+%
+% Column 0 is the OLDEST sample and column W-1 the newest, matching
+% graphics.pi's plot_strip.  The y mapping keeps an 8 pixel margin top
+% and bottom, as the native does.
+
+gfx_plot_lines(Win, P) = Ls =>
+    V = gfx_plot_pts(Win, P),
+    ( V == [] ->
+          Ls = []
+    ;
+          Ls = [gfx_polyline_line(V, P)]
+    ).
+
+% one command: the color, the z layer, the stroke width, the vertex
+% count, then the coordinates as "x y" pairs
+gfx_polyline_line(V, P) = L =>
+    L = "polyline " ++ to_string(P.get(cr)) ++ " " ++ to_string(P.get(cg))
+        ++ " " ++ to_string(P.get(cb)) ++ " " ++ to_string(P.get(zlayer))
+        ++ " " ++ to_string(P.get(wd)) ++ " " ++ to_string(V.length // 2)
+        ++ " " ++ gfx_join(gfx_plot_coords(V), " ").
+
+gfx_plot_coords([]) = [].
+
+gfx_plot_coords([X, Y | Rest]) =
+    [to_string(X) ++ " " ++ to_string(Y) | gfx_plot_coords(Rest)].
+
+% the chart's vertices, oldest column first
+gfx_plot_pts(Win, P) = V =>
+    % max(1, ...): a degenerate window would otherwise ask new_array for
+    % zero columns, which the native never has to face because a GL
+    % window cannot be zero-sized
+    Wd = max(1, round(Win.get(w))),
+    Ht = Win.get(h) * 1.0,
+    Samples = P.get(samples),
+    Len = Samples.length,
+    if Len < 2 then
+        % a chart needs two samples to have a segment; the native draws
+        % nothing until then
+        V = []
+    else
+        if P.get(mode) == 'all' then
+            K = Len,
+            Span = max(1, P.get(count) - 1)
+        else
+            K0 = (P.get(n_last) + P.get(step) - 1) // P.get(step),
+            K = min(Len, K0 + 1),
+            Span = max(1, min(P.get(count), P.get(n_last)) - 1)
+        end,
+        % one min/max pair per pixel column (the arrays are 1-based, the
+        % columns 0-based: index C+1).  var/1 is a PREDICATE, not a
+        % function, so it can only be tested in goal position -- which
+        % is where the native tests it too
+        MinC = new_array(Wd),
+        MaxC = new_array(Wd),
+        foreach (I in 1..K)
+            Sv = Samples[I],
+            Frac = min(1.0, (I - 1) * P.get(step) * 1.0 / Span),
+            C = min(Wd - 1, round((Wd - 1) * (1.0 - Frac))),
+            if var(MinC[C + 1]) then
+                MinC[C + 1] := Sv,
+                MaxC[C + 1] := Sv
+            else
+                if Sv < MinC[C + 1] then
+                    MinC[C + 1] := Sv
+                end,
+                if Sv > MaxC[C + 1] then
+                    MaxC[C + 1] := Sv
+                end
+            end
+        end,
+        if P.get(ymode) == 'auto' then
+            Ylo = gfx_plot_ymin(MinC),
+            Yhi = gfx_plot_ymax(MaxC),
+            % 5% headroom, and never zero headroom: a flat trace would
+            % otherwise divide by a zero range
+            Pad = max(1.0e-9, (Yhi - Ylo) * 0.05 + 1.0e-9),
+            Lo = Ylo - Pad,
+            Hi = Yhi + Pad
+        else
+            Lo = P.get(ylo),
+            Hi = P.get(yhi)
+        end,
+        Range = max(1.0e-9, Hi - Lo),
+        V = gfx_plot_cols(MinC, MaxC, 1, Wd, Lo, Range, Ht, 8.0)
+    end.
+
+% the vertices of columns 1..Wd, prepended as the recursion unwinds, so
+% the list comes out oldest column first.  (Recurse UP and prepend, not
+% down: f(1) = [c1 | f(2)] unwinds to [c1, c2, ..., cN], while walking
+% down and prepending gives the reverse.)  A column contributes its min
+% and then its max -- the native skips the max when the two are equal,
+% and so does this, which keeps a flat trace at half the coordinates
+gfx_plot_cols(MinC, MaxC, I, W, Lo, Range, H, M) = V =>
+    if I > W then
+        V = []
+    else
+        ( nonvar(MinC[I]) ->
+              Xn = (I - 1) * 1.0,
+              Yn1 = gfx_plot_y(MinC[I], Lo, Range, H, M),
+              Yn2 = gfx_plot_y(MaxC[I], Lo, Range, H, M),
+              Tail = gfx_plot_cols(MinC, MaxC, I + 1, W, Lo, Range, H, M),
+              ( Yn2 =\= Yn1 ->
+                    V = [Xn, Yn1, Xn, Yn2 | Tail]
+              ;
+                    V = [Xn, Yn1 | Tail]
+              )
+        ;
+              V = gfx_plot_cols(MinC, MaxC, I + 1, W, Lo, Range, H, M)
+        )
+    end.
+
+% a sample value to a window pixel, y up, with the margin kept off the
+% edges.  graphics.pi's plot_strip, minus the GL calls
+gfx_plot_y(Vv, Lo, Range, H, M) = Y =>
+    Y = M + (Vv - Lo) / Range * (H - 2.0 * M).
+
+% the min and max over the columns that have a sample; the arrays are
+% the native's var_ymin/var_ymax, which rely on a function result
+% accepting repeated assignment (verified: it does)
+gfx_plot_ymin(A) = Y =>
+    Y = 1.0e308,
+    foreach (C in 1..A.length)
+        if nonvar(A[C]), A[C] < Y then
+            Y := A[C]
+        end
+    end.
+
+gfx_plot_ymax(A) = Y =>
+    Y = 0.0 - 1.0e308,
+    foreach (C in 1..A.length)
+        if nonvar(A[C]), A[C] > Y then
+            Y := A[C]
+        end
     end.
 
 % join a list of strings with a separator (Picat has no concat/2)

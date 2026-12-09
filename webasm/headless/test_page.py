@@ -1226,6 +1226,85 @@ def main():
               + " canvas=" + canv + " /gfx_events=" + str(ev))
         page.evaluate("window.gfxShow(false)")
 
+        print("gfxstrip:")
+        # the streaming plot subsystem, end to end: plot()/1 draws a live
+        # strip chart, and the library decimates the samples to one
+        # min/max pair per pixel column and hands the whole trace to the
+        # page as a SINGLE polyline command.  Two things are worth
+        # pinning down here.  First the vertex ORDER -- left must be the
+        # oldest sample and right the newest, because a reversed trace
+        # is a silently wrong chart.  Second that the command stream
+        # stays small: the polyline is one command however many samples
+        # were pushed, so a page that redraws every frame does not
+        # reparse a growing buffer.
+        page.click("#mode-src")
+        page.fill("#argsbox", "")
+        page.fill("#editor",
+                  "import graphics.\n"
+                  "main =>\n"
+                  "    _ = window(300, 200),\n"
+                  "    plot([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]),\n"
+                  "    plot_push(11),\n"
+                  "    plot_update(),\n"
+                  "    println(\"strip drawn\").\n")
+        page.click("#run")
+        page.wait_for_function(
+            "document.getElementById('state').textContent"
+            ".includes('idle — last run ok')", timeout=180000)
+        term = page.text_content("#terminal")
+        check("the strip-chart program ran in the webasm runtime",
+              "strip drawn" in term, term[-200:])
+        frame = page.evaluate(
+            "(function () { try { return M.FS.readFile('/gfx_frame',"
+            " {encoding: 'utf8'}); } catch (e) { return ''; } })()")
+        polylines = [L for L in frame.split("\n") if L.startswith("polyline ")]
+        check("the whole trace is ONE polyline command",
+              len(polylines) == 1, str(len(polylines)))
+        if polylines:
+            t = polylines[0].split()
+            n = int(t[6])
+            xs = [float(t[7 + 2 * k]) for k in range(n)]
+            check("the trace has one vertex per sample",
+                  n == 11, str(n))
+            check("the oldest sample is the LEFT vertex",
+                  xs[0] == min(xs) and xs[0] == 0.0, str(xs[:3]))
+            check("the newest sample is the RIGHT vertex",
+                  xs[-1] == max(xs), str(xs[-3:]))
+            check("the vertices run left to right",
+                  all(b > a for a, b in zip(xs, xs[1:])), str(xs))
+        page.evaluate("window.gfxShow(true)")
+        page.wait_for_timeout(300)
+        stroke = page.evaluate(
+            """() => {
+                var cv = document.getElementById('gfx-canvas');
+                var d = cv.getContext('2d')
+                        .getImageData(0, 0, cv.width, cv.height).data;
+                var n = 0, xs = [], ys = [];
+                for (var i = 0; i < d.length; i += 4) {
+                  if (d[i] < 60 && d[i + 1] > 120 && d[i + 1] < 220
+                      && d[i + 2] > 20) {
+                    n++;
+                    var p = i / 4;
+                    xs.push(p % cv.width);
+                    ys.push(Math.floor(p / cv.width));
+                  }
+                }
+                return {n: n,
+                        minx: xs.length ? Math.min.apply(null, xs) : -1,
+                        maxx: xs.length ? Math.max.apply(null, xs) : -1,
+                        miny: ys.length ? Math.min.apply(null, ys) : -1,
+                        maxy: ys.length ? Math.max.apply(null, ys) : -1};
+            }""")
+        check("the page stroked the trace to the canvas",
+              stroke["n"] > 100, str(stroke))
+        # a rising ramp drawn oldest-left: the low values are at the left
+        # and the canvas y grows downward, so the leftmost stroke pixels
+        # sit BELOW the rightmost ones
+        check("the rising ramp goes up to the right (low values at the bottom left)",
+              stroke["minx"] >= 0 and stroke["maxx"] > stroke["minx"]
+              and stroke["miny"] < stroke["maxy"], str(stroke))
+        page.evaluate("window.gfxShow(false)")
+
         print("gfxmatrix:")
         # the matrix display API, end to end: matrix()/1 paints a grid of
         # filled cells, one rect command per cell, in the layout
@@ -1533,7 +1612,7 @@ def main():
         sys.exit(1)
     print("PASS: page test (boot/autosave/input editor/input file/"
           "open/tabcomp/keys/nopol/gfxrender/gfxpane/gfxweb/gfxexamine/"
-          "gfxplot3d/gfxplot3dc/gfxmesh/gfxloop/gxfdmp/gfxclick/gfxmatrix/gfxmods/modcomp/methodcomp/runswitch)")
+          "gfxplot3d/gfxplot3dc/gfxmesh/gfxloop/gxfdmp/gfxclick/gfxmatrix/gfxstrip/gfxmods/modcomp/methodcomp/runswitch)")
 
 
 if __name__ == "__main__":
