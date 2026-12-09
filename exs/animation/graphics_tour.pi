@@ -38,14 +38,14 @@ import util.
 
 % banner(Num, Title): a chapter header on the console (the narrative).
 banner(Num, Title) =>
-    printf("~n=== %2d. %s ===~n", [Num, Title]).
+    printf("%n=== %2d. %s ===%n", Num, Title).
 
 % hold(): the narrative pause -- wait for a key in the window (a
 % resize is re-rendered live during it).  Succeeds to continue; FAILS
 % on esc/q (the quit flag is set), so the tour's conjunction stops and
 % the tour ends.
 hold() =>
-    printf("    [press a key to continue, esc to quit]~n"),
+    printf("    [press a key to continue, esc to quit]%n"),
     wait_key(),
     not quit().
 
@@ -85,7 +85,7 @@ tour() =>
     banner(1, "the window and its lifecycle"),
     _ = window(900, 600, "graphics tour"),
     [W, H] = winsize(),
-    printf("    the window is %d x %d~n", [W, H]),
+    printf("    the window is %d x %d%n", W, H),
     hold(),
 
     % ---- 2. the pen -- the drawing state ---------------------------
@@ -178,7 +178,7 @@ tour() =>
     end,
     text(100, 520, "autofit fits a far-out scene"),
     show(),
-    printf("    autofit() now: the scene fills the frame~n"),
+    printf("    autofit() now: the scene fills the frame%n"),
     autofit(),
     show(),
     wait_key(1500),
@@ -250,7 +250,7 @@ tour() =>
     It = item(Win, Ball, -3.0, 0.0, 0.0),
     Frames = new_array(1), Frames[1] := 0,
     Clicks = new_array(1), Clicks[1] := 0,
-    T0 = mono_ms(),
+    mono_ms(T0),
     while (not quit(Win), Frames[1] < 90)
         poll(Win),
         % take_events(W) consumes the application-level events (the
@@ -264,11 +264,12 @@ tour() =>
         show(Win),
         Frames[1] := Frames[1] + 1
     end,
-    El = mono_ms() - T0,
+    mono_ms(T1),
+    El = T1 - T0,
     Fps = fps(),
     fps_report(),
-    printf("    drew %d frames in %d ms at %.1f fps, %d click(s)~n",
-           [Frames[1], El, Fps, Clicks[1]]),
+    printf("    drew %d frames in %d ms at %.1f fps, %d click(s)%n",
+           Frames[1], El, Fps, Clicks[1]),
     % wait(Ms): the event-serviced sleep -- a resize is redrawn live
     wait(600),
     hold(),
@@ -287,9 +288,9 @@ tour() =>
     disc(300, 200, 40),
     text(120, 380, "examine2d: wheel zoom, drag pan, right-click fit"),
     show(),
-    printf("    examine2d() -- wheel zoom, drag pan, right-click fit, esc to end~n"),
+    printf("    examine2d() -- wheel zoom, drag pan, right-click fit, esc to end%n"),
     examine2d(),
-    printf("    examination() -- drag rotate, wheel zoom, right-click reset, esc to end~n"),
+    printf("    examination() -- drag rotate, wheel zoom, right-click reset, esc to end%n"),
     examination().
 
 % =====================================================================

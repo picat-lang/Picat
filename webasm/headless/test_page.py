@@ -1716,6 +1716,120 @@ def main():
               drawn > 1000, str(drawn))
         page.evaluate("window.gfxShow(false)")
 
+        print("tour:")
+        # exs/animation/graphics_tour.pi: the 10-chapter guided tour --
+        # nine narrative pauses (hold(): wait_key; any key advances it,
+        # esc/q ends the tour) and, at the end, the two interactive
+        # examination loops (examine2d, then examination), each ended by
+        # esc/q.  This walks the whole tour the way a user would.  The
+        # pauses are advanced with a NEUTRAL key: esc would close the
+        # graphics pane itself (the page's own handler) and 'q' would end
+        # the tour at the first pause, so neither can advance a chapter.
+        # The two examination loops are ended with 'q' -- pressed
+        # repeatedly, because a loop baselines the event counters when it
+        # starts (gfx_prime) and a 'q' that arrives before that is
+        # swallowed; the repeat lands one as soon as the loop is armed.
+        # It is the end-to-end check of the tour's console output -- the
+        # chapter banners and the window-size and fps reports, whose
+        # printf calls used to pass their arguments as a list
+        # (format_data_mismatch) and whose "~n" escapes printed
+        # literally -- plus every chapter's drawing calls.
+        tour = (Path(__file__).resolve().parents[2]
+                / "exs/animation/graphics_tour.pi").read_text()
+        page.click("#mode-src")
+        page.fill("#argsbox", "")
+        page.fill("#editor", tour)
+        page.fill("#argsbox", "")
+        # the Run click must come BEFORE the pane is shown: the overlay
+        # intercepts pointer events once it is up, and #run becomes
+        # unclickable
+        page.click("#run")
+        page.evaluate("window.gfxShow(true)")
+
+        def tour_state():
+            return (page.text_content("#terminal") or "",
+                    page.evaluate(
+                        "document.getElementById('state').textContent"
+                        ".includes('idle — last run ok')"))
+
+        # phase A: advance the nine narrative pauses with a neutral key,
+        # until chapter 10's banner reaches the terminal
+        reached10 = False
+        term = ""
+        for _ in range(80):
+            term, done = tour_state()
+            if done:
+                break
+            if "=== 10." in term:
+                reached10 = True
+                break
+            page.keyboard.press("a")
+            page.wait_for_timeout(350)
+        check("the tour walked its nine narrative pauses to chapter 10",
+              reached10, term[-200:])
+
+        # phase B: end the two examination loops with 'q'.  The prompt
+        # line each loop prints just before it starts tells us when the
+        # loop is armed (400ms of slack for its gfx_prime baseline); the
+        # 'q' is then repeated until the NEXT prompt appears, so a
+        # swallowed quit key cannot wedge the suite
+        saw2d = False
+        saw3d = False
+        done = False
+        canvas2d = None
+        for _ in range(80):
+            term, done = tour_state()
+            if done:
+                break
+            if not saw2d and "examine2d() --" in term:
+                saw2d = True
+                # the canvas right now holds chapter 10's scene -- the
+                # green rect + disc + text that show() published just
+                # before this prompt, re-rendered by examine2d every
+                # frame: the evidence the tour DRAWS, not just
+                # narrates.  Counted by the GREEN channel specifically
+                # (chapter 9's sphere is cyan: its blue channel
+                # excludes it), so a stale frame cannot pass the check.
+                # The 3D examination stacks its own canvas over this
+                # one; the 2D canvas keeps this frame either way.
+                canvas2d = page.evaluate(
+                    """() => {
+                        var cv = document.getElementById('gfx-canvas');
+                        var d = cv.getContext('2d')
+                                .getImageData(0, 0, cv.width, cv.height).data;
+                        var n = 0;
+                        for (var i = 0; i < d.length; i += 4)
+                          if (d[i + 1] > 100 && d[i] < 80 && d[i + 2] < 80)
+                            n++;
+                        return n;
+                    }""")
+                page.wait_for_timeout(400)
+            if not saw3d and "examination() --" in term:
+                saw3d = True
+                page.wait_for_timeout(400)
+            page.keyboard.press("q")
+            page.wait_for_timeout(400)
+        check("the unmodified graphics_tour example ran its whole tour",
+              done and saw2d and saw3d,
+              f"done={done} examine2d={saw2d} examination={saw3d}")
+        check("chapter 10's green scene was on the canvas (it draws, "
+              "it is not a black window)",
+              canvas2d is not None and canvas2d > 500, str(canvas2d))
+        term, _ = tour_state()
+        import re as _re_tour
+        banners = _re_tour.findall(r"===\s+\d+\.", term)
+        check("all ten chapter banners printed (the %n newlines and the "
+              "separate printf arguments work)",
+              len(banners) == 10, str(banners))
+        check("chapter 1 reported the window size (the list-argument "
+              "printf fix)", "the window is 900 x 600" in term,
+              term[-300:])
+        check("chapter 9 reported its frame loop (the second list-argument "
+              "printf fix)", "drew 90 frames in" in term, term[-300:])
+        check("the hold() pause prompt printed",
+              "[press a key to continue, esc to quit]" in term, term[-300:])
+        page.evaluate("window.gfxShow(false)")
+
         print("modcomp:")
         page.fill("#editor", "import c")
         page.evaluate(
@@ -1879,7 +1993,9 @@ def main():
         sys.exit(1)
     print("PASS: page test (boot/autosave/input editor/input file/"
           "open/tabcomp/keys/nopol/gfxrender/gfxpane/gfxweb/gfxexamine/"
-          "gfxplot3d/gfxplot3dc/gfxmesh/gfxloop/gxfdmp/gfxclick/gfxmatrix/gfxstrip/gfxmods/knight/balls/chirp/watch/matshow/modcomp/methodcomp/runswitch)")
+          "gfxplot3d/gfxplot3dc/gfxmesh/gfxloop/gxfdmp/gfxclick/gfxmatrix/"
+          "gfxstrip/gfxmods/knight/balls/chirp/watch/matshow/tour/modcomp/"
+          "methodcomp/runswitch)")
 
 
 if __name__ == "__main__":

@@ -2184,12 +2184,22 @@ fps_report(Win, Name) =>
     end.
 
 % ---------- input (the application-level event API) ----------
-% the browser examination consumes the DOM events itself (gfx_poll,
-% above); the graphics.pi application-level poll()/quit() -- which let a
-% program drain a raw event queue -- have no webasm equivalent, so they
-% report no events and never quit
-poll() = [].
-quit() = false.
+% the graphics.pi application-level poll()/quit(): the bare forms drive
+% the current window (winexists) over the page's /gfx_events snapshot,
+% exactly as the native's drive the X event stream.  They are PREDICATES
+% natively (poll() => ..., quit() => ...), and a program's pause loop
+% reads `not quit()` through them (graphics_tour's hold/0), so the stub
+% versions -- functions returning []/false -- made such a program die
+% with "Function used as predicate: quit/0" the first time it paused.
+poll() =>
+    Win = winexists(),
+    if Win != 0 then
+        gfx_poll(Win)
+    end.
+
+quit() =>
+    Win = winexists(),
+    (Win == 0 -> false ; gfx_quit(Win)).
 
 % take_events(Win): the click events seen since the last take, drained --
 % the same shape graphics.pi hands back (a list of maps with kind/x/y,
