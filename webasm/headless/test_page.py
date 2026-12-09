@@ -559,15 +559,29 @@ def main():
         drew = page.evaluate(
             """() => {
                 var cv = document.getElementById('gfx-canvas');
-                var d = cv.getContext('2d')
-                        .getImageData(0, 0, cv.width, cv.height).data;
-                var n = 0;
-                for (var i = 0; i < d.length; i += 4)
-                    if (d[i] < 235 || d[i+1] < 235 || d[i+2] < 235) n++;
-                return n;
+                var W = cv.width, H = cv.height;
+                var d = cv.getContext('2d').getImageData(0, 0, W, H).data;
+                var n = 0, minx = 1e9, maxx = -1;
+                for (var y = 0; y < H; y++)
+                  for (var x = 0; x < W; x++) {
+                    var i = (y * W + x) * 4;
+                    if (d[i] < 235 || d[i+1] < 235 || d[i+2] < 235) {
+                      n++;
+                      if (x < minx) minx = x;
+                      if (x > maxx) maxx = x;
+                    }
+                  }
+                return [n, maxx < 0 ? 0 : maxx - minx];
             }""")
         check("the plot drew onto the canvas (the grid + the polyline)",
-              drew > 50, str(drew))
+              drew[0] > 50, str(drew))
+        # the scene fills the pane: with /gfx_size "300 200" the page maps
+        # the 300x200 scene onto the larger canvas, so the plot spans well
+        # beyond the ~220px-wide top-left region an unscaled 1:1 render
+        # would confine it to (the scene-to-canvas scaling, increment 4)
+        check("the scene scaled to fill the pane (the plot spans beyond "
+              "the unscaled width)",
+              drew[1] > 300, str(drew))
         page.evaluate("window.gfxShow(false)")
 
         print("modcomp:")

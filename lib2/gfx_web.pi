@@ -437,7 +437,20 @@ show() =>
 % write the scene's command stream to the frame file (the default path;
 % gfx_emit_to/2 lets a test point it elsewhere)
 gfx_emit(Win) =>
-    gfx_emit_to(Win, "/gfx_frame").
+    gfx_emit_to(Win, "/gfx_frame"),
+    gfx_emit_size(Win).
+
+% the window size -- the scene's coordinate space -- the page maps onto
+% the canvas with (the scene is in window pixels; the canvas is the
+% full-screen pane, larger than the window).  Written alongside
+% /gfx_frame by show()/gfx_emit so the page can scale the scene to the
+% canvas; the synthetic-frame tests (no /gfx_size) render 1:1 as before
+gfx_emit_size(Win) =>
+    W = round(Win.get(w)), H = round(Win.get(h)),
+    Txt = to_string(W) ++ " " ++ to_string(H),
+    Fd = open("/gfx_size", write),
+    write_byte(Fd, [ord(C) : C in Txt]),
+    close(Fd).
 
 gfx_emit_to(Win, Path) =>
     Txt = gfx_frame_text(Win),

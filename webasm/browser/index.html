@@ -1703,40 +1703,52 @@ function gfxParseFrame(frameText) {
   return cmds;
 }
 
-function gfxRenderFrame(canvas, frameText) {
+function gfxRenderFrame(canvas, frameText, viewW, viewH) {
   var ctx = canvas.getContext('2d');
   if (!ctx) return false;
-  var W = canvas.width, H = canvas.height;
+  var CW = canvas.width, CH = canvas.height;
+  /* the scene's coordinate space (viewW x viewH, y-up).  With no view
+     size it IS the canvas, so the map below is the identity and the
+     draw is the historical 1:1 y-flipped render (the synthetic-frame
+     tests pass no view size and are unaffected) */
+  if (!viewW || viewW <= 0) viewW = CW;
+  if (!viewH || viewH <= 0) viewH = CH;
   var cmds = gfxParseFrame(frameText);
   cmds.sort(function (a, b) { return a.z - b.z; });   /* painter */
-  ctx.clearRect(0, 0, W, H);
-  var py = function (y) { return H - y; };            /* y-up -> y-down */
+  ctx.clearRect(0, 0, CW, CH);
+  /* map the scene space onto the canvas preserving the aspect (a
+     uniform scale, centred), so the scene fills the pane without
+     stretching; the y axis flips (the scene is y-up, the canvas y-down) */
+  var s = Math.min(CW / viewW, CH / viewH);
+  var ox = (CW - viewW * s) / 2, oy = (CH - viewH * s) / 2;
+  var PX = function (x) { return ox + x * s; };
+  var PY = function (y) { return oy + (viewH - y) * s; };
   for (var i = 0; i < cmds.length; i++) {
     var c = cmds[i];
     var col = 'rgb(' + c.r + ',' + c.g + ',' + c.b + ')';
     if (c.op === 'clear') {
       ctx.fillStyle = col;
-      ctx.fillRect(0, 0, W, H);
+      ctx.fillRect(0, 0, CW, CH);
     } else if (c.op === 'rect') {
       ctx.fillStyle = col;
-      ctx.fillRect(c.x - c.w / 2, py(c.y) - c.h / 2, c.w, c.h);
+      ctx.fillRect(PX(c.x - c.w / 2), PY(c.y + c.h / 2), c.w * s, c.h * s);
     } else if (c.op === 'disc') {
       ctx.fillStyle = col;
       ctx.beginPath();
-      ctx.arc(c.x, py(c.y), c.rad, 0, 2 * Math.PI);
+      ctx.arc(PX(c.x), PY(c.y), c.rad * s, 0, 2 * Math.PI);
       ctx.fill();
     } else if (c.op === 'line') {
       ctx.strokeStyle = col;
-      ctx.lineWidth = c.w;
+      ctx.lineWidth = c.w * s;
       ctx.beginPath();
-      ctx.moveTo(c.x1, py(c.y1));
-      ctx.lineTo(c.x2, py(c.y2));
+      ctx.moveTo(PX(c.x1), PY(c.y1));
+      ctx.lineTo(PX(c.x2), PY(c.y2));
       ctx.stroke();
     } else if (c.op === 'text') {
       ctx.fillStyle = col;
-      ctx.font = Math.max(1, Math.round(7 * c.s)) + 'px monospace';
+      ctx.font = Math.max(1, Math.round(7 * c.s * s)) + 'px monospace';
       ctx.textBaseline = 'alphabetic';
-      ctx.fillText(c.str, c.x, py(c.y));
+      ctx.fillText(c.str, PX(c.x), PY(c.y));
     }
   }
   return true;
@@ -1771,7 +1783,17 @@ function gfxRender() {
   if (f === null) return false;
   if (f === gfxLastFrame) return false;   /* unchanged: nothing to draw */
   gfxLastFrame = f;
-  gfxRenderFrame(gfxCanvas, f);
+  /* the scene's coordinate space (window pixels), reported by the
+     backend in /gfx_size; absent (the synthetic-frame tests, which
+     write /gfx_frame directly) -> viewW/viewH stay 0 and the render is
+     1:1, as before */
+  var vw = 0, vh = 0, vs = fsReadSource('/gfx_size');
+  if (vs !== null) {
+    var p = vs.trim().split(/[\s,]+/);
+    vw = parseFloat(p[0]) || 0;
+    vh = parseFloat(p[1]) || 0;
+  }
+  gfxRenderFrame(gfxCanvas, f, vw, vh);
   return true;
 }
 
