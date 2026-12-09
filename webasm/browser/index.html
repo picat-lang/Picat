@@ -1056,6 +1056,25 @@ function flushRunOutput() {
 async function doRun(code, args) {
   var t0 = performance.now();
   M.FS.writeFile('/user_code.pi', code);
+  /* the graphics channel the PAGE owns is re-published into the fresh FS
+     here, for the same reason the input file is: a fresh interpreter
+     re-creates the FS from the preload image, so anything the page wrote
+     before the Run is gone.  Losing the canvas size is the expensive
+     one -- the library falls back to its 640x480 default and every
+     pointer position it converts lands in the wrong place (an
+     examination's pan/zoom, or a click handed to take_events).  The
+     value is the live one, so a pane raised before the Run keeps its
+     geometry, and a pane raised afterwards republishes on show anyway.
+
+     /gfx_events is deliberately NOT re-published.  Its counters outlive
+     the run (the page keeps them in JS), so writing them into a fresh
+     FS hands the new program a key press it never saw -- and a stale
+     esc would set the quit flag before its first poll, ending a frame
+     loop that had not started.  The event snapshot is left to be written
+     by the next real canvas event, and the library baselines it on its
+     first read (gfx_prime for an examination, take_primed for
+     take_events). */
+  try { gfxWriteCanvas(); } catch (e) { }
   /* the input editor's content is the file an argument names (e.g.
      input.txt): write it into the fresh FS so the program reads it
      with the regular Picat predicates (open, see, read_line, ...).
@@ -1881,6 +1900,55 @@ function gfxLoop() {
   gfxRAF = requestAnimationFrame(gfxLoop);
 }
 
+/* ---- the scene dump (dump/1, dump/2) --------------------------------
+ *
+ * The native library reads its GLX back buffer and writes a P6 PPM; the
+ * browser has no back buffer to read, so the page renders the CURRENT
+ * /gfx_frame into an offscreen canvas of the window's own size and
+ * writes that instead.
+ *
+ * It runs SYNCHRONOUSLY, straight from the library through bp.gfx_dump,
+ * and deliberately NOT from the frame loop below: gfxShow(false) stops
+ * the loop, and a program dumps its finished scene exactly when the pane
+ * is going away.  A loop-driven dump would hang the program on a
+ * requestAnimationFrame that never fires.
+ *
+ * The canvas is already top-down, unlike GL's bottom-up rows, so the
+ * pixels go out in order with no flip.  The view region from /gfx_size
+ * is mapped into the w x h box by the same gfxRenderFrame that draws the
+ * pane, so a plain scene (view = the window box) dumps 1:1 and an
+ * examined one dumps the view it was showing. */
+function gfxDump(path, w, h) {
+  try {
+    var f = fsReadSource('/gfx_frame');
+    if (f === null) return;
+    var vw = 0, vh = 0, vx = 0, vy = 0, vs = fsReadSource('/gfx_size');
+    if (vs !== null) {
+      var p = vs.trim().split(/[\s,]+/);
+      vw = parseFloat(p[0]) || 0;
+      vh = parseFloat(p[1]) || 0;
+      vx = parseFloat(p[2]) || 0;
+      vy = parseFloat(p[3]) || 0;
+    }
+    var cv = document.createElement('canvas');
+    cv.width = w; cv.height = h;
+    gfxRenderFrame(cv, f, vw, vh, vx, vy);
+    var d = cv.getContext('2d').getImageData(0, 0, w, h).data;
+    var hdr = 'P6\n' + w + ' ' + h + '\n255\n';
+    var head = new Uint8Array(hdr.length);
+    for (var i = 0; i < hdr.length; i++) head[i] = hdr.charCodeAt(i);
+    var body = new Uint8Array(w * h * 3);   /* the RGBA rows, RGB only */
+    for (var k = 0, j = 0; k < d.length; k += 4, j += 3) {
+      body[j] = d[k]; body[j + 1] = d[k + 1]; body[j + 2] = d[k + 2];
+    }
+    var out = new Uint8Array(head.length + body.length);
+    out.set(head, 0);
+    out.set(body, head.length);
+    M.FS.writeFile(path, out);
+  } catch (e) { /* the runtime may be gone, or the pane never ran */ }
+}
+window.gfxDump = gfxDump;          /* reached from bp.gfx_dump/2 */
+
 /* show (on=true) or hide the graphics overlay; start the loop when
    shown, stop it when hidden (no point polling a hidden canvas) */
 function gfxShow(on) {
@@ -2180,6 +2248,7 @@ function gfxReadMode() {
  * remembers in the window.  The fields, in order:
  *
  *   mouseX mouseY buttons wheel keySeq lastKey clickSeq clickBtn
+ *   clickX clickY
  *
  * mouseX/mouseY are the pointer's canvas pixels (y down, as X11);
  * buttons is the held-button bitmask (1 left, 2 middle, 4 right); wheel
@@ -2187,14 +2256,18 @@ function gfxReadMode() {
  * clickSeq are monotonic keydown/click counters with the last key code
  * (lastKey) and the click button (clickBtn, 1-based so 3 = right); a
  * click is a press+release that did not move, and the right-click
- * re-fits the view.  The canvas size goes to /gfx_canvas ("CW CH") so
- * the library's pan/zoom convert its pixels to scene units.
+ * re-fits the view.  clickX/clickY are where the latest click landed,
+ * in the same canvas pixels -- take_events/1 converts them back into
+ * window pixels (y up) so an application sees the click in the
+ * coordinates the scene draws in.  The canvas size goes to /gfx_canvas
+ * ("CW CH") so the library's pan/zoom convert its pixels to scene units.
  *
  * This listener is registered BEFORE the Esc handler below (which closes
  * the overlay), so an esc during an examination reaches the library
  * (ending it) before the overlay is hidden. */
 var gfxEv = { mouseX: 0, mouseY: 0, buttons: 0, wheel: 0,
-              keySeq: 0, lastKey: 0, clickSeq: 0, clickBtn: 0 };
+              keySeq: 0, lastKey: 0, clickSeq: 0, clickBtn: 0,
+              clickX: 0, clickY: 0 };
 var gfxDown = { x: 0, y: 0, active: false };
 
 function gfxCanvasPos(e) {
@@ -2210,8 +2283,8 @@ function gfxWriteEvents() {
        and '400' and break the field count */
     M.FS.writeFile('/gfx_events',
       [gfxEv.mouseX, gfxEv.mouseY, gfxEv.buttons, gfxEv.wheel,
-       gfxEv.keySeq, gfxEv.lastKey, gfxEv.clickSeq, gfxEv.clickBtn]
-        .join('\n'));
+       gfxEv.keySeq, gfxEv.lastKey, gfxEv.clickSeq, gfxEv.clickBtn,
+       gfxEv.clickX, gfxEv.clickY].join('\n'));
   } catch (e) { /* the runtime may not be up yet */ }
 }
 
@@ -2241,6 +2314,11 @@ gfxCanvas.addEventListener('mouseup', function (e) {
     if (Math.abs(p[0] - gfxDown.x) < 5 && Math.abs(p[1] - gfxDown.y) < 5) {
       gfxEv.clickSeq++;
       gfxEv.clickBtn = e.button + 1;   /* 1-based: 3 = right */
+      /* where it landed, in canvas pixels: take_events/1 converts this
+         back into window pixels (y up) so an application sees the click
+         in the same coordinates the scene draws in */
+      gfxEv.clickX = Math.round(p[0]);
+      gfxEv.clickY = Math.round(p[1]);
     }
     gfxDown.active = false;
   }

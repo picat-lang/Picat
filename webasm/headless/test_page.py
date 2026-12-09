@@ -1058,6 +1058,174 @@ def main():
               stats > 1000, str(stats))
         page.evaluate("window.gfxShow(false)")
 
+        print("gxfdmp:")
+        # dump/1 and dump/2, end to end.  The native library reads its
+        # GLX back buffer; the browser has none, so the page renders the
+        # current /gfx_frame into an offscreen canvas of the window's own
+        # size and writes a P6 PPM -- SYNCHRONOUSLY, straight from the
+        # library through bp.gfx_dump, and deliberately not from the
+        # frame loop, which gfxShow(false) stops and which a program
+        # therefore cannot rely on when it dumps its finished scene.
+        page.click("#mode-src")
+        page.fill("#argsbox", "")
+        page.fill("#editor",
+                  "import graphics.\n"
+                  "main =>\n"
+                  "    _ = window(300, 200),\n"
+                  "    color(40, 40, 50),\n"
+                  "    clearwindow(),\n"
+                  "    disc(150, 100, 80),\n"
+                  "    show(),\n"
+                  "    dump(\"/scene.ppm\"),\n"
+                  "    println(\"dumped\").\n")
+        page.click("#run")
+        page.wait_for_function(
+            "document.getElementById('state').textContent"
+            ".includes('idle — last run ok')", timeout=180000)
+        term = page.text_content("#terminal")
+        check("the dump program ran and reported the dump",
+              "dumped" in term, term[-200:])
+        # read the PPM back and check the header, the size and two pixels:
+        # the disc's centre and a corner of the background.  The dump
+        # renders at the WINDOW's size (300x200), not the pane's, so the
+        # mapping is 1:1 and the scene's y-up coordinates land where the
+        # scene puts them
+        ppm = page.evaluate(
+            """() => {
+                try {
+                  var b = M.FS.readFile('/scene.ppm');
+                  var head = '';
+                  for (var i = 0; i < 15; i++) head += String.fromCharCode(b[i]);
+                  function px(x, y) {
+                    var o = 15 + (y * 300 + x) * 3;
+                    return [b[o], b[o + 1], b[o + 2]];
+                  }
+                  return { n: b.length, head: head,
+                           centre: px(150, 100), corner: px(5, 5) };
+                } catch (e) { return null; }
+            }""")
+        check("the dump wrote a P6 PPM of the window's own size",
+              ppm is not None and ppm["n"] == 15 + 300 * 200 * 3
+              and ppm["head"] == "P6\n300 200\n255\n",
+              str(ppm["head"]) if ppm else "no file")
+        check("the dump carries the disc at the scene's own coordinates",
+              ppm is not None
+              and all(abs(ppm["centre"][i] - c) <= 6
+                      for i, c in enumerate([40, 40, 50])),
+              str(ppm["centre"]) if ppm else "no file")
+        check("the dump keeps the background where the scene has none",
+              ppm is not None
+              and all(abs(ppm["corner"][i] - c) <= 6
+                      for i, c in enumerate([245, 245, 245])),
+              str(ppm["corner"]) if ppm else "no file")
+
+        print("gfxclick:")
+        # take_events/1, end to end: a program draining the click events
+        # in its frame loop, and a REAL mouse click on the canvas landing
+        # in it.  The page publishes a state snapshot (the latest click's
+        # canvas position plus a monotonic counter), not a queue, so the
+        # library converts the canvas pixels back into window pixels
+        # through the same view-region mapping the renderer uses -- the
+        # centre of the pane must come back as the centre of the scene.
+        page.click("#mode-src")
+        page.fill("#argsbox", "")
+        page.fill("#editor",
+                  "import graphics.\n"
+                  "main =>\n"
+                  "    Win = window(300, 200),\n"
+                  "    color(40, 40, 50),\n"
+                  "    clearwindow(Win),\n"
+                  "    B = mesh(Win, 'disc', 1.0),\n"
+                  "    It = item(Win, B, 150.0, 100.0, 0.0, 40.0),\n"
+                  "    N = new_array(1),\n"
+                  "    N[1] := 0,\n"
+                  "    Hits = new_array(1),\n"
+                  "    Hits[1] := 0,\n"
+                  "    while (N[1] < 900, Hits[1] < 1)\n"
+                  "        poll(Win),\n"
+                  "        foreach (E in take_events(Win))\n"
+                  "            if E.get(kind) == 'click' then\n"
+                  "                Hits[1] := Hits[1] + 1,\n"
+                  "                put(It, x, E.get(x)),\n"
+                  "                put(It, y, E.get(y)),\n"
+                  "                println([\"click \" ++ to_string(round(E.get(x)))"
+                  " ++ \" \" ++ to_string(round(E.get(y)))])\n"
+                  "            end\n"
+                  "        end,\n"
+                  "        show(Win),\n"
+                  "        N[1] := N[1] + 1\n"
+                  "    end,\n"
+                  "    println([\"hits=\" ++ to_string(Hits[1])]),\n"
+                  "    println([\"frames=\" ++ to_string(N[1])]),\n"
+                  "    winclose(Win).\n")
+        page.click("#run")
+        # the program's show() does not raise the pane (only examine2d
+        # does, through bp.gfx_show), so the test raises it and the click
+        # has somewhere to land
+        page.evaluate("window.gfxShow(true)")
+        page.wait_for_timeout(1200)
+        box = page.evaluate(
+            """() => { var r = document.getElementById('gfx-canvas')
+                   .getBoundingClientRect();
+                   return [r.x, r.y, r.width, r.height,
+                           document.getElementById('gfx-overlay').hidden]; }""")
+        check("the graphics pane is up and sized for the click",
+              box[2] > 50 and box[3] > 50 and not box[4], str(box))
+        # click REPEATEDLY, not once.  The wasm has to compile the program
+        # before its first poll runs, and take_events primes on that first
+        # poll -- so a single click that lands during compilation is
+        # absorbed into the baseline and never reported.  Clicking through
+        # the whole run guarantees one lands after the program is polling
+        # (the program stops as soon as it sees a click, so the extras are
+        # harmless)
+        cx = box[0] + box[2] / 2
+        cy = box[1] + box[3] / 2
+        for _ in range(20):
+            page.mouse.click(cx, cy)
+            page.wait_for_timeout(250)
+        page.wait_for_timeout(300)
+        # did the PAGE see the click at all?  (diagnostic if the library
+        # side is what failed)
+        ev = page.evaluate(
+            "(function () { try { return M.FS.readFile('/gfx_events',"
+            "{encoding: 'utf8'}).trim().split('\\n'); } catch (e) { "
+            "return []; } })()")
+        page.wait_for_function(
+            "document.getElementById('state').textContent"
+            ".includes('idle — last run ok')", timeout=180000)
+        term = page.text_content("#terminal")
+        check("a real click reached take_events in the frame loop",
+              "hits=1" in term,
+              "terminal=" + term[-300:] + " /gfx_events=" + str(ev))
+        # the position, checked against the mapping computed HERE rather
+        # than against a hardcoded number: the pane's size is whatever the
+        # layout gives it, so the expected scene position depends on the
+        # canvas the library read.  Recomputing it from /gfx_canvas and
+        # the click's own canvas pixels tests the library's conversion
+        # against an independent one, which is the point
+        import re as _re2
+        m = _re2.search(r"click (-?\d+) (-?\d+)", term)
+        got = (float(m.group(1)), float(m.group(2))) if m else (0.0, 0.0)
+        canv = page.evaluate(
+            "(function () { try { return M.FS.readFile('/gfx_canvas',"
+            "{encoding: 'utf8'}).trim(); } catch (e) { return ''; } })()")
+        want = None
+        try:
+            cw, ch = [float(v) for v in canv.split()]
+            s = min(cw / 300.0, ch / 200.0)
+            ox = (cw - 300.0 * s) / 2.0
+            oy = (ch - 200.0 * s) / 2.0
+            want = ((float(ev[8]) - ox) / s, 200.0 - (float(ev[9]) - oy) / s)
+        except Exception:
+            pass
+        check("the click is reported in window pixels (the same mapping"
+              " the renderer uses)",
+              want is not None and abs(got[0] - want[0]) <= 1.0
+              and abs(got[1] - want[1]) <= 1.0,
+              "got=" + str(got) + " want=" + str(want)
+              + " canvas=" + canv + " /gfx_events=" + str(ev))
+        page.evaluate("window.gfxShow(false)")
+
         print("modcomp:")
         page.fill("#editor", "import c")
         page.evaluate(
@@ -1221,7 +1389,7 @@ def main():
         sys.exit(1)
     print("PASS: page test (boot/autosave/input editor/input file/"
           "open/tabcomp/keys/nopol/gfxrender/gfxpane/gfxweb/gfxexamine/"
-          "gfxplot3d/gfxplot3dc/gfxmesh/gfxloop/modcomp/methodcomp/runswitch)")
+          "gfxplot3d/gfxplot3dc/gfxmesh/gfxloop/gxfdmp/gfxclick/modcomp/methodcomp/runswitch)")
 
 
 if __name__ == "__main__":

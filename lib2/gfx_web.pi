@@ -126,7 +126,14 @@ window(W, H, Title) = Win =>
                      % (gfx_now is ms since the page loaded, so 0 would be
                      % a valid -- and misleading -- reading)
                      frames = 0, last_ms = 0 - 1, fps_t0 = 0 - 1,
-                     fps_tl = 0, fps_nl = 0]),
+                     fps_tl = 0, fps_nl = 0,
+                     % take_events' own click baseline: the page's click
+                     % counter persists across runs while a fresh
+                     % interpreter resets the Win, so the first take only
+                     % establishes it (take_primed).  gfx_poll keeps
+                     % last_clickseq for the right-click re-fit gesture --
+                     % the two must not share one counter
+                     take_clickseq = 0, take_primed = 0]),
     put(get_global_map(), gfx_last_win, Win),
     Win = Win.
 
@@ -974,6 +981,20 @@ gfx_quit(Win) =>
 % is set), panned by (panx, pany) and zoomed by zoomf.  The page maps
 % that region onto the canvas, so the scene draws at the examined view
 gfx_render_view(Win) =>
+    [Vw, Vh, Vx, Vy, Bw] = gfx_view_region(Win),
+    put(Win, basew, Bw),
+    gfx_emit_to(Win, "/gfx_frame"),
+    gfx_emit_view(Vw, Vh, Vx, Vy),
+    gfx_set_mode("2d").
+
+% the view region: the rectangle of the SCENE the canvas is showing --
+% the base box (the window, or the autofit box when fit is set), panned
+% by (panx, pany) and zoomed by zoomf -- as [Vw, Vh, Vx, Vy, Bw] (the
+% region's size, its lower-left corner, and the base-box width the
+% pan/zoom convert through).  gfx_render_view publishes it as /gfx_size
+% and gfx_canvas_to_scene inverts the page's mapping through it, so the
+% two can never drift apart
+gfx_view_region(Win) = [Vw, Vh, Vx, Vy, Bw] =>
     W = Win.get(w) * 1.0, H = Win.get(h) * 1.0,
     ( Win.get(fit, 0) =:= 1 ->
           [X1, X2, Y1, Y2] = fit_box(Win)
@@ -984,10 +1005,21 @@ gfx_render_view(Win) =>
     Hw = Bw / 2.0 / Zoomf, Hh = Bh / 2.0 / Zoomf,
     Cx = (X1 + X2) / 2.0 + Win.get(panx, 0.0),
     Cy = (Y1 + Y2) / 2.0 + Win.get(pany, 0.0),
-    put(Win, basew, Bw),
-    gfx_emit_to(Win, "/gfx_frame"),
-    gfx_emit_view(2.0 * Hw, 2.0 * Hh, Cx - Hw, Cy - Hh),
-    gfx_set_mode("2d").
+    [Vw, Vh, Vx, Vy, Bw] = [2.0 * Hw, 2.0 * Hh, Cx - Hw, Cy - Hh, Bw].
+
+% the page maps the view region onto the canvas with a uniform scale,
+% centred and y-flipped (the scene is y-up, the canvas y-down); this is
+% that mapping inverted, so an application sees a pointer position in the
+% same window pixels (y up) the scene draws in.  CX/CY are canvas pixels
+%
+gfx_canvas_to_scene(Win, CX, CY) = [X, Y] =>
+    [CW, CH] = gfx_canvas(),
+    [Vw, Vh, Vx, Vy, _] = gfx_view_region(Win),
+    S = min(CW / Vw, CH / Vh),
+    Ox = (CW - Vw * S) / 2.0,
+    Oy = (CH - Vh * S) / 2.0,
+    X = (CX - Ox) / S + Vx,
+    Y = Vy + Vh - (CY - Oy) / S.
 
 % the view region as /gfx_size: the size then the origin (the region's
 % lower-left corner in scene coordinates).  A plain show() writes "W H"
@@ -1071,7 +1103,7 @@ examine2d() =>
 gfx_poll(Win) =>
     catch( ( Ls = read_file_lines("/gfx_events"),
              ( Ls.length >= 8 ->
-                   gfx_apply(Win, [to_int(L) : L in Ls])
+                   gfx_apply(Win, gfx_ev_fields(Ls))
              ; true ) ),
            _, true ).
 
@@ -1104,6 +1136,15 @@ gfx_prime_set(Win, Ls) =>
     put(Win, last_wheel, to_int(Ls[4])),
     put(Win, last_keyseq, to_int(Ls[5])),
     put(Win, last_clickseq, to_int(Ls[7])).
+
+% the first eight fields of the /gfx_events snapshot, as integers.  The
+% snapshot has GROWN since gfx_apply was written (clickX clickY were
+% appended for take_events), and a Picat list unification against a
+% fixed-size pattern fails on a longer list -- so the gesture
+% application is handed exactly the fields it destructures, whatever the
+% snapshot carries beyond them
+gfx_ev_fields(Ls) = F =>
+    F = [to_int(Ls[I]) : I in 1..8].
 
 % the gesture application.  F = [mouseX mouseY buttons wheel keySeq
 % lastKey clickSeq clickBtn]: the pointer's canvas pixels (y down), the
@@ -1463,7 +1504,7 @@ examination() =>
 gfx_poll3d(Win) =>
     catch( ( Ls = read_file_lines("/gfx_events"),
               ( Ls.length >= 8 ->
-                    gfx_apply3d(Win, [to_int(L) : L in Ls])
+                    gfx_apply3d(Win, gfx_ev_fields(Ls))
               ; true ) ),
             _, true ).
 
@@ -1731,3 +1772,76 @@ fps_report(Win, Name) =>
 % report no events and never quit
 poll() = [].
 quit() = false.
+
+% take_events(Win): the click events seen since the last take, drained --
+% the same shape graphics.pi hands back (a list of maps with kind/x/y,
+% the position in y-up WINDOW pixels, which is what a scene draws in).
+%
+% The native drains a queue gl3d_poll filled from the X event stream.
+% The page publishes a state SNAPSHOT rather than a queue (one click's
+% position and a monotonic counter, not every click), so a take reports
+% at most the latest click -- two clicks landing between two takes would
+% yield one event.  At the ~60 fps a frame loop runs at that does not
+% happen in practice, and it is the price of a channel the library can
+% read with read_file_lines.
+take_events(Win) = Es =>
+    Es = gfx_take_safe(Win).
+
+% the file read is browser-only (the native interpreter cannot read /),
+% so a missing or short snapshot is silently no events
+gfx_take_safe(Win) = Es =>
+    catch( ( Ls = read_file_lines("/gfx_events"),
+             ( Ls.length >= 10 -> gfx_take_at(Win, Ls) = Es ; Es = [] ) ),
+           _, Es = [] ).
+
+% the counter decides what is new.  The FIRST take only establishes the
+% baseline: the page's click counter persists across runs while a fresh
+% interpreter resets the Win, so a click left over from an earlier run
+% would otherwise be reported as one that just happened (the same
+% reasoning as gfx_prime, which examine2d does up front -- this is the
+% safety net for programs that never call it, and it costs one frame of
+% blind spot at most)
+gfx_take_at(Win, Ls) = Es =>
+    CS = to_int(Ls[7]),
+    ( Win.get(take_primed, 0) =:= 0 ->
+          put(Win, take_primed, 1),
+          put(Win, take_clickseq, CS),
+          Es = []
+    ; CS =:= Win.get(take_clickseq, 0) ->
+          Es = []
+    ;
+          put(Win, take_clickseq, CS),
+          [X, Y] = gfx_canvas_to_scene(Win, to_int(Ls[9]), to_int(Ls[10])),
+          Es = [new_map([kind = 'click', x = X, y = Y])]
+    ).
+
+take_events() = Es =>
+    Win = winexists(),
+    ( Win == 0 -> Es = [] ; Es = take_events(Win) ).
+
+% ---------- the scene dump ----------
+
+% dump(Win, File): the scene as a P6 PPM, exactly as the native reads its
+% GLX back buffer.  The browser has no back buffer, so the page renders
+% the current /gfx_frame into an offscreen canvas of the window's own
+% size and writes that -- SYNCHRONOUSLY, from here, and not from the
+% page's frame loop, which is stopped whenever the overlay is hidden and
+% a program dumps its finished scene exactly then.
+%
+% The path travels through /gfx_dump because the FFI marshals numbers,
+% not Picat strings; only the two dimensions come through as arguments.
+% Unlike the rest of the emitters this is NOT guarded: where bp.gfx_dump
+% is absent (the native interpreter) the dump fails loudly rather than
+% silently writing nothing.
+gfx_dump_to(Win, Path) =>
+    Fd = open("/gfx_dump", write),
+    write_byte(Fd, [ord(C) : C in Path]),
+    close(Fd),
+    bp.gfx_dump(round(Win.get(w)), round(Win.get(h))).
+
+dump(File) =>
+    Win = winexists(),
+    ( Win == 0 -> true ; dump(Win, File) ).
+
+dump(Win, File) =>
+    gfx_dump_to(Win, File).

@@ -66,6 +66,37 @@ int c_gfx_now(void)
     return unify(r, MAKE_INT_OR_BIGINT((BPLONG) emscripten_get_now()));
 }
 
+/* bp.gfx_dump/2 -- write the current scene as a P6 PPM (the library's
+ * dump/1 and dump/2).  The native library reads its GLX back buffer; the
+ * browser has none, so the page (window.gfxDump in
+ * webasm/browser/index.html) renders the current /gfx_frame into an
+ * offscreen canvas of the window's own size and writes that.
+ *
+ * It is called SYNCHRONOUSLY from here rather than driven by the page's
+ * requestAnimationFrame loop, because that loop is stopped whenever the
+ * overlay is hidden -- and a program dumps its finished scene exactly
+ * when the pane is going away, so a loop-driven dump would hang it on a
+ * frame that never comes.
+ *
+ * The target path travels through /gfx_dump (a file the library writes
+ * first) because the FFI marshals numbers, not Picat strings; only the
+ * two dimensions come through as arguments.  Under node there is no
+ * page, so the call is a no-op -- as it is for gfx_show. */
+int c_gfx_dump(void)
+{
+    BPLONG Wc = ARG(1, 2), Hc = ARG(2, 2);
+    long w = (long) INTVAL(Wc), h = (long) INTVAL(Hc);
+    EM_ASM({
+        if (typeof window !== 'undefined' && window.gfxDump) {
+            try {
+                var p = M.FS.readFile('/gfx_dump', {encoding: 'utf8'});
+                window.gfxDump(p.trim(), $0, $1);
+            } catch (e) { /* the library may not have written the path */ }
+        }
+    }, w, h);
+    return BP_TRUE;
+}
+
 /* thread.c (pthreads) is not available in the browser: the thread()
  * and friends predicates are simply not registered. */
 void Cboot_thread(void)
@@ -73,6 +104,7 @@ void Cboot_thread(void)
     insert_cpred("gfx_sleep", 1, c_gfx_sleep);
     insert_cpred("gfx_show", 0, c_gfx_show);
     insert_cpred("gfx_now", 1, c_gfx_now);
+    insert_cpred("gfx_dump", 2, c_gfx_dump);
 }
 
 /*
