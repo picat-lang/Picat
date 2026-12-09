@@ -1449,6 +1449,273 @@ def main():
               drew > 500, str(drew))
         page.evaluate("window.gfxShow(false)")
 
+        print("knight:")
+        # THE REAL EXAMPLE, UNMODIFIED.  Every scenario above writes its
+        # own small program; this one loads exs/animation/knight_tour.pi
+        # verbatim and runs it, which is the first end-to-end proof that
+        # an unmodified animation from exs/animation/ works in the
+        # browser rather than merely that the API it needs exists.
+        #
+        # It terminates on its own: main/1 takes a board size, a frame
+        # pace, an assignment LIMIT and a dump file, so "8 6 12 /knight.
+        # ppm" solves twelve assignments of the 8x8 circuit-CP tour and
+        # dumps the mid-solve frame.  That exercises the whole stack at
+        # once -- the CP library and its indomain hook, mesh/item,
+        # color, draw, poll, quit, dump, fps_report, the frame pace and
+        # the clock, plus the util and timex imports -- through the same
+        # code path a user's Run button takes.
+        #
+        # The assertions are the ones test/knight_tour_check.sh makes
+        # against the native rendering, so the two are comparable: a
+        # 640x640 P6 PPM (8 squares of 80 px), 11 green visited squares
+        # (the 12th is covered by the knight), the golden binding edges
+        # over the domain heat map, and the orange knight disc.
+        import base64
+
+        kt = (Path(__file__).resolve().parents[2]
+              / "exs/animation/knight_tour.pi").read_text()
+        page.click("#mode-src")
+        page.fill("#argsbox", "")
+        page.fill("#editor", kt)
+        page.fill("#argsbox", "8 6 12 /knight.ppm")
+        page.click("#run")
+        page.wait_for_function(
+            "document.getElementById('state').textContent"
+            ".includes('idle — last run ok')", timeout=300000)
+        term = page.text_content("#terminal")
+        check("the unmodified knight_tour example ran to completion",
+              "knight_tour:" in term, term[-300:])
+        b64 = page.evaluate(
+            """() => {
+                try {
+                  var u = M.FS.readFile('/knight.ppm');
+                  var s = '';
+                  for (var i = 0; i < u.length; i += 8192)
+                    s += String.fromCharCode.apply(null,
+                                               u.subarray(i, i + 8192));
+                  return btoa(s);
+                } catch (e) { return ''; }
+            }""")
+        check("it dumped a PPM through the webasm dump path",
+              bool(b64), "empty" if not b64 else str(len(b64)))
+        if b64:
+            raw = base64.b64decode(b64)
+            check("the dump is a P6 PPM of the 8x8 board (640x640)",
+                  raw.startswith(b"P6\n640 640\n255\n")
+                  and len(raw) == 15 + 640 * 640 * 3,
+                  raw[:16].decode("latin1") + " len=" + str(len(raw)))
+            px = raw[15:]
+            sq = 640 // 8
+
+            def get(x, y):
+                o = (y * 640 + x) * 3
+                return px[o], px[o + 1], px[o + 2]
+
+            def close(a, b, t=30):
+                return all(abs(u - v) <= t for u, v in zip(a, b))
+
+            def greenish(r, c):
+                # the edge lines cross the square centers, so sample the
+                # four quadrant points off-center, as the native check does
+                x = int((c - 0.5) * sq)
+                y = int((r - 0.5) * sq)
+                return any(close(get(xx, yy), (58, 118, 58))
+                           for xx, yy in ((x - 15, y - 15), (x + 15, y - 15),
+                                          (x - 15, y + 15), (x + 15, y + 15)))
+
+            greens = sum(1 for r in range(1, 9) for c in range(1, 9)
+                         if greenish(r, c))
+            check("11 squares are visited (green), the 12th under the knight",
+                  greens == 11, str(greens))
+            gold = sum(1 for o in range(0, len(px), 3)
+                       if abs(px[o] - 200) <= 25 and abs(px[o + 1] - 160) <= 25
+                       and abs(px[o + 2] - 60) <= 25)
+            check("the golden binding edges are over the domain heat map",
+                  gold > 2000, str(gold))
+            orange = sum(1 for o in range(0, len(px), 3)
+                         if close((px[o], px[o + 1], px[o + 2]),
+                                  (230, 90, 30), 25))
+            check("the knight's orange disc is drawn", orange > 500,
+                  str(orange))
+
+        print("balls:")
+        # ANOTHER REAL EXAMPLE, and this one is an UNBOUNDED frame loop:
+        # exs/animation/balls.pi serves twelve bouncing balls until the
+        # user quits.  It gets quit the way a user would -- a real 'q'
+        # keypress on the document, which the page records in
+        # /gfx_events and the library's poll turns into the quit flag.
+        # That exercises the whole live loop at once: the frame pace and
+        # its Asyncify yield (without which the wasm would spin and
+        # never hand control back to the browser, so the keypress could
+        # not be delivered at all), the event poll, the per-frame model
+        # update, the redraw and the exit report.
+        balls = (Path(__file__).resolve().parents[2]
+                 / "exs/animation/balls.pi").read_text()
+        page.click("#mode-src")
+        page.fill("#argsbox", "")
+        page.fill("#editor", balls)
+        page.fill("#argsbox", "")
+        page.click("#run")
+        # let it run a couple of seconds of frames before asking it to
+        # stop, so the canvas has a real animated scene in it
+        page.wait_for_timeout(2000)
+        page.evaluate("window.gfxShow(true)")
+        page.wait_for_timeout(300)
+        page.keyboard.press("q")
+        page.wait_for_function(
+            "document.getElementById('state').textContent"
+            ".includes('idle — last run ok')", timeout=90000)
+        term = page.text_content("#terminal")
+        check("the unmodified balls example ran, and a real 'q' quit it",
+              "balls:" in term, term[-300:])
+        drawn = page.evaluate(
+            """() => {
+                var cv = document.getElementById('gfx-canvas');
+                var d = cv.getContext('2d')
+                        .getImageData(0, 0, cv.width, cv.height).data;
+                var n = 0;
+                for (var i = 0; i < d.length; i += 4)
+                  if (d[i] + d[i + 1] + d[i + 2] < 600) n++;
+                return n;
+            }""")
+        check("it drew its balls to the canvas before quitting",
+              drawn > 1000, str(drawn))
+        page.evaluate("window.gfxShow(false)")
+
+        print("chirp:")
+        # THE PLOT SUBSYSTEM, END TO END, WITH THE REAL EXAMPLE.
+        # exs/animation/chirp.pi is a dynamic strip chart of a noisy
+        # repeating radar chirp: an unbounded frame loop pushing two
+        # samples per frame onto a plot primitive, redrawn every frame.
+        # This is the first check that the whole streaming path --
+        # plot/3 creating the primitive, plot_push/2 appending, the
+        # progressive decimation, plot_update/1 re-rendering and the
+        # polyline command -- produces a correct chart from real
+        # example code rather than from a purpose-built test program.
+        # It is quit with a real 'q' keypress, as balls is.
+        chirp = (Path(__file__).resolve().parents[2]
+                 / "exs/animation/chirp.pi").read_text()
+        page.click("#mode-src")
+        page.fill("#argsbox", "")
+        page.fill("#editor", chirp)
+        page.fill("#argsbox", "")
+        page.click("#run")
+        page.wait_for_timeout(2500)
+        page.evaluate("window.gfxShow(true)")
+        page.wait_for_timeout(300)
+        # the trace is a rising-and-falling signal, so the stroked pixels
+        # must span a real vertical range, not a flat line
+        span = page.evaluate(
+            """() => {
+                var cv = document.getElementById('gfx-canvas');
+                var d = cv.getContext('2d')
+                        .getImageData(0, 0, cv.width, cv.height).data;
+                var n = 0, lo = 1e9, hi = -1;
+                for (var i = 0; i < d.length; i += 4) {
+                  if (d[i] < 90 && d[i + 1] > 120 && d[i + 1] < 220
+                      && d[i + 2] > 20) {
+                    n++;
+                    var y = Math.floor((i / 4) / cv.width);
+                    if (y < lo) lo = y;
+                    if (y > hi) hi = y;
+                  }
+                }
+                return {n: n, lo: lo, hi: hi, span: hi - lo};
+            }""")
+        check("the chirp trace was stroked to the canvas",
+              span["n"] > 500, str(span))
+        check("and it spans a real vertical range (a signal, not a flat line)",
+              span["span"] > 20, str(span))
+        page.keyboard.press("q")
+        page.wait_for_function(
+            "document.getElementById('state').textContent"
+            ".includes('idle — last run ok')", timeout=90000)
+        term = page.text_content("#terminal")
+        check("the unmodified chirp example ran, and a real 'q' quit it",
+              "chirp:" in term, term[-300:])
+        page.evaluate("window.gfxShow(false)")
+
+        print("watch:")
+        # exs/animation/watch.pi: a clock face, unbounded, quit with a
+        # real 'q'.  It exercises the mesh/item path in motion -- the
+        # hands are items whose rotation is rewritten every frame and
+        # re-serialized, which is exactly what the item expansion at
+        # serialization time is for
+        watch = (Path(__file__).resolve().parents[2]
+                 / "exs/animation/watch.pi").read_text()
+        page.click("#mode-src")
+        page.fill("#argsbox", "")
+        page.fill("#editor", watch)
+        page.fill("#argsbox", "")
+        page.click("#run")
+        page.wait_for_timeout(2000)
+        page.evaluate("window.gfxShow(true)")
+        page.wait_for_timeout(300)
+        face = page.evaluate(
+            """() => {
+                var cv = document.getElementById('gfx-canvas');
+                var d = cv.getContext('2d')
+                        .getImageData(0, 0, cv.width, cv.height).data;
+                var n = 0;
+                for (var i = 0; i < d.length; i += 4)
+                  if (d[i] + d[i + 1] + d[i + 2] < 600) n++;
+                return n;
+            }""")
+        check("the clock face was drawn to the canvas", face > 2000,
+              str(face))
+        page.keyboard.press("q")
+        page.wait_for_function(
+            "document.getElementById('state').textContent"
+            ".includes('idle — last run ok')", timeout=90000)
+        term = page.text_content("#terminal")
+        check("the unmodified watch example ran, and a real 'q' quit it",
+              "watch:" in term, term[-300:])
+        page.evaluate("window.gfxShow(false)")
+
+        print("matshow:")
+        # exs/animation/matshow_demo.pi: four matrix shows with a
+        # wait_key between each.  wait_key returns early on the quit
+        # flag, so a few real 'q' keypresses walk the whole program --
+        # which makes this the end-to-end check of matrix/1,2 through
+        # the real example rather than through a purpose-built one.
+        matshow = (Path(__file__).resolve().parents[2]
+                   / "exs/animation/matshow_demo.pi").read_text()
+        page.click("#mode-src")
+        page.fill("#argsbox", "")
+        page.fill("#editor", matshow)
+        page.fill("#argsbox", "")
+        # the Run click must come BEFORE the pane is shown: the overlay
+        # intercepts pointer events once it is up, and #run becomes
+        # unclickable
+        page.click("#run")
+        page.evaluate("window.gfxShow(true)")
+        # press until the run completes, bounded so a program that does
+        # not answer fails cleanly instead of hanging the suite
+        done = False
+        for _ in range(25):
+            page.wait_for_timeout(400)
+            page.keyboard.press("q")
+            done = page.evaluate(
+                "document.getElementById('state').textContent"
+                ".includes('idle — last run ok')")
+            if done:
+                break
+        check("the unmodified matshow_demo walked all four shows",
+              done, "did not finish in 25 keypresses")
+        drawn = page.evaluate(
+            """() => {
+                var cv = document.getElementById('gfx-canvas');
+                var d = cv.getContext('2d')
+                        .getImageData(0, 0, cv.width, cv.height).data;
+                var n = 0;
+                for (var i = 0; i < d.length; i += 4)
+                  if (d[i] + d[i + 1] + d[i + 2] < 690) n++;
+                return n;
+            }""")
+        check("and painted its matrix cells to the canvas",
+              drawn > 1000, str(drawn))
+        page.evaluate("window.gfxShow(false)")
+
         print("modcomp:")
         page.fill("#editor", "import c")
         page.evaluate(
@@ -1612,7 +1879,7 @@ def main():
         sys.exit(1)
     print("PASS: page test (boot/autosave/input editor/input file/"
           "open/tabcomp/keys/nopol/gfxrender/gfxpane/gfxweb/gfxexamine/"
-          "gfxplot3d/gfxplot3dc/gfxmesh/gfxloop/gxfdmp/gfxclick/gfxmatrix/gfxstrip/gfxmods/modcomp/methodcomp/runswitch)")
+          "gfxplot3d/gfxplot3dc/gfxmesh/gfxloop/gxfdmp/gfxclick/gfxmatrix/gfxstrip/gfxmods/knight/balls/chirp/watch/matshow/modcomp/methodcomp/runswitch)")
 
 
 if __name__ == "__main__":
