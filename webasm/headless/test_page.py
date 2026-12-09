@@ -28,6 +28,11 @@ Scenarios:
   gfxrender    the webasm graphics bridge's frame renderer: a synthetic
                 command stream (a rect, a disc, a line on a clear) drawn
                 to an offscreen canvas, the y-flip + the colors checked
+  gfxpane      the graphics pane: the gfx button shows the full-screen
+                overlay, the rAF loop reads /gfx_frame and draws it to
+                the canvas (a synthetic frame, the center + a corner
+                checked at any viewport size), the close button and Esc
+                hide it
   nopol        the completion pool holds only names that are in scope
                 without an import (the default modules basic, math,
                 io, sys per the Picat docs); a buffer that does not
@@ -408,6 +413,56 @@ def main():
               res["line"][2] > 200 and res["line"][0] < 60,
               str(res["line"]))
 
+        print("gfxpane:")
+        # the graphics pane (increment 2): the gfx button shows the
+        # full-screen overlay, the requestAnimationFrame loop reads
+        # /gfx_frame and draws it to the canvas, the close button and
+        # Esc hide it.  A synthetic frame (a clear + a rect centered on
+        # the canvas) is written to /gfx_frame, the loop renders it, and
+        # the canvas is checked at its center (the rect) and a corner
+        # (the clear) -- so the check holds at any viewport size.
+        page.click("#gfxbtn")
+        check("the gfx button shows the graphics overlay",
+              page.evaluate(
+                  "document.getElementById('gfx-overlay').hidden === false"))
+        rc = page.evaluate(
+            """() => {
+                var cv = document.getElementById('gfx-canvas');
+                var W = cv.width, H = cv.height;
+                var cx = Math.round(W / 2), cy = Math.round(H / 2);
+                var frame = "clear 10 20 30\\n"
+                          + "rect " + cx + " " + cy + " 60 60 255 0 0 0\\n";
+                M.FS.writeFile('/gfx_frame', frame, { encoding: 'utf8' });
+                return { W: W, H: H, cx: cx, cy: cy };
+            }""")
+        page.wait_for_timeout(200)          # let the rAF loop run a few frames
+        px = page.evaluate(
+            """(rc) => {
+                var cv = document.getElementById('gfx-canvas');
+                var ctx = cv.getContext('2d');
+                var at = function (x, y) {
+                    var d = ctx.getImageData(x, y, 1, 1).data;
+                    return [d[0], d[1], d[2]];
+                };
+                return { center: at(rc.cx, rc.cy), corner: at(2, 2) };
+            }""",
+            rc)
+        check("the overlay's canvas is sized to the pane",
+              rc["W"] > 50 and rc["H"] > 50, str(rc))
+        check("the loop drew the centered rect (red at the center)",
+              px["center"][0] > 200 and px["center"][1] < 60, str(px))
+        check("the loop drew the clear (dark blue at a corner)",
+              px["corner"][2] > 20 and px["corner"][0] < 20, str(px))
+        page.click("#gfx-close")
+        check("the close button hides the graphics overlay",
+              page.evaluate(
+                  "document.getElementById('gfx-overlay').hidden === true"))
+        page.click("#gfxbtn")
+        page.keyboard.press("Escape")
+        check("Escape hides the graphics overlay",
+              page.evaluate(
+                  "document.getElementById('gfx-overlay').hidden === true"))
+
         print("modcomp:")
         page.fill("#editor", "import c")
         page.evaluate(
@@ -569,7 +624,7 @@ def main():
               + ", ".join(failures) + ")")
         sys.exit(1)
     print("PASS: page test (boot/autosave/input editor/input file/"
-          "open/tabcomp/keys/nopol/gfxrender/modcomp/methodcomp/runswitch)")
+          "open/tabcomp/keys/nopol/gfxrender/gfxpane/modcomp/methodcomp/runswitch)")
 
 
 if __name__ == "__main__":

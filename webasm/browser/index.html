@@ -221,6 +221,62 @@
   #showoutput, #termedit, #runterm { display: none; }   /* visible only in their mode */
   body.edit-full #showoutput { display: inline-block; }
   body.term-full #termedit, body.term-full #runterm { display: inline-block; }
+  /* ---- the graphics pane (a full-screen overlay) --------------------- */
+  /* the Picat graphics library's webasm backend draws to this overlay
+     (increment 2 of the webasm graphics task).  It sits above the
+     editor/terminal panes (z-index), so it coexists with the edit-full
+     /term-full modes; the gfx button (or a running graphics program)
+     shows it.  The canvas fills the area below the head; gfxSize keeps
+     its backing store matched to the display size so the /gfx_frame
+     pixel coordinates map one-to-one. */
+  #gfx-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 60;
+    display: flex;
+    flex-direction: column;
+    background: #0b0e14;
+  }
+  #gfx-overlay[hidden] { display: none; }
+  .gfx-head {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 6px 12px;
+    background: var(--pane2);
+    border-bottom: 1px solid var(--border);
+    flex: 0 0 auto;
+  }
+  .gfx-title {
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 1.2px;
+    text-transform: uppercase;
+    color: var(--dim);
+  }
+  .gfx-size {
+    margin-left: auto;
+    font: 10.5px/1 var(--mono);
+    color: var(--dim);
+  }
+  #gfx-close {
+    background: none;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    color: var(--dim);
+    font-size: 13px;
+    line-height: 1;
+    padding: 3px 8px;
+    cursor: pointer;
+  }
+  #gfx-close:hover { color: var(--text); }
+  #gfx-canvas {
+    flex: 1 1 auto;
+    width: 100%;
+    height: 100%;
+    display: block;
+    background: #000;
+  }
   .fsbtn { color: var(--dim); font-size: 14px; line-height: 1; }
   .fsbtn:hover { color: var(--text); }
   .pane-title {
@@ -436,6 +492,8 @@
       <input type="text" id="argsbox" spellcheck="false"
              placeholder="arguments, e.g. -g goal2(2)">
       <button type="button" id="showoutput" title="show the output full screen">Show output</button>
+      <button type="button" id="gfxbtn" title="show the graphics output (the window the
+               Picat graphics library draws to)">gfx</button>
       <button type="button" class="run" id="run" disabled>&#9654; Run</button>
     </div>
     <div class="editor-wrap">
@@ -457,6 +515,23 @@
     <pre id="terminal"></pre>
   </section>
 </main>
+
+<!-- the graphics pane: a full-screen overlay the Picat graphics
+     library's webasm backend draws to (increment 2 of the webasm
+     graphics task).  Hidden by default; the gfx button shows it and a
+     running graphics program shows it too.  A requestAnimationFrame
+     loop (gfxLoop) reads /gfx_frame -- the command stream the backend
+     writes -- and gfxRender draws it onto the canvas with
+     gfxRenderFrame.  The overlay sits above the editor/terminal panes
+     (z-index), so it coexists with the edit-full/term-full modes. -->
+<div id="gfx-overlay" hidden>
+  <div class="gfx-head">
+    <span class="gfx-title">graphics</span>
+    <span class="gfx-size" id="gfx-size"></span>
+    <button type="button" id="gfx-close" title="close the graphics view">&#10005;</button>
+  </div>
+  <canvas id="gfx-canvas" width="640" height="480"></canvas>
+</div>
 
 <footer>
   <span id="state">loading runtime&hellip;</span>
@@ -1668,6 +1743,65 @@ function gfxRenderFrame(canvas, frameText) {
 }
 window.gfxRenderFrame = gfxRenderFrame;
 window.gfxParseFrame = gfxParseFrame;
+
+/* ---- the graphics pane (increment 2): show/hide the overlay, size the
+   canvas, and run the frame loop -------------------------------------
+   The Picat graphics library's webasm backend writes the scene to
+   /gfx_frame (the command stream gfxParseFrame reads).  A
+   requestAnimationFrame loop reads that file and, when its content
+   changes, draws it onto the canvas with gfxRenderFrame.  The gfx
+   button (and a running graphics program) shows the overlay; the close
+   button hides it.  The canvas backing store is kept matched to its
+   display size so the stream's pixel coordinates map one-to-one. */
+var gfxOverlay = $('gfx-overlay'), gfxCanvas = $('gfx-canvas'),
+    gfxSizeEl = $('gfx-size'), gfxRAF = 0, gfxLastFrame = null;
+
+function gfxSizeCanvas() {
+  var r = gfxCanvas.getBoundingClientRect();
+  var w = Math.max(1, Math.round(r.width)), h = Math.max(1, Math.round(r.height));
+  if (gfxCanvas.width !== w || gfxCanvas.height !== h) {
+    gfxCanvas.width = w; gfxCanvas.height = h;
+    gfxLastFrame = null;            /* force a redraw at the new size */
+  }
+  gfxSizeEl.textContent = w + ' x ' + h;
+}
+
+function gfxRender() {
+  var f = fsReadSource('/gfx_frame');
+  if (f === null) return false;
+  if (f === gfxLastFrame) return false;   /* unchanged: nothing to draw */
+  gfxLastFrame = f;
+  gfxRenderFrame(gfxCanvas, f);
+  return true;
+}
+
+function gfxLoop() {
+  gfxRender();
+  gfxRAF = requestAnimationFrame(gfxLoop);
+}
+
+/* show (on=true) or hide the graphics overlay; start the loop when
+   shown, stop it when hidden (no point polling a hidden canvas) */
+function gfxShow(on) {
+  gfxOverlay.hidden = !on;
+  if (on) {
+    gfxSizeCanvas();
+    if (!gfxRAF) gfxLoop();
+  } else if (gfxRAF) {
+    cancelAnimationFrame(gfxRAF); gfxRAF = 0;
+  }
+}
+window.gfxShow = gfxShow;            /* the test and a running program use it */
+
+$('gfxbtn').addEventListener('click', function () { gfxShow(gfxOverlay.hidden); });
+$('gfx-close').addEventListener('click', function () { gfxShow(false); });
+/* Esc closes the graphics view (the link dialog keeps its own handler) */
+document.addEventListener('keydown', function (e) {
+  if (e.key === 'Escape' && !gfxOverlay.hidden) { gfxShow(false); e.preventDefault(); }
+});
+/* a resize re-matches the backing store; the loop redraws the current
+   frame because gfxSizeCanvas cleared the cached frame */
+window.addEventListener('resize', function () { if (!gfxOverlay.hidden) gfxSizeCanvas(); });
 
 </script>
 </body>
