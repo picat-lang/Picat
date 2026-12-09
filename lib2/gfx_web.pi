@@ -37,6 +37,12 @@
 def_w = 640.
 def_h = 480.
 
+% the 2D examination zoom clamps (the same values as gl3d's dflt_z2min/
+% dflt_z2max: 20x out .. 100x in), so the wheel zoom stops where the
+% native examination's does
+z2min = 0.05.
+z2max = 100.0.
+
 % the text palette (the named colors -> rgb); identical to graphics.pi's
 % color_table() so color('red') and friends mean the same in both
 color_table() = T =>
@@ -64,7 +70,14 @@ window(W, H, Title) = Win =>
     Win = new_map([w = W * 1.0, h = H * 1.0, title = Title,
                    scene = [], ordn = 0, zcur = 0.0,
                    colr = 0, colg = 170, colb = 70, lw = 1,
-                   bgr = 245, bgg = 245, bgb = 245]),
+                   bgr = 245, bgg = 245, bgb = 245,
+                   % the 2D examination view state: the pan offsets
+                   % (scene units), the zoom factor, the autofit flag,
+                   % the base-box width the render stores (for the
+                   % pixels->scene conversion of the pan/zoom), the 2D
+                   % mode flag and the quit flag
+                   panx = 0.0, pany = 0.0, zoomf = 1.0, fit = 0,
+                   basew = W * 1.0, mode2d = 0, quit = 0]),
     put(get_global_map(), gfx_last_win, Win),
     Win = Win.
 
@@ -499,9 +512,355 @@ gfx_join([], _) = "".
 gfx_join([X], _) = X.
 gfx_join([X | Xs], S) = X ++ S ++ gfx_join(Xs, S).
 
-% ---------- input ----------
-% the DOM events (mouse, key, wheel) come back through /gfx_events; the
-% interactive examination that consumes them is increment 4, so for now
-% poll() reports no events and quit() is never set
+% ---------- the 2D examination ----------
+%
+% examine2d(): the browser 2D scene examination -- a blocking loop of
+% poll / render / sleep until esc/q ends it.  The drag PANS (the content
+% follows the mouse), the wheel ZOOMS around the pointer (clamped to
+% 20x out .. 100x in, the native examination's range), and a RIGHT-CLICK
+% re-fits the view (the same gesture as autofit()).  The DOM events come
+% back through /gfx_events -- a single state-snapshot line the page
+% rewrites on every canvas event -- and gfx_poll reads it, applying the
+% gestures by diffing against the values the Win remembers.  The render
+% publishes the current VIEW REGION as /gfx_size (its size and origin)
+% alongside the unchanged /gfx_frame scene, so the page's gfxRenderFrame
+% draws the scene at the examined view; a plain show() still writes
+% "W H" (the origin 0,0), which the page reads as the whole scene.
+%
+% This is the webasm counterpart of graphics.examine2d() (graphics.pi) +
+% gl3d_poll/gl3d_wheel_2d/gl3d_pan_2d (gl3d.pi); the pan/zoom math is
+% ported from those, made canvas-pixel aware (the mouse arrives in the
+% page's canvas pixels, not the X11 window's).
+
+% the canvas size the page publishes (/gfx_canvas, "CW CH").  The canvas
+% is the full-screen pane, larger than the 640x480 scene window, and the
+% mouse arrives in its pixels, so the pan/zoom convert through it (the
+% native converts through the X11 window pixels).  The synthetic-frame
+% tests (no page, no /gfx_canvas) fall back to the window size
+gfx_canvas() = [CW, CH] =>
+    catch( ( Tk = read_file_tokens("/gfx_canvas"),
+             CW = to_int(Tk[1]), CH = to_int(Tk[2]) ),
+           _, [CW, CH] = [round(def_w()), round(def_h())] ).
+
+% ---------- autofit ----------
+
+% the autofit box: the scene's bounding box, a 5% margin, then expanded
+% to the CANVAS aspect (not the window aspect, as graphics.pi does) so
+% the view region fills the canvas with no letterboxing -- which keeps
+% the pan/zoom pixel conversion exact (basew/canvasWidth is then exactly
+% the scene units per canvas pixel).  With nothing to fit (an empty
+% scene) the box is the window itself, expanded the same way
+fit_box(Win) = [X1b, X2b, Y1b, Y2b] =>
+    [CW, CH] = gfx_canvas(),
+    W = Win.get(w) * 1.0, H = Win.get(h) * 1.0,
+    ( fit_scan(Win.get(scene), X1, X2, Y1, Y2) ->
+          Mx = (X2 - X1) * 0.05 + 0.5,
+          My = (Y2 - Y1) * 0.05 + 0.5,
+          Xa = X1 - Mx, Xb = X2 + Mx, Ya = Y1 - My, Yb = Y2 + My
+    ;   Xa = 0.0, Xb = W, Ya = 0.0, Yb = H
+    ),
+    Bw = Xb - Xa, Bh = Yb - Ya,
+    Aspect = CW / CH,
+    if Bw / Bh < Aspect then
+        % too tall: widen, centered
+        Need = Bh * Aspect, Cx = (Xa + Xb) / 2.0,
+        X1b = Cx - Need / 2.0, X2b = Cx + Need / 2.0,
+        Y1b = Ya, Y2b = Yb
+    else
+        % too wide: heighten, centered
+        Need = Bw / Aspect, Cy = (Ya + Yb) / 2.0,
+        Y1b = Cy - Need / 2.0, Y2b = Cy + Need / 2.0,
+        X1b = Xa, X2b = Xb
+    end.
+
+% the bounding box over the scene's coordinate-carrying primitives;
+% fails when there is none (an empty scene)
+fit_scan(Scene, X1, X2, Y1, Y2) ?=>
+    Exs = [E : P in Scene, prim_extent(P, E)],
+    Exs.length > 0,
+    X1 = min([E[1] : E in Exs]), X2 = max([E[2] : E in Exs]),
+    Y1 = min([E[3] : E in Exs]), Y2 = max([E[4] : E in Exs]).
+
+% the world extent of a primitive as [X1, X2, Y1, Y2] (the kinds gfx_web
+% draws; graphics.pi's window-relative 'item' kind has no webasm
+% equivalent, so it is omitted here)
+prim_extent(P, E) ?=>
+    K = P.get(kind),
+    ( K == 'disc' ->
+          X = P.get(x) * 1.0, Y = P.get(y) * 1.0, R = P.get(r) * 1.0,
+          E = [X - R, X + R, Y - R, Y + R]
+    ; K == 'rect' ->
+          X = P.get(x) * 1.0, Y = P.get(y) * 1.0,
+          Hw = P.get(w) / 2.0, Hh = P.get(h) / 2.0,
+          E = [X - Hw, X + Hw, Y - Hh, Y + Hh]
+    ; K == 'line' ->
+          E = [min(P.get(x1), P.get(x2)) * 1.0,
+               max(P.get(x1), P.get(x2)) * 1.0,
+               min(P.get(y1), P.get(y2)) * 1.0,
+               max(P.get(y1), P.get(y2)) * 1.0]
+    ; K == 'text' ->
+          S = P.get(s) * 1.0,
+          E = [P.get(x) * 1.0, P.get(x) * 1.0 + P.get(str).length * 6 * S,
+               P.get(y) * 1.0, P.get(y) * 1.0 + 7 * S]
+    ; fail
+    ).
+
+% ---------- the pan and zoom (ported from gl3d.pi, canvas-aware) ----------
+
+% one drag delta: the pan offsets move OPPOSITE the pointer so the
+% content follows the mouse.  Dx is X's rightward pixels, Dy is X's
+% DOWNWARD pixels (the scene y is up, so a downward drag increases
+% pany).  basew (the base-box width, stored by the render) and the live
+% zoom factor convert canvas pixels to scene units; the divisor is the
+% CANVAS width (the mouse's pixel space), not the window width
+gfx_pan_2d(Win, Dx, Dy) =>
+    [CW, CH] = gfx_canvas(),
+    Wpp = Win.get(basew, CW) / Win.get(zoomf, 1.0) / CW,
+    put(Win, panx, Win.get(panx, 0.0) - Dx * Wpp),
+    put(Win, pany, Win.get(pany, 0.0) + Dy * Wpp).
+
+% one wheel notch around the pointer (Btn 4 in, 5 out) -- the CAD-style
+% zoom: the scene point under the pointer stays put.  The factor is
+% multiplicative (1/0.9 per notch in, 0.9 out) and clamped to
+% [z2min, z2max]; the pan offsets are adjusted so the anchored point is
+% kept even when the clamp bites.  Mx/My are the pointer's canvas pixels
+% (top-down y), as the native takes the X11 pointer pixels
+gfx_wheel_2d(Win, Btn, Mx, My) =>
+    [CW, CH] = gfx_canvas(),
+    Zold = Win.get(zoomf, 1.0),
+    if Btn == 4 then F = 1.0 / 0.9 else F = 0.9 end,
+    Zraw = Zold * F,
+    if Zraw < z2min() then
+        Znew = z2min()
+    elseif Zraw > z2max() then
+        Znew = z2max()
+    else
+        Znew = Zraw
+    end,
+    Wpp = Win.get(basew, CW) / Zold / CW,
+    Wppn = Wpp * Zold / Znew,
+    put(Win, panx, Win.get(panx, 0.0) + (Mx - CW / 2.0) * (Wpp - Wppn)),
+    put(Win, pany, Win.get(pany, 0.0) - (My - CH / 2.0) * (Wpp - Wppn)),
+    put(Win, zoomf, Znew).
+
+% the quit flag (esc/q in the examination loop sets it); a predicate, as
+% the native gl3d_quit is, so it reads naturally in while/if goals
+gfx_quit(Win) =>
+    Win.get(quit) == 1.
+
+% ---------- the render: the scene + the view region ----------
+
+% gfx_render_view(Win): emit the scene (the unchanged /gfx_frame) plus
+% the current VIEW REGION as /gfx_size -- the rectangle of the scene the
+% canvas shows: the base box (the window, or the autofit box when fit
+% is set), panned by (panx, pany) and zoomed by zoomf.  The page maps
+% that region onto the canvas, so the scene draws at the examined view
+gfx_render_view(Win) =>
+    W = Win.get(w) * 1.0, H = Win.get(h) * 1.0,
+    ( Win.get(fit, 0) =:= 1 ->
+          [X1, X2, Y1, Y2] = fit_box(Win)
+    ;   X1 = 0.0, X2 = W, Y1 = 0.0, Y2 = H
+    ),
+    Bw = X2 - X1, Bh = Y2 - Y1,
+    Zoomf = Win.get(zoomf, 1.0),
+    Hw = Bw / 2.0 / Zoomf, Hh = Bh / 2.0 / Zoomf,
+    Cx = (X1 + X2) / 2.0 + Win.get(panx, 0.0),
+    Cy = (Y1 + Y2) / 2.0 + Win.get(pany, 0.0),
+    put(Win, basew, Bw),
+    gfx_emit_to(Win, "/gfx_frame"),
+    gfx_emit_view(2.0 * Hw, 2.0 * Hh, Cx - Hw, Cy - Hh).
+
+% the view region as /gfx_size: the size then the origin (the region's
+% lower-left corner in scene coordinates).  A plain show() writes "W H"
+% (two values, the origin 0,0); this writes four, which the page reads
+% as the origin
+gfx_emit_view(Vw, Vh, Vx, Vy) =>
+    Txt = to_string(round(Vw)) ++ " " ++ to_string(round(Vh))
+         ++ " " ++ to_string(Vx) ++ " " ++ to_string(Vy),
+    Fd = open("/gfx_size", write),
+    write_byte(Fd, [ord(C) : C in Txt]),
+    close(Fd).
+
+% ---------- the view state ----------
+
+% the current view (the pan offsets, the zoom factor, the fit flag)
+gfx_view() = [Panx, Pany, Zoomf, Fit] =>
+    Win = window(),
+    [Panx, Pany, Zoomf, Fit] = [Win.get(panx, 0.0), Win.get(pany, 0.0),
+                                Win.get(zoomf, 1.0), Win.get(fit, 0)].
+
+% autofit(): fit the whole scene to the canvas (set the fit flag, reset
+% the pan and zoom) -- the same state a right-click in examine2d sets
+autofit() =>
+    Win = window(),
+    put(Win, fit, 1), put(Win, panx, 0.0), put(Win, pany, 0.0),
+    put(Win, zoomf, 1.0),
+    put(get_global_map(), gfx_last_win, Win).
+
+% camera_top(): the 2D top view (clear the fit flag; the view is the
+% window box, panned and zoomed by hand).  graphics.pi has this for the
+% 3D examination; here it just resets the fit flag
+camera_top() =>
+    Win = window(),
+    put(Win, fit, 0),
+    put(get_global_map(), gfx_last_win, Win).
+
+% ---------- the event loop ----------
+
+% examine2d(): the 2D scene examination.  A blocking loop of poll /
+% render / sleep until esc/q ends it; the page's run mechanism awaits
+% the loop through the Asyncify yield in bp.gfx_sleep, so the run reports
+% its true end.  The pan/zoom survive the loop and a later examine2d
+% continues from there
+examine2d() =>
+    Win = window(),
+    % start fresh: esc/q in an earlier loop left the quit flag set
+    put(Win, quit, 0),
+    put(Win, mode2d, 1),
+    put(get_global_map(), gfx_last_win, Win),
+    % raise the graphics pane so the examination is visible while it runs
+    % (bp.gfx_show: a no-op under node, in the browser it shows the
+    % overlay canvas, seeds /gfx_events and /gfx_canvas and starts the
+    % frame loop)
+    bp.gfx_show,
+    % establish the event baseline: record the current /gfx_events as the
+    % "already seen" state, so input left over from an earlier run (a key
+    % pressed while browsing, a wheel scroll, a click -- the page's event
+    % counters persist across runs, while a fresh interpreter resets the
+    % Win) is not mistaken for a new gesture on the first poll and does
+    % not quit or move the view before the user touches anything
+    gfx_prime(Win),
+    while (not gfx_quit(Win))
+        gfx_poll(Win),
+        if gfx_quit(Win) then
+            true
+        else
+            gfx_render_view(Win),
+            bp.gfx_sleep(16)
+        end
+    end,
+    % re-store the loop's mutated handle: the global map keeps a deep
+    % copy (a snapshot), so the pan/zoom survive it
+    put(get_global_map(), gfx_last_win, Win).
+
+% gfx_poll(Win): read the /gfx_events state snapshot and apply the
+% gestures.  The page writes one field per line, read with
+% read_file_lines + to_int: read_file_tokens would split a negative field
+% (the wheel scroll is negative when scrolling up) into '-' and the
+% digits, breaking the field count.  A missing or short file (before the
+% page has written one) is silently ignored
+gfx_poll(Win) =>
+    catch( ( Ls = read_file_lines("/gfx_events"),
+             ( Ls.length >= 8 ->
+                   gfx_apply(Win, [to_int(L) : L in Ls])
+             ; true ) ),
+           _, true ).
+
+% gfx_prime(Win): establish the examination's event baseline -- record the
+% current /gfx_events as the "already seen" state (the values the gesture
+% application diffs against), so examine2d responds only to input that
+% arrives WHILE it runs.  The page's key/click/wheel counters persist
+% across runs while a fresh interpreter resets the Win, so input left over
+% from an earlier run (a key pressed while browsing, a wheel scroll, a
+% click) would otherwise look like a new gesture on the first poll and
+% could quit or move the view before the user touches anything.  Read with
+% read_file_lines + to_int (one field per line), as gfx_poll does; the
+% fields are read by index in a helper (the webasm Picat rejects a
+% multi-line list unification inside the catch goal).  A missing or short
+% file is silently ignored (the Win keeps its defaults)
+gfx_prime(Win) =>
+    catch( ( Ls = read_file_lines("/gfx_events"),
+             ( Ls.length >= 8 -> gfx_prime_set(Win, Ls) ; true ) ),
+           _, true ).
+
+% record the current /gfx_events snapshot as the baseline.  The fields,
+% one per line in the order the page writes them: mouseX mouseY buttons
+% wheel keySeq lastKey clickSeq clickBtn; the baseline keeps the pointer,
+% the held buttons, the wheel total and the key/click sequence counters
+% (the last key code and click button are not part of the diffed state)
+gfx_prime_set(Win, Ls) =>
+    put(Win, last_mx, to_int(Ls[1])),
+    put(Win, last_my, to_int(Ls[2])),
+    put(Win, prev_buttons, to_int(Ls[3])),
+    put(Win, last_wheel, to_int(Ls[4])),
+    put(Win, last_keyseq, to_int(Ls[5])),
+    put(Win, last_clickseq, to_int(Ls[7])).
+
+% the gesture application.  F = [mouseX mouseY buttons wheel keySeq
+% lastKey clickSeq clickBtn]: the pointer's canvas pixels (y down), the
+% button bitmask (1 left, 2 right, 4 middle), the cumulative wheel
+% scroll, and the key/click sequence counters with the last key code and
+% click button
+gfx_apply(Win, F) =>
+    [Mx, My, Btn, Wheel, KeySeq, LastKey, ClickSeq, ClickBtn] = F,
+    gfx_do_pan(Win, Mx, My, Btn),
+    gfx_do_zoom(Win, Mx, My, Wheel),
+    gfx_do_quit(Win, KeySeq, LastKey),
+    gfx_do_autofit(Win, ClickSeq, ClickBtn).
+
+% the pan: while a button is held, pan by the pointer's movement since
+% the last poll.  A FRESH press anchors the reference at the current
+% position first, so the press itself does not pan
+gfx_do_pan(Win, Mx, My, Btn) =>
+    PB = Win.get(prev_buttons, 0),
+    LMX = Win.get(last_mx, 0), LMY = Win.get(last_my, 0),
+    ( (PB == 0, Btn != 0) ->
+          true
+    ; Btn != 0 ->
+          gfx_pan_2d(Win, Mx - LMX, My - LMY)
+    ; true ),
+    put(Win, last_mx, Mx), put(Win, last_my, My),
+    put(Win, prev_buttons, Btn).
+
+% the zoom: one notch per 100 of accumulated wheel, around the pointer
+% (wheel up = in, down = out); the sub-100 remainder carries to the next
+% poll so a slow scroll still zooms
+gfx_do_zoom(Win, Mx, My, Wheel) =>
+    LW = Win.get(last_wheel, 0),
+    Dz = Wheel - LW,
+    N = floor(abs(Dz) / 100.0),
+    ( N >= 1 ->
+          Bz = cond(Dz < 0, 4, 5),
+          foreach (I in 1..N)
+              gfx_wheel_2d(Win, Bz, Mx, My)
+          end
+    ; true ),
+    put(Win, last_wheel, LW + N * cond(Dz > 0, 100, 0 - 100)).
+
+% the quit: esc (27) or q (81) ends the examination
+gfx_do_quit(Win, KeySeq, LastKey) =>
+    LKS = Win.get(last_keyseq, 0),
+    if KeySeq != LKS then
+        if (LastKey == 27 ; LastKey == 81) then
+            put(Win, quit, 1)
+        else
+            true
+        end,
+        put(Win, last_keyseq, KeySeq)
+    else
+        true
+    end.
+
+% the autofit: a right-click (button 3) with no drag re-fits the view
+% (the same state as autofit())
+gfx_do_autofit(Win, ClickSeq, ClickBtn) =>
+    LCS = Win.get(last_clickseq, 0),
+    if ClickSeq != LCS then
+        if ClickBtn == 3 then
+            put(Win, fit, 1), put(Win, panx, 0.0),
+            put(Win, pany, 0.0), put(Win, zoomf, 1.0)
+        else
+            true
+        end,
+        put(Win, last_clickseq, ClickSeq)
+    else
+        true
+    end.
+
+% ---------- input (the application-level event API) ----------
+% the browser examination consumes the DOM events itself (gfx_poll,
+% above); the graphics.pi application-level poll()/quit() -- which let a
+% program drain a raw event queue -- have no webasm equivalent, so they
+% report no events and never quit
 poll() = [].
 quit() = false.

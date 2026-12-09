@@ -33,11 +33,27 @@ int c_gfx_sleep(void)
     return BP_TRUE;
 }
 
+/* bp.gfx_show/0 -- raise the browser graphics pane (the overlay canvas)
+ * so an examination is visible while it runs.  examine2d calls it once
+ * when it starts.  Under node (the headless runner) there is no window,
+ * so the guard makes it a no-op; in the browser it calls the page's
+ * gfxShow(true), which sizes the canvas, seeds /gfx_events and
+ * /gfx_canvas and starts the frame loop.  The page's JS event loop runs
+ * while the examination sleeps (Asyncify), so the raised pane repaints
+ * and dispatches the mouse/wheel/key input the loop reads back from
+ * /gfx_events. */
+int c_gfx_show(void)
+{
+    EM_ASM({ if (typeof window !== 'undefined' && window.gfxShow) window.gfxShow(true); });
+    return BP_TRUE;
+}
+
 /* thread.c (pthreads) is not available in the browser: the thread()
  * and friends predicates are simply not registered. */
 void Cboot_thread(void)
 {
     insert_cpred("gfx_sleep", 1, c_gfx_sleep);
+    insert_cpred("gfx_show", 0, c_gfx_show);
 }
 
 /*

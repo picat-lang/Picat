@@ -1714,7 +1714,7 @@ function gfxParseFrame(frameText) {
   return cmds;
 }
 
-function gfxRenderFrame(canvas, frameText, viewW, viewH) {
+function gfxRenderFrame(canvas, frameText, viewW, viewH, viewX, viewY) {
   var ctx = canvas.getContext('2d');
   if (!ctx) return false;
   var CW = canvas.width, CH = canvas.height;
@@ -1724,16 +1724,24 @@ function gfxRenderFrame(canvas, frameText, viewW, viewH) {
      tests pass no view size and are unaffected) */
   if (!viewW || viewW <= 0) viewW = CW;
   if (!viewH || viewH <= 0) viewH = CH;
+  /* the view region's origin (its lower-left corner in scene
+     coordinates).  A plain show() publishes "W H" (the origin 0,0, the
+     whole scene); an examination publishes the panned/zoomed view
+     region "Vw Vh Vx Vy", so the scene draws at the examined view.
+     Absent, zero or NaN -> 0,0 (a negative origin, from a pan, is
+     kept) */
+  viewX = viewX || 0;
+  viewY = viewY || 0;
   var cmds = gfxParseFrame(frameText);
   cmds.sort(function (a, b) { return a.z - b.z; });   /* painter */
   ctx.clearRect(0, 0, CW, CH);
-  /* map the scene space onto the canvas preserving the aspect (a
-     uniform scale, centred), so the scene fills the pane without
-     stretching; the y axis flips (the scene is y-up, the canvas y-down) */
+  /* map the view region onto the canvas preserving the aspect (a
+     uniform scale, centred), so it fills the pane without stretching;
+     the y axis flips (the scene is y-up, the canvas y-down) */
   var s = Math.min(CW / viewW, CH / viewH);
   var ox = (CW - viewW * s) / 2, oy = (CH - viewH * s) / 2;
-  var PX = function (x) { return ox + x * s; };
-  var PY = function (y) { return oy + (viewH - y) * s; };
+  var PX = function (x) { return ox + (x - viewX) * s; };
+  var PY = function (y) { return oy + (viewY + viewH - y) * s; };
   for (var i = 0; i < cmds.length; i++) {
     var c = cmds[i];
     var col = 'rgb(' + c.r + ',' + c.g + ',' + c.b + ')';
@@ -1787,6 +1795,7 @@ function gfxSizeCanvas() {
     gfxLastFrame = null;            /* force a redraw at the new size */
   }
   gfxSizeEl.textContent = w + ' x ' + h;
+  gfxWriteCanvas();                 /* publish the canvas size to the library */
 }
 
 function gfxRender() {
@@ -1797,14 +1806,19 @@ function gfxRender() {
   /* the scene's coordinate space (window pixels), reported by the
      backend in /gfx_size; absent (the synthetic-frame tests, which
      write /gfx_frame directly) -> viewW/viewH stay 0 and the render is
-     1:1, as before */
-  var vw = 0, vh = 0, vs = fsReadSource('/gfx_size');
+     1:1, as before.  Two values ("W H") are the whole scene (the origin
+     0,0); four ("Vw Vh Vx Vy") are an examination's view region (its
+     size and lower-left origin), which gfxRenderFrame maps onto the
+     canvas so the scene draws at the examined view */
+  var vw = 0, vh = 0, vx = 0, vy = 0, vs = fsReadSource('/gfx_size');
   if (vs !== null) {
     var p = vs.trim().split(/[\s,]+/);
     vw = parseFloat(p[0]) || 0;
     vh = parseFloat(p[1]) || 0;
+    vx = parseFloat(p[2]) || 0;
+    vy = parseFloat(p[3]) || 0;
   }
-  gfxRenderFrame(gfxCanvas, f, vw, vh);
+  gfxRenderFrame(gfxCanvas, f, vw, vh, vx, vy);
   return true;
 }
 
@@ -1819,12 +1833,106 @@ function gfxShow(on) {
   gfxOverlay.hidden = !on;
   if (on) {
     gfxSizeCanvas();
+    gfxWriteEvents();               /* /gfx_events exists before any event */
     if (!gfxRAF) gfxLoop();
   } else if (gfxRAF) {
     cancelAnimationFrame(gfxRAF); gfxRAF = 0;
   }
 }
 window.gfxShow = gfxShow;            /* the test and a running program use it */
+
+/* ---- the graphics pane input: the canvas event capture ---------------
+ *
+ * During an examination (examine2d) the library needs the pointer, the
+ * wheel and the keyboard.  The page captures them on the canvas and the
+ * document and republishes them as a state snapshot in /gfx_events --
+ * one field per line, so the library reads them with read_file_lines +
+ * to_int (which handles the negative wheel scroll; read_file_tokens
+ * would split it).  gfx_poll diffs the snapshot against the values it
+ * remembers in the window.  The fields, in order:
+ *
+ *   mouseX mouseY buttons wheel keySeq lastKey clickSeq clickBtn
+ *
+ * mouseX/mouseY are the pointer's canvas pixels (y down, as X11);
+ * buttons is the held-button bitmask (1 left, 2 middle, 4 right); wheel
+ * is the cumulative wheel scroll (negative = up = zoom in); keySeq and
+ * clickSeq are monotonic keydown/click counters with the last key code
+ * (lastKey) and the click button (clickBtn, 1-based so 3 = right); a
+ * click is a press+release that did not move, and the right-click
+ * re-fits the view.  The canvas size goes to /gfx_canvas ("CW CH") so
+ * the library's pan/zoom convert its pixels to scene units.
+ *
+ * This listener is registered BEFORE the Esc handler below (which closes
+ * the overlay), so an esc during an examination reaches the library
+ * (ending it) before the overlay is hidden. */
+var gfxEv = { mouseX: 0, mouseY: 0, buttons: 0, wheel: 0,
+              keySeq: 0, lastKey: 0, clickSeq: 0, clickBtn: 0 };
+var gfxDown = { x: 0, y: 0, active: false };
+
+function gfxCanvasPos(e) {
+  var r = gfxCanvas.getBoundingClientRect();
+  return [e.clientX - r.left, e.clientY - r.top];
+}
+
+function gfxWriteEvents() {
+  try {
+    /* one field per line: the library reads them with read_file_lines +
+       to_int, which handles a negative field (the wheel scroll, negative
+       when scrolling up); read_file_tokens would split '-400' into '-'
+       and '400' and break the field count */
+    M.FS.writeFile('/gfx_events',
+      [gfxEv.mouseX, gfxEv.mouseY, gfxEv.buttons, gfxEv.wheel,
+       gfxEv.keySeq, gfxEv.lastKey, gfxEv.clickSeq, gfxEv.clickBtn]
+        .join('\n'));
+  } catch (e) { /* the runtime may not be up yet */ }
+}
+
+function gfxWriteCanvas() {
+  try {
+    M.FS.writeFile('/gfx_canvas', gfxCanvas.width + ' ' + gfxCanvas.height);
+  } catch (e) { /* the runtime may not be up yet */ }
+}
+
+gfxCanvas.addEventListener('mousemove', function (e) {
+  var p = gfxCanvasPos(e);
+  gfxEv.mouseX = Math.round(p[0]); gfxEv.mouseY = Math.round(p[1]);
+  gfxWriteEvents();
+});
+gfxCanvas.addEventListener('mousedown', function (e) {
+  var p = gfxCanvasPos(e);
+  gfxEv.mouseX = Math.round(p[0]); gfxEv.mouseY = Math.round(p[1]);
+  gfxEv.buttons |= (1 << e.button);
+  gfxDown.x = p[0]; gfxDown.y = p[1]; gfxDown.active = true;
+  gfxWriteEvents();
+  e.preventDefault();
+});
+gfxCanvas.addEventListener('mouseup', function (e) {
+  gfxEv.buttons &= ~(1 << e.button);
+  if (gfxDown.active) {
+    var p = gfxCanvasPos(e);
+    if (Math.abs(p[0] - gfxDown.x) < 5 && Math.abs(p[1] - gfxDown.y) < 5) {
+      gfxEv.clickSeq++;
+      gfxEv.clickBtn = e.button + 1;   /* 1-based: 3 = right */
+    }
+    gfxDown.active = false;
+  }
+  gfxWriteEvents();
+});
+gfxCanvas.addEventListener('wheel', function (e) {
+  gfxEv.wheel += e.deltaY;
+  gfxWriteEvents();
+  e.preventDefault();
+});
+/* the browser's own right-click menu would steal the re-fit gesture */
+gfxCanvas.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+/* the keyboard: any key while the pane is up bumps the counter and
+   records the code; the library's examine2d ends on esc (27) or q (81) */
+document.addEventListener('keydown', function (e) {
+  if (gfxOverlay.hidden) return;
+  gfxEv.keySeq++;
+  gfxEv.lastKey = e.keyCode;
+  gfxWriteEvents();
+});
 
 $('gfxbtn').addEventListener('click', function () { gfxShow(gfxOverlay.hidden); });
 $('gfx-close').addEventListener('click', function () { gfxShow(false); });

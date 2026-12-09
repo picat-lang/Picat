@@ -584,6 +584,95 @@ def main():
               drew[1] > 300, str(drew))
         page.evaluate("window.gfxShow(false)")
 
+        print("gfxexamine:")
+        # the 2D examination, end to end in the wasm runtime: a user's
+        # program writing  import graphics.  draws a scene, autofits it
+        # and calls examine2d() -- the blocking interactive loop.
+        # examine2d raises the graphics pane itself (bp.gfx_show),
+        # publishes the current view region to /gfx_size (size + origin),
+        # and reads the pointer/wheel/key gestures back from /gfx_events
+        # (the single state-snapshot line the page's canvas listeners
+        # write).  This drives the wheel (a zoom around the pointer), a
+        # drag (a pan) and esc (the quit), proving the whole examination
+        # chain -- Picat -> /gfx_events -> the view -> /gfx_size -> the
+        # canvas -- works under webasm for unmodified user code.
+        page.click("#mode-src")
+        page.fill("#argsbox", "")
+        page.fill("#editor",
+                  "import graphics.\n"
+                  "main =>\n"
+                  "    _ = window(400, 300),\n"
+                  "    color(220, 30, 30), rect(200, 150, 160, 110),\n"
+                  "    color(20, 60, 200), disc(200, 150, 55),\n"
+                  "    autofit(),\n"
+                  "    examine2d(),\n"
+                  "    println(\"examine ended\").\n")
+        page.click("#run")
+        # examine2d raises the pane itself (bp.gfx_show); wait for it
+        page.wait_for_function(
+            "document.getElementById('gfx-overlay').hidden === false",
+            timeout=60000)
+        check("examine2d raised the graphics pane (bp.gfx_show)", True)
+        # wait for the view region (/gfx_size, four numeric values)
+        page.wait_for_function(
+            "(function () { try { var s = M.FS.readFile('/gfx_size',"
+            "{encoding: 'utf8'}).trim().split(/\\s+/); "
+            "return s.length === 4 && s.every(function (v) { "
+            "return !isNaN(parseFloat(v)); }); } catch (e) { "
+            "return false; } })()", timeout=60000)
+        page.wait_for_timeout(400)
+        drew = page.evaluate(
+            """() => {
+                var cv = document.getElementById('gfx-canvas');
+                var W = cv.width, H = cv.height;
+                var d = cv.getContext('2d').getImageData(0, 0, W, H).data;
+                var n = 0;
+                for (var i = 0; i < d.length; i += 4)
+                  if (d[i] < 235 || d[i+1] < 235 || d[i+2] < 235) n++;
+                return n;
+            }""")
+        check("examine2d drew the scene to the canvas", drew > 2000,
+              str(drew))
+
+        def read_gfx_size():
+            return page.evaluate(
+                "(function () { try { return M.FS.readFile('/gfx_size',"
+                "{encoding: 'utf8'}).trim(); } catch (e) { return ''; } })()")
+
+        box = page.evaluate(
+            """() => { var r = document.getElementById('gfx-canvas')
+                   .getBoundingClientRect();
+                   return [r.x, r.y, r.width, r.height]; }""")
+        cx = box[0] + box[2] / 2
+        cy = box[1] + box[3] / 2
+        # the wheel zoom changes the view region (the zoom factor)
+        s0 = read_gfx_size()
+        page.mouse.move(cx, cy)
+        page.mouse.wheel(0, -400)
+        page.wait_for_timeout(400)
+        s1 = read_gfx_size()
+        check("the wheel zoom changed the view region (/gfx_size)",
+              s0 != s1, s0 + " -> " + s1)
+        # the drag pan changes the view region (the origin)
+        page.mouse.down()
+        page.wait_for_timeout(120)
+        page.mouse.move(cx + 90, cy)
+        page.wait_for_timeout(160)
+        page.mouse.up()
+        page.wait_for_timeout(250)
+        s2 = read_gfx_size()
+        check("the drag pan changed the view region (/gfx_size)",
+              s1 != s2, s1 + " -> " + s2)
+        # esc ends the examination and the run
+        page.keyboard.press("Escape")
+        page.wait_for_function(
+            "document.getElementById('state').textContent"
+            ".includes('idle — last run ok')", timeout=60000)
+        term = page.text_content("#terminal")
+        check("esc ended examine2d and the run reported its end",
+              "examine ended" in term, term[-200:])
+        page.evaluate("window.gfxShow(false)")
+
         print("modcomp:")
         page.fill("#editor", "import c")
         page.evaluate(
