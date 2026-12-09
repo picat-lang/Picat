@@ -87,9 +87,12 @@ function loadEngine() {
 }
 
 /* the standard-library dirs: PICATPATH, plus the dirs next to the
-   picat binary (the repo layout emu/picat with lib2/ and lib/ as
-   siblings; the release layout bin/picat with lib2/ one level up).
-   Every module in them completes from its own source scan. */
+   picat binary -- the symlink is FOLLOWED first (which picat often
+   returns a link, e.g. ~/bin/picat -> .../emu/picat, and the lib2/lib
+   dirs sit next to the REAL binary).  The repo layout emu/picat with
+   lib2/ and lib/ as siblings; the release layout bin/picat with lib2/
+   one level up.  Every module in them completes from its own source
+   scan. */
 function picatLibDirs() {
   const dirs = [];
   const pp = process.env.PICATPATH;
@@ -99,7 +102,12 @@ function picatLibDirs() {
     });
   }
   if (runtime && runtime.kind === 'native' && runtime.cmd) {
-    const bin = path.dirname(runtime.cmd);
+    /* follow the symlink: `which picat` often returns a link (e.g.
+       ~/bin/picat -> .../emu/picat), and the lib2/lib dirs sit next
+       to the REAL binary, not next to the link */
+    let real = runtime.cmd;
+    try { real = fs.realpathSync(runtime.cmd); } catch (e) { /* keep the raw path */ }
+    const bin = path.dirname(real);
     [path.join(bin, '..', 'lib2'), path.join(bin, '..', 'lib'),
      path.join(bin, 'lib2'), path.join(bin, 'lib')].forEach((d) => {
       try { if (fs.statSync(d).isDirectory()) dirs.push(d); } catch (e) { /* absent */ }
