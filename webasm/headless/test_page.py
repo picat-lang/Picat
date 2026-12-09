@@ -781,6 +781,110 @@ def main():
               "plot3d ended" in term, term[-200:])
         page.evaluate("window.gfxShow(false)")
 
+        print("gfxplot3dc:")
+        # the explicit colors, end to end: a user program calling
+        # plot3d(X, Y, Z, C, Opts) with C cycling through a category,
+        # another category, an RGB list and a number.  The library
+        # resolves each entry -- the category through the symbol palette,
+        # the RGB spec straight through, the number through the ramp over
+        # its own range -- and carries the color PER POINT in the cloud,
+        # so /gfx_3d must show those four colors rather than the z-height
+        # ramp.  The cycle runs on I (the outer generator), so the 49
+        # points split 14 red / 14 blue / 14 yellow / 7 green.  The page
+        # lights the instanced spheres by scaling rgb by one factor, so
+        # every hue keeps its channel ratios and stays separable by them.
+        page.click("#mode-src")
+        page.fill("#argsbox", "")
+        page.fill("#editor",
+                  "import graphics.\n"
+                  "main =>\n"
+                  "    Pts = [ [I - 3.0, J - 3.0, (I + J) / 4.0 - 1.5]"
+                  " : I in 1..7, J in 1..7 ],\n"
+                  "    X = [ P[1] : P in Pts ],\n"
+                  "    Y = [ P[2] : P in Pts ],\n"
+                  "    Z = [ P[3] : P in Pts ],\n"
+                  "    Sel = ['a', 'b', [250, 250, 40], 10.0],\n"
+                  "    C = [ Sel[(I - 1) mod 4 + 1] : I in 1..7, J in 1..7 ],\n"
+                  "    plot3d(X, Y, Z, C, new_map()),\n"
+                  "    println(\"plot3d ended\").\n")
+        page.click("#run")
+        page.wait_for_function(
+            "document.getElementById('gfx-overlay').hidden === false",
+            timeout=60000)
+        check("plot3d/4-C raised the graphics pane (bp.gfx_show)", True)
+        page.wait_for_function(
+            "(function () { try { var s = M.FS.readFile('/gfx_3d',"
+            "{encoding: 'utf8'}); return s.indexOf('cam ') === 0 && "
+            "s.indexOf('pt ') >= 0; } catch (e) { return false; } })()",
+            timeout=60000)
+        mode = page.evaluate(
+            "(function () { try { return M.FS.readFile('/gfx_mode',"
+            "{encoding: 'utf8'}).trim(); } catch (e) { return ''; } })()")
+        check("the library signalled the 3D mode (/gfx_mode = 3d)",
+              mode == "3d", mode)
+        check("the page selected the WebGL canvas for the colored scene",
+              page.evaluate(
+                  "document.getElementById('gfx-canvas3d').hidden === false"))
+        # the explicit colors reached the channel: one per branch of the
+        # resolution, over all 49 points
+        scene = page.evaluate(
+            "(function () { try { return M.FS.readFile('/gfx_3d',"
+            "{encoding: 'utf8'}); } catch (e) { return ''; } })()")
+        pts = [l for l in scene.split("\n") if l.startswith("pt ")]
+        check("/gfx_3d carries one point per C entry (49)",
+              len(pts) == 49, str(len(pts)))
+        for want, why in [("231 76 60", "category 'a' took the first palette hue"),
+                          ("52 152 219", "category 'b' took the second hue"),
+                          ("250 250 40", "the RGB list passed straight through"),
+                          ("100 183 50", "the number took the ramp over its range")]:
+            check("/gfx_3d carries " + want + " -- " + why,
+                  want in scene, pts[0] if pts else "")
+        page.wait_for_timeout(400)
+        # the rendered hues, separated by channel ratios (the lighting
+        # cannot move them); the black clear is filtered out by the sum
+        hues = page.evaluate(
+            """() => {
+                var cv = document.getElementById('gfx-canvas3d');
+                var gl = cv.getContext('webgl2') || cv.getContext('webgl');
+                if (!gl) return [-1, -1, -1, -1, -1];
+                var px = new Uint8Array(cv.width * cv.height * 4);
+                gl.readPixels(0, 0, cv.width, cv.height,
+                              gl.RGBA, gl.UNSIGNED_BYTE, px);
+                var lit = 0, red = 0, blue = 0, yellow = 0, green = 0;
+                for (var i = 0; i < px.length; i += 4) {
+                  var r = px[i], g = px[i + 1], b = px[i + 2];
+                  if (r + g + b < 30) continue;
+                  lit++;
+                  if (r > 2 * g && r > 2 * b) red++;
+                  else if (b > 2 * r && b > 1.2 * g) blue++;
+                  else if (g > 1.5 * r && g > 2 * b) green++;
+                  if (r > 4 * b && g > 4 * b) yellow++;
+                }
+                return [lit, red, blue, yellow, green];
+            }""")
+        print("  hues (lit/red/blue/yellow/green): " + str(hues))
+        check("the WebGL renderer drew the explicit-color cloud",
+              hues[0] > 200, str(hues[0]))
+        # each hue must cover a real share of the lit pixels; the smallest
+        # group is 7 of the 49 spheres, so 2% is loose on purpose -- it
+        # fails only if a hue is missing or assigned to the wrong points
+        for idx, nm in [(1, "the palette red hue"),
+                        (2, "the palette blue hue"),
+                        (3, "the RGB pass-through yellow"),
+                        (4, "the number-scale green hue")]:
+            check(nm + " reached the canvas (> 2% of the lit pixels)",
+                  hues[idx] * 50 > hues[0],
+                  str(hues[idx]) + " of " + str(hues[0]))
+        # esc ends the examination and the run
+        page.keyboard.press("Escape")
+        page.wait_for_function(
+            "document.getElementById('state').textContent"
+            ".includes('idle — last run ok')", timeout=60000)
+        term = page.text_content("#terminal")
+        check("esc ended the colored 3D examination and the run reported its end",
+              "plot3d ended" in term, term[-200:])
+        page.evaluate("window.gfxShow(false)")
+
         print("modcomp:")
         page.fill("#editor", "import c")
         page.evaluate(
@@ -944,7 +1048,7 @@ def main():
         sys.exit(1)
     print("PASS: page test (boot/autosave/input editor/input file/"
           "open/tabcomp/keys/nopol/gfxrender/gfxpane/gfxweb/gfxexamine/"
-          "gfxplot3d/modcomp/methodcomp/runswitch)")
+          "gfxplot3d/gfxplot3dc/modcomp/methodcomp/runswitch)")
 
 
 if __name__ == "__main__":

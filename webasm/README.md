@@ -77,16 +77,17 @@ Prerequisites:
     importable here** (`import cp.` brings cp's predicates into the
     pool).  A library that is neither default-imported nor
     explicitly imported does not pollute the completion, and an
-    import whose module does not exist on this host (e.g. `graphics`
-    in the webasm build, which ships no graphics) contributes
+    import whose module does not exist on this host contributes
     nothing;
   - `import ` + a prefix: the **importable modules** only — the
     compiled-in libs (`cp`, `sat`, `util`, `io`), the modules the
     editor declares, and the `.pi` files preloaded at the wasm FS
     root (the wasm loader finds module sources in the CWD, not in
-    `/lib2`; `graphics.pi` is not in the webasm FS, so graphics is
-    not proposed there — the VS Code extension, whose host offers
-    the source tree's lib2, does propose it); `aspic_runtime` is
+    `/lib2`; that is why the graphics backend -- `lib2/gfx_web.pi`,
+    the webasm implementation of the Picat graphics API -- is
+    preloaded at the root under both `/gfx_web.pi` and
+    `/graphics.pi`, so a user program's `import graphics.` works
+    unchanged here exactly as it does natively); `aspic_runtime` is
     offered instead of its stage-1 template `aspic_runtime_template`
     (the two-phase ASP execution generates `/aspic_runtime.pi` from
     the template at run time);

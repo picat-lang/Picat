@@ -8,11 +8,15 @@
 # This check exercises the Picat-side 3D logic directly (the native
 # interpreter loads gfx_web from lib2): the orbit camera set/get, the
 # plot3d data normalization into the world box, the sphere sizing and the
-# z-height ramp, the /gfx_3d command-stream serialization, and the 3D
-# examination gestures (the drag orbit, the wheel distance zoom, the
-# right-click camera reset).  The end-to-end 3D rendering -- the page's
-# WebGL instanced-sphere renderer drawing the cloud -- is covered by the
-# webasm/headless/test_page.py 3D scenario.
+# z-height ramp, the explicit-color resolution (a number takes the ramp
+# over its own range, an RGB spec passes through, any other term is a
+# category taking the stable symbol palette), the /gfx_3d
+# command-stream serialization, the dispatch between the two plot3d/4
+# forms (the map(Opts) guard), and the 3D examination gestures (the drag
+# orbit, the wheel distance zoom, the right-click camera reset).  The
+# end-to-end 3D rendering -- the page's WebGL instanced-sphere renderer
+# drawing the cloud -- is covered by the webasm/headless/test_page.py 3D
+# scenarios.
 #
 # Usage: bash test/gfx_plot3d_check.sh   (PICAT=... to pick the interpreter)
 set -e
@@ -55,7 +59,64 @@ main =>
     gfx_apply3d(W2, [120, 90, 0, -100, 0, 0, 0, 0]),
     println(["zoom=" ++ to_string(W2.get(dist))]),
     gfx_apply3d(W2, [120, 90, 0, -100, 0, 0, 1, 3]),
-    println(["reset=" ++ to_string(gfx_camera(W2))]).
+    println(["reset=" ++ to_string(gfx_camera(W2))]),
+    % --- the explicit colors: a NUMBER takes the ramp scale over its
+    %     own range, an RGB spec (a 3-element list or tuple) passes
+    %     straight through, any other term is a category taking the
+    %     stable symbol palette (plot3d_color)
+    W3 = window(300, 200),
+    B = 6,
+    Csc = [0.0, 5.0, 10.0],
+    Cnums = [ Ci : Ci in Csc, number(Ci) ],
+    Cmin = min(Cnums), Cmax = max(Cnums),
+    println(["cnums=" ++ to_string(Cnums)]),
+    println(["cminmax=" ++ to_string([Cmin, Cmax])]),
+    println(["scale_lo=" ++ to_string(plot3d_color(W3, Csc[1], Cmin, Cmax, B))]),
+    println(["scale_hi=" ++ to_string(plot3d_color(W3, Csc[3], Cmin, Cmax, B))]),
+    println(["scale_flat=" ++ to_string(plot3d_color(W3, 7.0, 0.0, 0.0, B))]),
+    println(["rgb_list=" ++ to_string(plot3d_color(W3, [10, 200, 30], 0.0, 0.0, B))]),
+    println(["rgb_tuple=" ++ to_string(plot3d_color(W3, {200, 10, 30}, 0.0, 0.0, B))]),
+    println(["cat_a=" ++ to_string(plot3d_color(W3, 'a', 0.0, 0.0, B))]),
+    println(["cat_b=" ++ to_string(plot3d_color(W3, 'b', 0.0, 0.0, B))]),
+    println(["cat_a_again=" ++ to_string(plot3d_color(W3, 'a', 0.0, 0.0, B))]),
+    println(["cat_c=" ++ to_string(plot3d_color(W3, 'c', 0.0, 0.0, B))]),
+    % --- the cloud the explicit colors build, serialized to the channel.
+    %     X = Y = Z = [0, 1, 2]: the center is 1 on every axis, the
+    %     largest extent is 2 so Half = 1 and F = 4, and 3 points take
+    %     the 0.45 radius; C mixes a category, another category and an
+    %     RGB list (no numbers, so the scale range falls back to 0/0)
+    W4 = window(300, 200),
+    Xe = [0.0, 1.0, 2.0], Ye = [0.0, 1.0, 2.0], Ze = [0.0, 1.0, 2.0],
+    [Xc4, Yc4, Zc4, F4, N4] = plot3d_open(W4, Xe, Ye, Ze),
+    Sz4 = plot3d_size(N4, new_map()),
+    Ce = ['a', 'b', [9, 250, 9]],
+    Cn4 = [ Ci : Ci in Ce, number(Ci) ],
+    ( Cn4 != [] -> Cmin4 = min(Cn4), Cmax4 = max(Cn4)
+    ; Cmin4 = 0.0, Cmax4 = 0.0 ),
+    println(["cnums_none=" ++ to_string(Cn4)]),
+    Colors4 = [ plot3d_color(W4, Ce[I], Cmin4, Cmax4, B) : I in 1..N4 ],
+    Pts4 = [ plot3d_pt_rgb(Xe[I], Ye[I], Ze[I], Xc4, Yc4, Zc4, F4,
+                           Colors4[I], Sz4)
+             : I in 1..N4 ],
+    put(W4, points3d, Pts4),
+    println(gfx_3d_text(W4)),
+    % --- the clause dispatch: the explicit-colour plot3d/4 must not be
+    %     swallowed by the map(Opts)-guarded z-height plot3d/4.  The
+    %     loop re-stores the window in the global map before it writes
+    %     /gfx_3d (which the native interpreter cannot), so catch that
+    %     and read the cloud back out: the categories keep their palette
+    %     colors, while the map argument still colors by z
+    X5 = [0.0, 1.0, 2.0], Y5 = [0.0, 1.0, 2.0], Z5 = [0.0, 1.0, 2.0],
+    catch(plot3d(X5, Y5, Z5, ['a', 'b', 'c'],
+                 new_map([interactive = 0])), _E1, true),
+    W5 = winexists(),
+    Pts5 = W5.get(points3d, []),
+    println(["dispatch_c_n=" ++ to_string(Pts5.length)]),
+    println(["dispatch_c_rgb=" ++ to_string([P[4] : P in Pts5])]),
+    catch(plot3d(X5, Y5, Z5, new_map([interactive = 0])), _E2, true),
+    W6 = winexists(),
+    Pts6 = W6.get(points3d, []),
+    println(["dispatch_o_rgb=" ++ to_string([P[4] : P in Pts6])]).
 EOF
 
 echo "gfx_plot3d_check:"
@@ -84,6 +145,34 @@ chk "pt 2.0 2.0 4.0 210 40 40 0.45"    "the last cloud point"
 chk "orbit=[40.0,15.0,22.0]"     "the drag orbit (yaw +10, pitch -5)"
 chk "zoom=19.8"                  "the wheel distance zoom (22 x 0.9)"
 chk "reset=[30.0,20.0,19.8]"     "the right-click camera reset (30, 20, the dist)"
+chk "cnums=[0.0,5.0,10.0]"       "the numeric entries of C (the ramp scale range)"
+chk "cminmax=[0.0,10.0]"         "the ramp scale range taken from C"
+chk "scale_lo=[30,103,203]"      "the scale low end takes the ramp (blue-dominant)"
+chk "scale_hi=[213,90,37]"       "the scale high end takes the ramp (red-dominant)"
+chk "scale_flat=[100,183,50]"    "a flat C (no range) takes the ramp middle"
+chk "rgb_list=[10,200,30]"       "an RGB list passes straight through"
+chk "rgb_tuple=[200,10,30]"      "an RGB tuple passes straight through"
+chk "cat_a=[231,76,60]"          "the first category takes the first palette hue"
+chk "cat_b=[52,152,219]"         "the second category takes the second hue"
+chk "cat_a_again=[231,76,60]"    "a repeated category keeps its color (the palette cache)"
+chk "cat_c=[46,204,113]"         "the third category takes the third hue"
+chk "cnums_none=[]"              "C with no numbers leaves the scale range empty"
+chk "pt -4.0 -4.0 -4.0 231 76 60 0.45" "the explicit-colour cloud: the category point"
+chk "pt 0.0 0.0 0.0 52 152 219 0.45"   "the explicit-colour cloud: the second category"
+chk "pt 4.0 4.0 4.0 9 250 9 0.45"      "the explicit-colour cloud: the RGB point"
+chk "dispatch_c_n=3"             "plot3d/4-C builds a cloud (the map(Opts) form did not swallow it)"
+chk "dispatch_c_rgb=[231,52,46]" "plot3d/4-C colors by category, not by z"
+chk "dispatch_o_rgb=[30,40,210]" "plot3d/4-Opts still colors by z (the guard holds)"
+
+# the run itself must be clean: no Picat warning, lint note or error may
+# slip past the substring checks above
+if grep -qE 'warning|lint:|error|undefined' "$OUT"; then
+    echo "  FAIL: the Picat run reported a diagnostic:"
+    grep -nE 'warning|lint:|error|undefined' "$OUT" | head -5
+    fail=1
+else
+    echo "  ok: the Picat run is clean (no warning, lint or error)"
+fi
 
 rm -f scratch/gfx_plot3d_check.pi "$OUT"
 if [ "$fail" -eq 0 ]; then

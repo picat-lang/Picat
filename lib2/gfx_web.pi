@@ -99,9 +99,15 @@ window(W, H, Title) = Win =>
                    % webasm 3D backend, increment 4 step 3): the
                    % yaw/pitch/dist, the projection, the collected
                    % points and the 3D mode flag
-                   yaw = 0.0, pitch = 0.0, dist = d3_dist(),
-                   fov_f = d3_fov_f(), near3 = d3_near(),
-                   far3 = d3_far(), points3d = [], mode3d = 0]),
+                    yaw = 0.0, pitch = 0.0, dist = d3_dist(),
+                    fov_f = d3_fov_f(), near3 = d3_near(),
+                    far3 = d3_far(), points3d = [], mode3d = 0,
+                    % the category palette cache (the explicit-colour
+                    % plot3d): pal becomes the term -> rgb map the first
+                    % time a category asks for a color, npal counts the
+                    % categories seen so far; graphics.pi's window starts
+                    % both at 0 the same way
+                    pal = 0, npal = 0]),
     put(get_global_map(), gfx_last_win, Win),
     Win = Win.
 
@@ -966,6 +972,10 @@ plot3d_ramp(T) = RGB =>
            round(A[2] + (B[2] - A[2]) * Frac),
            round(A[3] + (B[3] - A[3]) * Frac)].
 
+% plot3d(X, Y, Z): the z-height coloring with the default options
+plot3d(X, Y, Z) =>
+    plot3d(X, Y, Z, new_map()).
+
 % plot3d(X, Y, Z, Opts): the z-height coloring -- the points collected
 % as a cloud (the normalized position, the ramp color by z, the sphere
 % radius), then plot3d_loop shows one frame + the interactive
@@ -984,6 +994,35 @@ plot3d(X, Y, Z, Opts), map(Opts) =>
     put(Win, points3d, Pts),
     plot3d_loop(Win, Opts).
 
+% plot3d(X, Y, Z, C): the explicit colors with the default options
+plot3d(X, Y, Z, C) =>
+    plot3d(X, Y, Z, C, new_map()).
+
+% the explicit colors: C is a list/array the same length as X, Y and Z
+% and each entry colors its point -- a NUMBER takes the ramp scale over
+% its own range, an RGB spec (a 3-element list or tuple) passes straight
+% through, and any other term is a category taking a stable palette
+% color, so the same term always keeps its color -- graphics.pi
+% plot3d/5.  The native bakes one sphere mesh per distinct color and
+% places an item per point; here the cloud carries the color per point,
+% so the resolution is a list of rgb triples built once and the page's
+% instanced spheres color each point from it.  The map(Opts) guard on
+% the z-height plot3d/4 above is what keeps the two 4-argument forms
+% apart, exactly as graphics.pi does
+plot3d(X, Y, Z, C, Opts) =>
+    Win = window(get(Opts, title, "picat graphics")),
+    [Xc, Yc, Zc, F, N] = plot3d_open(Win, X, Y, Z),
+    Size = plot3d_size(N, Opts),
+    B = 6,
+    Cnums = [ Ci : Ci in C, number(Ci) ],
+    ( Cnums != [] -> Cmin = min(Cnums), Cmax = max(Cnums)
+    ; Cmin = 0.0, Cmax = 0.0 ),
+    Colors = [ plot3d_color(Win, C[I], Cmin, Cmax, B) : I in 1..N ],
+    Pts = [ plot3d_pt_rgb(X[I], Y[I], Z[I], Xc, Yc, Zc, F, Colors[I], Size)
+            : I in 1..N ],
+    put(Win, points3d, Pts),
+    plot3d_loop(Win, Opts).
+
 % one cloud point: the normalized position + the ramp color by z + the
 % radius -- [Px, Py, Pz, R, G, B, Size]
 plot3d_pt(Xi, Yi, Zi, Xc, Yc, Zc, F, Zmin, Zr, Size) = P =>
@@ -993,6 +1032,60 @@ plot3d_pt(Xi, Yi, Zi, Xc, Yc, Zc, F, Zmin, Zr, Size) = P =>
     ( Zr > 1.0e-12 -> Ti = (Zi - Zmin) / Zr ; Ti = 0.5 ),
     [R, G, B] = plot3d_ramp(Ti),
     P = [Px, Py, Pz, R, G, B, Size].
+
+% one C entry to its rgb: the number scale over [Cmin, Cmax] (bucketed
+% like the native's baked meshes, the smooth ramp the z-height cloud
+% uses), the RGB pass-through, or the category palette.  graphics.pi
+% resolves this inline in plot3d/5; as a function the cloud collects one
+% color per entry and the palette cache keeps one term on one color
+plot3d_color(Win, Ci, Cmin, Cmax, B) = RGB =>
+    ( number(Ci) ->
+          ( Cmax > Cmin -> Ti = (Ci - Cmin) / (Cmax - Cmin) ; Ti = 0.5 ),
+          Kb = min(B - 1, floor(Ti * B)),
+          RGB = plot3d_ramp((Kb + 0.5) / B)
+    ; Ci = [_, _, _] ->
+          RGB = Ci
+    ; Ci = {_, _, _} ->
+          RGB = [Ci[1], Ci[2], Ci[3]]
+    ;
+          RGB = mat_pal(Win, Ci)
+    ).
+
+% one cloud point from an already-resolved color: the normalized
+% position + the rgb + the radius -- [Px, Py, Pz, R, G, B, Size], the
+% same shape plot3d_pt builds for the z-height ramp
+plot3d_pt_rgb(Xi, Yi, Zi, Xc, Yc, Zc, F, RGB, Size) = P =>
+    Px = (Xi - Xc) * F,
+    Py = (Yi - Yc) * F,
+    Pz = (Zi - Zc) * F,
+    P = [Px, Py, Pz, RGB[1], RGB[2], RGB[3], Size].
+
+% the symbol palette: a cached map from the category term to its rgb,
+% kept on the window map so the same term keeps its color for as long as
+% the window lives -- graphics.pi mat_pal, the palette the matrix cells
+% use; the 12 base hues cycle and each full cycle darkens by 16%
+mat_pal(Win, V) = RGB =>
+    Pal0 = get(Win, pal, 0),
+    if Pal0 == 0 then
+        put(Win, pal, new_map())
+    end,
+    Pal = Win.get(pal, new_map()),
+    Found = get(Pal, V, 0),
+    if Found != 0 then
+        RGB = Found
+    else
+        K = Win.get(npal, 0),
+        put(Win, npal, K + 1),
+        Bases = mat_pal_base(),
+        Base = Bases[(K mod 12) + 1],
+        F = 1.0 - 0.16 * (K // 12),
+        RGB = [round(Base[1] * F), round(Base[2] * F), round(Base[3] * F)],
+        put(Pal, V, RGB)
+    end.
+
+mat_pal_base() = [[231,76,60],[52,152,219],[46,204,113],[241,196,15],
+                  [155,89,182],[26,188,156],[230,126,34],[233,30,99],
+                  [0,188,212],[139,195,74],[149,165,166],[121,85,72]].
 
 % the shared tail: re-store, emit the cloud + the camera, raise the
 % pane, then the interactive examination unless Opts says otherwise
