@@ -1577,6 +1577,98 @@ createModule().then(function () {
   setState('failed to load the runtime: ' + e.message, 'err');
 });
 
+/* ---- the webasm graphics bridge: the frame renderer -------------------
+ *
+ * The Picat graphics library (its webasm backend) serializes the scene
+ * to a command stream -- the /gfx_frame file the page reads and draws:
+ * one command per line, fields space-separated, the colors as 0-255
+ * ints, the z layer last (the painter's algorithm, higher z on top),
+ * and the text string LAST on its line (it may contain spaces):
+ *
+ *   clear R G B
+ *   rect X Y W H R G B Z            (X, Y is the CENTER)
+ *   disc X Y RADIUS R G B Z
+ *   line X1 Y1 X2 Y2 WIDTH R G B Z
+ *   text X Y SCALE R G B Z STRING   (X, Y is the left baseline)
+ *
+ * gfxRenderFrame(canvas, frameText) draws that stream onto the canvas
+ * with the 2D canvas API -- the PORTABLE path that works with or
+ * without WebGL.  (The efficient WebGL path -- the same command stream
+ * through shaders and buffers -- is the follow-up; the 2D path is the
+ * fallback it shares the command format with.)
+ *
+ * The y axis is FLIPPED: the library's window pixels are y-up (the
+ * origin at the bottom-left), the canvas is y-down, so a library y maps
+ * to canvas height - y.  Exposed on window so the headless page test
+ * can drive it with a synthetic frame. */
+function gfxParseFrame(frameText) {
+  var cmds = [], lines = String(frameText).split('\n'), i, ln, t, m;
+  for (i = 0; i < lines.length; i++) {
+    ln = lines[i].replace(/\r$/, '');
+    if (!ln.trim()) continue;
+    t = ln.trim().split(/\s+/);
+    if (t[0] === 'clear') {
+      cmds.push({ op: 'clear', r: +t[1], g: +t[2], b: +t[3], z: -1e12 });
+    } else if (t[0] === 'rect') {
+      cmds.push({ op: 'rect', x: +t[1], y: +t[2], w: +t[3], h: +t[4],
+                  r: +t[5], g: +t[6], b: +t[7], z: +t[8] });
+    } else if (t[0] === 'disc') {
+      cmds.push({ op: 'disc', x: +t[1], y: +t[2], rad: +t[3],
+                  r: +t[4], g: +t[5], b: +t[6], z: +t[7] });
+    } else if (t[0] === 'line') {
+      cmds.push({ op: 'line', x1: +t[1], y1: +t[2], x2: +t[3], y2: +t[4],
+                  w: +t[5], r: +t[6], g: +t[7], b: +t[8], z: +t[9] });
+    } else if (t[0] === 'text') {
+      m = ln.match(/^text\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(.*)$/);
+      if (m) cmds.push({ op: 'text', x: +m[1], y: +m[2], s: +m[3],
+                         r: +m[4], g: +m[5], b: +m[6], z: +m[7],
+                         str: m[8] });
+    }
+  }
+  return cmds;
+}
+
+function gfxRenderFrame(canvas, frameText) {
+  var ctx = canvas.getContext('2d');
+  if (!ctx) return false;
+  var W = canvas.width, H = canvas.height;
+  var cmds = gfxParseFrame(frameText);
+  cmds.sort(function (a, b) { return a.z - b.z; });   /* painter */
+  ctx.clearRect(0, 0, W, H);
+  var py = function (y) { return H - y; };            /* y-up -> y-down */
+  for (var i = 0; i < cmds.length; i++) {
+    var c = cmds[i];
+    var col = 'rgb(' + c.r + ',' + c.g + ',' + c.b + ')';
+    if (c.op === 'clear') {
+      ctx.fillStyle = col;
+      ctx.fillRect(0, 0, W, H);
+    } else if (c.op === 'rect') {
+      ctx.fillStyle = col;
+      ctx.fillRect(c.x - c.w / 2, py(c.y) - c.h / 2, c.w, c.h);
+    } else if (c.op === 'disc') {
+      ctx.fillStyle = col;
+      ctx.beginPath();
+      ctx.arc(c.x, py(c.y), c.rad, 0, 2 * Math.PI);
+      ctx.fill();
+    } else if (c.op === 'line') {
+      ctx.strokeStyle = col;
+      ctx.lineWidth = c.w;
+      ctx.beginPath();
+      ctx.moveTo(c.x1, py(c.y1));
+      ctx.lineTo(c.x2, py(c.y2));
+      ctx.stroke();
+    } else if (c.op === 'text') {
+      ctx.fillStyle = col;
+      ctx.font = Math.max(1, Math.round(7 * c.s)) + 'px monospace';
+      ctx.textBaseline = 'alphabetic';
+      ctx.fillText(c.str, c.x, py(c.y));
+    }
+  }
+  return true;
+}
+window.gfxRenderFrame = gfxRenderFrame;
+window.gfxParseFrame = gfxParseFrame;
+
 </script>
 </body>
 </html>

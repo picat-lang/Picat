@@ -25,6 +25,9 @@ Scenarios:
                 mid-word caret (the replacement stays before the
                 cursor), the buffer words, the import list, the
                 module exports, the graphics names
+  gfxrender    the webasm graphics bridge's frame renderer: a synthetic
+                command stream (a rect, a disc, a line on a clear) drawn
+                to an offscreen canvas, the y-flip + the colors checked
   nopol        the completion pool holds only names that are in scope
                 without an import (the default modules basic, math,
                 io, sys per the Picat docs); a buffer that does not
@@ -367,6 +370,44 @@ def main():
               page.input_value("#editor") == "import cp.\nmain => solve",
               repr(page.input_value("#editor")))
 
+        print("gfxrender:")
+        # the webasm graphics bridge's frame renderer: a synthetic
+        # command stream (a red rect, a green disc, a blue line on a
+        # black clear) drawn to an offscreen canvas.  The library's
+        # window pixels are y-up, the canvas y-down, so on a 300x200
+        # canvas the rect centered at (100, 100) lands at canvas
+        # (100, 100), the disc at (200, 100) at (200, 100) and the
+        # line at y=10 at canvas y=190
+        frame = ("clear 0 0 0\n"
+                 "rect 100 100 50 40 255 0 0 0\n"
+                 "disc 200 100 30 0 255 0 1\n"
+                 "line 10 10 100 10 3 0 0 255 2\n")
+        res = page.evaluate(
+            """(frame) => {
+                var cv = document.createElement('canvas');
+                cv.width = 300; cv.height = 200;
+                var ok = window.gfxRenderFrame(cv, frame);
+                var ctx = cv.getContext('2d');
+                var px = function (x, y) {
+                    var d = ctx.getImageData(x, y, 1, 1).data;
+                    return [d[0], d[1], d[2]];
+                };
+                return { ok: ok, bg: px(5, 195), rect: px(100, 100),
+                         disc: px(200, 100), line: px(50, 190) };
+            }""",
+            frame)
+        check("the frame renderer runs", res["ok"] is True, str(res))
+        check("the clear fills the background black",
+              res["bg"] == [0, 0, 0], str(res["bg"]))
+        check("the rect draws red at its center",
+              res["rect"] == [255, 0, 0], str(res["rect"]))
+        check("the disc draws green at its center",
+              res["disc"][1] > 200 and res["disc"][0] < 60,
+              str(res["disc"]))
+        check("the line draws blue",
+              res["line"][2] > 200 and res["line"][0] < 60,
+              str(res["line"]))
+
         print("modcomp:")
         page.fill("#editor", "import c")
         page.evaluate(
@@ -528,7 +569,7 @@ def main():
               + ", ".join(failures) + ")")
         sys.exit(1)
     print("PASS: page test (boot/autosave/input editor/input file/"
-          "open/tabcomp/keys/nopol/modcomp/methodcomp/runswitch)")
+          "open/tabcomp/keys/nopol/gfxrender/modcomp/methodcomp/runswitch)")
 
 
 if __name__ == "__main__":
