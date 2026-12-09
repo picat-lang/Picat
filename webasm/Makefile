@@ -265,6 +265,7 @@ EMFLAGS := -sMODULARIZE=1 -sEXPORT_NAME=PicatWasm \
             -sINITIAL_MEMORY=67108864 \
             -sMAXIMUM_MEMORY=4294967296 \
             -sNO_EXIT_RUNTIME=1 \
+            -sASYNCIFY=1 \
             -sINVOKE_RUN=0 \
             -sEXPORTED_FUNCTIONS='["_browser_boot","_browser_rerun","_browser_lint"]' \
             -sEXPORTED_RUNTIME_METHODS='["FS","ccall"]' \

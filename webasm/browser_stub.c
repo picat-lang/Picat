@@ -5,6 +5,8 @@
  */
 
 #include "bprolog.h"
+#include "extern_decl.h"
+#include <emscripten.h>
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -12,10 +14,30 @@
 #include <sys/stat.h>
 #include <sys/types.h>
 
+/* bp.gfx_sleep/1 -- the yield the Picat graphics examination loop
+ * (lib2/gfx_web.pi examine2d) calls to hand control back to the browser.
+ * Under Asyncify (-sASYNCIFY=1, webasm/Makefile) emscripten_sleep
+ * unwinds the wasm stack to the event loop, so the page repaints the
+ * canvas and dispatches mouse/wheel/key input while the loop "sleeps";
+ * the interpreter resumes on the next event-loop turn.  generic.c's
+ * sleep predicates (c_sleep_us) are not part of the wasm build, so this
+ * provides the yield; it is registered from Cboot_thread, a boot hook
+ * that runs in the browser (the thread predicates themselves are absent
+ * there). */
+int c_gfx_sleep(void)
+{
+    BPLONG Ms = ARG(1, 1);
+    long ms = (long) INTVAL(Ms);
+    if (ms < 0) ms = 0;
+    emscripten_sleep((int) ms);
+    return BP_TRUE;
+}
+
 /* thread.c (pthreads) is not available in the browser: the thread()
  * and friends predicates are simply not registered. */
 void Cboot_thread(void)
 {
+    insert_cpred("gfx_sleep", 1, c_gfx_sleep);
 }
 
 /*
