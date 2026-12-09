@@ -986,6 +986,78 @@ def main():
               wire[5] * 4 > wire[4], str(wire))
         page.evaluate("window.gfxShow(false)")
 
+        print("gfxloop:")
+        # the frame loop, end to end: a real program driving show()/
+        # poll()/quit() in a bounded while loop, then asking for the fps
+        # report.  This is the scenario that proves the two browser-only
+        # pieces the native suite cannot reach:
+        #   - bp.gfx_now/1 (webasm/browser_stub.c, emscripten_get_now):
+        #     the fps report can only print a sane rate if the clock
+        #     really moves, and a frozen clock would divide by zero or
+        #     report an absurd figure;
+        #   - gfx_yield/1 inside gfx_tick: show() paces to ~60 fps through
+        #     an Asyncify sleep, which is what hands control back to the
+        #     page so the canvas repaints and the events arrive.  Without
+        #     it the loop would spin the wasm and the run would never end.
+        # The loop is bounded (20 frames, about a third of a second at the
+        # pace) so the scenario stays quick, and it moves the item every
+        # frame the way watch.pi and balls.pi do.
+        page.click("#mode-src")
+        page.fill("#argsbox", "")
+        page.fill("#editor",
+                  "import graphics.\n"
+                  "main =>\n"
+                  "    Win = window(300, 200),\n"
+                  "    color(Win, [40, 40, 50]),\n"
+                  "    clearwindow(Win),\n"
+                  "    B = mesh(Win, 'disc', 1.0),\n"
+                  "    It = item(Win, B, 150.0, 100.0, 0.0, 60.0),\n"
+                  "    N = new_array(1),\n"
+                  "    N[1] := 0,\n"
+                  "    while (N[1] < 20, not quit(Win))\n"
+                  "        poll(Win),\n"
+                  "        put(It, x, 60.0 + N[1] * 6.0),\n"
+                  "        show(Win),\n"
+                  "        N[1] := N[1] + 1\n"
+                  "    end,\n"
+                  "    fps_report(Win, \"loop\"),\n"
+                  "    println([\"frames=\" ++ to_string(Win.get(frames))]),\n"
+                  "    winclose(Win).\n")
+        page.click("#run")
+        page.wait_for_function(
+            "document.getElementById('state').textContent"
+            ".includes('idle — last run ok')", timeout=180000)
+        term = page.text_content("#terminal")
+        check("the frame loop ran to completion in the webasm runtime",
+              "frames=20" in term, term[-300:])
+        check("the library counted every frame",
+              "loop: 20 frames in" in term, term[-300:])
+        # the clock is real: 20 frames at the ~60 fps pace land in a few
+        # hundred ms, so the rate is in the tens.  A frozen clock (the
+        # native fallback) would report 0.0, and a wall-clock jump would
+        # report something wild -- both fail this band
+        import re as _re
+        m = _re.search(r"loop: 20 frames in ([\d.]+) s \(([\d.]+) fps\)", term)
+        rate = float(m.group(2)) if m else -1.0
+        check("the fps report shows a real rate (the clock moves)",
+              10.0 < rate < 500.0, m.group(0) if m else "no match in " + term[-300:])
+        page.evaluate("window.gfxShow(true)")
+        page.wait_for_timeout(300)
+        stats = page.evaluate(
+            """() => {
+                var cv = document.getElementById('gfx-canvas');
+                var d = cv.getContext('2d')
+                        .getImageData(0, 0, cv.width, cv.height).data;
+                var dark = 0;
+                for (var i = 0; i < d.length; i += 4) {
+                  if (d[i] + d[i + 1] + d[i + 2] < 300) dark++;
+                }
+                return dark;
+            }""")
+        check("the loop's last frame reached the canvas",
+              stats > 1000, str(stats))
+        page.evaluate("window.gfxShow(false)")
+
         print("modcomp:")
         page.fill("#editor", "import c")
         page.evaluate(
@@ -1149,7 +1221,7 @@ def main():
         sys.exit(1)
     print("PASS: page test (boot/autosave/input editor/input file/"
           "open/tabcomp/keys/nopol/gfxrender/gfxpane/gfxweb/gfxexamine/"
-          "gfxplot3d/gfxplot3dc/gfxmesh/modcomp/methodcomp/runswitch)")
+          "gfxplot3d/gfxplot3dc/gfxmesh/gfxloop/modcomp/methodcomp/runswitch)")
 
 
 if __name__ == "__main__":

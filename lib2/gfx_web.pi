@@ -110,12 +110,23 @@ window(W, H, Title) = Win =>
                     % categories seen so far; graphics.pi's window starts
                     % both at 0 the same way
                     pal = 0, npal = 0,
-                    % the mesh registry (the mesh/item primitive family):
-                    % meshes maps the integer id to [Kind, Size, R, G, B]
-                    % and meshn is the id the next mesh gets; graphics.pi
-                    % keeps its display lists in gl3d and counts them the
-                    % same way
-                    meshes = new_map(), meshn = 0]),
+                     % the mesh registry (the mesh/item primitive family):
+                     % meshes maps the integer id to [Kind, Size, R, G, B]
+                     % and meshn is the id the next mesh gets; graphics.pi
+                     % keeps its display lists in gl3d and counts them the
+                     % same way
+                     meshes = new_map(), meshn = 0,
+                     % the frame loop's pacing + the fps report: frames
+                     % counts every show/draw (the fps source), last_ms
+                     % the timestamp of the last one (the ~60 fps pace,
+                     % as gl3d_show does natively), fps_t0 the moment the
+                     % fps window opened, and fps_tl/fps_nl the timestamp
+                     % and frame count of the last fps() reading.  last_ms
+                     % and fps_t0 start at -1 so the first tick stamps them
+                     % (gfx_now is ms since the page loaded, so 0 would be
+                     % a valid -- and misleading -- reading)
+                     frames = 0, last_ms = 0 - 1, fps_t0 = 0 - 1,
+                     fps_tl = 0, fps_nl = 0]),
     put(get_global_map(), gfx_last_win, Win),
     Win = Win.
 
@@ -549,9 +560,91 @@ show() =>
 % write the scene's command stream to the frame file (the default path;
 % gfx_emit_to/2 lets a test point it elsewhere)
 gfx_emit(Win) =>
+    gfx_tick(Win),
     gfx_emit_to(Win, "/gfx_frame"),
     gfx_emit_size(Win),
     gfx_set_mode("2d").
+
+% ---------- the clock, the frame pace and the fps ----------
+%
+% The native gets its time from timex:mono_ms and paces inside gl3d_show.
+% Neither is available here: gfx_web imports no module and the wasm build
+% links neither timex nor generic.c (so timex:mono_ms and generic.c's
+% c_now_ms are both absent).  bp.gfx_now/1 (webasm/browser_stub.c) is the
+% stand-in -- emscripten_get_now(), monotonic, and working under node too,
+% so the headless page test exercises the same path.
+
+% the monotonic clock in milliseconds
+gfx_now() = Ms =>
+    catch(bp.gfx_now(Ms), _, Ms = gfx_fallback_now()).
+
+% the clock for an interpreter with no browser.  bp.gfx_now is registered
+% by the wasm build, so in the browser the reading above always succeeds
+% and this never runs; natively there is no page and no clock, and a
+% frozen zero would spin every timed loop forever (wait/1 and wait_key/1
+% measure elapsed time against it).  A monotonic counter advancing one
+% frame (16 ms, the pace the loops run at) per reading keeps them
+% terminating and deterministic under the native test suite instead.
+gfx_fallback_now() = Ms =>
+    G = get_global_map(),
+    N = G.get(gfx_fake_ms, 0) + 16,
+    put(G, gfx_fake_ms, N),
+    Ms = N.
+
+% hand control back to the page.  Under Asyncify the emscripten sleep
+% unwinds the wasm stack to the browser's event loop, so the canvas
+% repaints and the mouse/wheel/key input is dispatched while the loop
+% "sleeps" -- which is what makes a program's frame loop work at all in
+% the browser rather than spinning the wasm until the tab dies.  The call
+% is guarded because bp.gfx_sleep is a browser-only C predicate: the
+% native interpreter has no page to yield to, and an unguarded reference
+% there is both a runtime error and a lint warning, so the yield is
+% simply skipped where the predicate is absent.
+gfx_yield(Ms) =>
+    catch(bp.gfx_sleep(Ms), _, true).
+
+% one frame: counted (the fps source) and paced to ~60 fps, the way
+% gl3d_show paces natively.  The sleep is also the Asyncify YIELD -- and
+% that is what makes it load-bearing rather than cosmetic: a program's
+% frame loop (while (not quit(Win)) poll(Win), ..., show(Win) end, as
+% balls.pi and the other animations are written) runs entirely inside the
+% wasm, so without a yield the page's event loop never runs, the canvas
+% never repaints and the mouse/key events never arrive.  The first tick
+% only stamps the clock (last_ms/fps_t0 start at -1).
+gfx_tick(Win) =>
+    T = gfx_now(),
+    T0 = Win.get(last_ms, 0 - 1),
+    ( T0 < 0 ->
+          put(Win, last_ms, T),
+          put(Win, fps_t0, T)
+    ;
+          Dt = T - T0,
+          ( Dt < 16 -> gfx_yield(round(16 - Dt)) ; true ),
+          put(Win, last_ms, T)
+    ),
+    put(Win, frames, Win.get(frames, 0) + 1).
+
+% the current fps: the frames since the last reading over the seconds
+% since then; the next reading starts a new window, as gl3d_fps does
+gfx_fps(Win) = Fps =>
+    T = gfx_now(),
+    Dt = (T - Win.get(fps_tl, 0)) / 1000,
+    Dn = Win.get(frames, 0) - Win.get(fps_nl, 0),
+    put(Win, fps_tl, T),
+    put(Win, fps_nl, Win.get(frames, 0)),
+    Fps = cond(Dt > 0, Dn / Dt, 0.0).
+
+% the moment the fps window opened, stamped on first use (fps_t0 starts
+% at -1; gfx_now is ms since the page loaded, so a 0 baseline would
+% report an absurd elapsed time)
+gfx_fps_t0(Win) = T0 =>
+    ( Win.get(fps_t0, 0 - 1) < 0 ->
+          T = gfx_now(),
+          put(Win, fps_t0, T),
+          T0 = T
+    ;
+          T0 = Win.get(fps_t0)
+    ).
 
 % the window size -- the scene's coordinate space -- the page maps onto
 % the canvas with (the scene is in window pixels; the canvas is the
@@ -962,7 +1055,7 @@ examine2d() =>
             true
         else
             gfx_render_view(Win),
-            bp.gfx_sleep(16)
+            gfx_yield(16)
         end
     end,
     % re-store the loop's mutated handle: the global map keeps a deep
@@ -1053,10 +1146,13 @@ gfx_do_zoom(Win, Mx, My, Wheel) =>
     ; true ),
     put(Win, last_wheel, LW + N * cond(Dz > 0, 100, 0 - 100)).
 
-% the quit: esc (27) or q (81) ends the examination
+% the quit: esc (27) or q (81) ends the examination.  The key code is
+% also recorded on the window, which is what wait_key/1 waits on (the
+% native's gl3d_poll leaves the keysym in Win.last_key the same way)
 gfx_do_quit(Win, KeySeq, LastKey) =>
     LKS = Win.get(last_keyseq, 0),
     if KeySeq != LKS then
+        put(Win, last_key, LastKey),
         if (LastKey == 27 ; LastKey == 81) then
             put(Win, quit, 1)
         else
@@ -1352,7 +1448,7 @@ examination() =>
             true
         else
             gfx_emit_3d(Win),
-            bp.gfx_sleep(16)
+            gfx_yield(16)
         end
     end,
     % re-store the loop's mutated handle: the global map keeps a deep
@@ -1509,8 +1605,124 @@ quit(Win) =>
 show(Win) =>
     gfx_emit(Win).
 
+draw() =>
+    Win = winexists(),
+    ( Win == 0 -> true ; draw(Win) ).
+
 draw(Win) =>
     gfx_emit(Win).
+
+% ---------- the camera ----------
+%
+% graphics.pi's camera() switches the window to the perspective orbit
+% camera and sets yaw/pitch/dist (gl3d_set_camera).  The webasm 3D path
+% already carries those on the window (gfx_set_camera/gfx_camera, the
+% plot3d orbit camera), so this is the same state under the name the
+% animations use; 'cam' is recorded the way graphics.pi records it, so a
+% program that asks for the top view and then orbits is doing what it
+% means.
+
+camera(Yaw, Pitch, Dist) =>
+    Win = window(),
+    put(Win, cam, 'orbit'),
+    gfx_set_camera(Win, Yaw, Pitch, Dist),
+    put(get_global_map(), gfx_last_win, Win).
+
+camera(Win, Yaw, Pitch, Dist) =>
+    put(Win, cam, 'orbit'),
+    gfx_set_camera(Win, Yaw, Pitch, Dist).
+
+% the top view: graphics.pi drops back to the orthographic top camera;
+% here the 2D path IS the top view, so this only clears the fit flag
+% (camera_top/0 above does the same for the registered window)
+camera_top(Win) =>
+    put(Win, fit, 0).
+
+% ---------- the wait family ----------
+%
+% wait/1 and wait_key/1 are the library's blocking waits, and in the
+% browser they are also the program's only way to hand control back to
+% the page: the bp.gfx_sleep in the loop is the Asyncify yield.  Both
+% drain the DOM events while they wait (gfx_poll), both end early on
+% esc/q (the quit flag), and both store the loop's updated window back --
+% the global map keeps a deep copy, so the mutations would otherwise be
+% lost.
+
+% sleep up to Ms ms WHILE servicing the event loop; Ms < 0 waits until
+% esc/q ends it
+wait(Ms) =>
+    Win = window(),
+    gfx_wait_loop(Win, cond(Ms < 0, 999999999999, Ms * 1.0)).
+
+gfx_wait_loop(Win, Limit) =>
+    T0 = gfx_now(),
+    El = new_array(2),
+    El[1] := 0,
+    El[2] := 0,
+    while (El[1] =:= 0, El[2] < Limit)
+        gfx_poll(Win),
+        if gfx_quit(Win) then
+            El[1] := 1
+        else
+            gfx_yield(16)
+        end,
+        El[2] := gfx_now() - T0
+    end,
+    put(get_global_map(), gfx_last_win, Win).
+
+% block until a key is pressed (esc/q sets the quit flag and ends the
+% wait); the key is consumed, so the next wait waits for a NEW one
+wait_key() =>
+    wait_key(0 - 1).
+
+wait_key(Ms) =>
+    Win = window(),
+    gfx_wait_key(Win, cond(Ms < 0, 999999999999, Ms * 1.0)).
+
+gfx_wait_key(Win, Limit) =>
+    T0 = gfx_now(),
+    K = new_array(2),
+    K[1] := 0,
+    K[2] := 0,
+    while (K[1] =:= 0, K[2] < Limit)
+        gfx_poll(Win),
+        if gfx_quit(Win) then
+            K[1] := 0 - 1
+        elseif Win.get(last_key, 0) != 0 then
+            K[1] := Win.get(last_key)
+        else
+            gfx_yield(16)
+        end,
+        K[2] := gfx_now() - T0
+    end,
+    % consume the key so the next wait waits for a NEW one
+    put(Win, last_key, 0),
+    put(get_global_map(), gfx_last_win, Win).
+
+% ---------- the fps report ----------
+
+fps() = Fps =>
+    Win = window(),
+    Fps = gfx_fps(Win).
+
+fps_report() =>
+    fps_report("fps").
+
+fps_report(Name) =>
+    Win = winexists(),
+    ( Win == 0 -> true ; fps_report(Win, Name) ).
+
+fps_report(Win, Name) =>
+    T = gfx_now(),
+    T0 = gfx_fps_t0(Win),
+    Secs = (T - T0) / 1000,
+    F = Win.get(frames, 0),
+    if Secs > 0 then
+        println(to_fstring("%s: %w frames in %.2f s (%.1f fps)",
+                           Name, F, Secs, F / Secs))
+    else
+        println(to_fstring("%s: %w frames", Name, F))
+    end.
 
 % ---------- input (the application-level event API) ----------
 % the browser examination consumes the DOM events itself (gfx_poll,

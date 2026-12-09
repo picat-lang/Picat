@@ -48,12 +48,31 @@ int c_gfx_show(void)
     return BP_TRUE;
 }
 
+/* bp.gfx_now/1 -- the monotonic millisecond clock the browser graphics
+ * library needs.  lib2/gfx_web.pi imports no module (the wasm build
+ * carries neither timex nor generic.c, so timex:mono_ms and generic.c's
+ * c_now_ms are both unavailable there), yet the frame loop needs a clock
+ * for three things: pacing show() to ~60 fps the way gl3d_show does
+ * natively, bounding wait/1 and wait_key/1, and the fps report.
+ * emscripten_get_now() is monotonic (it does not follow the wall clock)
+ * and works under node as well as in the browser, so the headless page
+ * test exercises the same path.  Returned as an integer millisecond: the
+ * value is ms since the page loaded, far inside the 1-word int range for
+ * any session, so no bigint is ever needed -- MAKE_INT_OR_BIGINT keeps
+ * that honest rather than assuming it. */
+int c_gfx_now(void)
+{
+    BPLONG r = ARG(1, 1);
+    return unify(r, MAKE_INT_OR_BIGINT((BPLONG) emscripten_get_now()));
+}
+
 /* thread.c (pthreads) is not available in the browser: the thread()
  * and friends predicates are simply not registered. */
 void Cboot_thread(void)
 {
     insert_cpred("gfx_sleep", 1, c_gfx_sleep);
     insert_cpred("gfx_show", 0, c_gfx_show);
+    insert_cpred("gfx_now", 1, c_gfx_now);
 }
 
 /*
