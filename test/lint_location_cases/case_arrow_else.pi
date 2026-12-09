@@ -1,0 +1,25 @@
+module case_arrow_else.
+
+% The if-then-else EXPRESSION form is `(Cond -> Then ; Else)` -- the
+% separator between the branches is a SEMICOLON, not the keyword
+% `else`.  Writing the statement form's `else` inside the expression
+% form, `(Cond -> Then else Else)`, is a SYNTAX error: after the Then
+% the parser wants `)` or `;`, and reports
+%
+%     *** SYNTAX ERROR *** (N-M) token ) expected.
+%
+% pointing at the offending `else` (the compiler's own line range --
+% this is a parser error, located by the compiler, not by the ERRHOOK).
+% The two forms must not be mixed:
+%
+%     statement:  if Cond then A else B end
+%     expression: (Cond -> A ; B)
+%
+% (Compare case_a_semi_b_arrow.pi, the SILENT `;`/`->` precedence trap;
+% this one at least fails loudly.)
+%
+% Reproduce: emu/picat -c test/lint_location_cases/case_arrow_else.pi
+
+main =>
+    X = (1 =:= 1 -> a else b),
+    println(X).

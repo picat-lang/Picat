@@ -64,8 +64,8 @@ live(Mode, N) =>
         poll(Win),
         if not quit(Win) then
             I = Frame[1] * 2,
-            plot_push(chirp(I), Win),
-            plot_push(chirp(I + 1), Win),
+            plot_push(Win, chirp(I)),
+            plot_push(Win, chirp(I + 1)),
             plot_update(Win),
             show(Win),
             Frame[1] := Frame[1] + 1

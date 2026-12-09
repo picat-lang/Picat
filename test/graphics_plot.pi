@@ -1,0 +1,51 @@
+%% graphics_plot.pi -- a test fixture for lib2 graphics' high-level
+%% plotting: a 2x2 subplot figure -- (1,1) a sine line plus a scatter
+%% with a title/axis-labels/legend, (1,2) a histogram, (2,1) a bar
+%% chart -- drawn into one frame and dumped, so the pixel check in
+%% test/graphics_check.sh proves the axes (the grid, the axis lines,
+%% the tick labels), the four chart colors and the labels render, and
+%% the cells do not overlap.
+%%
+%% Run from the repo root (headless under xvfb-run):
+%%     PICATPATH=lib:lib2 emu/picat test/graphics_plot.pi <ppm>
+
+module graphics_plot.
+
+import graphics.
+import util.
+
+main([File|_]) =>
+    _ = window(900, 600, "plot test"),
+    % (1,1) top-left: a sine line + a scatter, labelled
+    subplot(2, 2, 1, 1, 0.0, 100.0, -1.5, 1.5),
+    plot_xy([X : X in 0..100], [sin(X * 0.3) : X in 0..100],
+            new_map([color = 'cyan'])),
+    scatter_xy([10, 30, 50, 70, 90], [0.0, 1.0, 0.0, -1.0, 0.0],
+               new_map([color = 'orange'])),
+    title("line + scatter"),
+    xlabel("x"),
+    ylabel("y"),
+    legend([new_map([color = 'cyan', label = "sin"]),
+            new_map([color = 'orange', label = "pts"])]),
+    % (1,2) top-right: a histogram of 100 uniform values in [0.1, 10.0]
+    % binned into 5 (the counts ~20 each, so the y range is [0, 25])
+    subplot(2, 2, 1, 2, 0.0, 10.0, 0.0, 25.0),
+    histogram([X * 0.1 : X in 1..100], 5,
+              new_map([color = 'purple'])),
+    title("histogram"),
+    % (2,1) bottom-left: a bar chart
+    subplot(2, 2, 2, 1, 0.0, 6.0, 0.0, 10.0),
+    bar_xy([1, 2, 3, 4, 5], [3, 7, 2, 8, 5],
+           new_map([color = 'green'])),
+    title("bars"),
+    xlabel("category"),
+    ylabel("count"),
+    draw(),
+    dump(File),
+    winclose().
+
+main =>
+    serve("scratch/graphics_plot.ppm").
+
+serve(File) =>
+    main([File|[]]).

@@ -33,11 +33,17 @@
  * Scene:
  *
  *   gl3d_add_mesh(Win, Cr, Cg, Cb, Kind, Size) = Id
- *       -- compile one display list; Kind in {sphere, wire_cube}:
+ *       -- compile one display list; Kind and its Size:
  *          sphere = a unit-radius smooth UV sphere (16 longitudes x 12
- *          bands) scaled to the radius Size, color baked in, lit;
+ *          bands) scaled to Size, color baked in, lit;
  *          wire_cube = the 12 edges of a cube of half-size Size, color
- *          baked in, lighting disabled (flat lines).
+ *          baked in, lighting disabled (flat lines);
+ *          poly = a filled convex polygon from the unit-space vertex
+ *          pairs Size (a list of [X, Y] pairs), color baked in;
+ *          disc = a filled disc of radius Size (a 32-point polygon),
+ *          color baked in;
+ *          square = a filled square spanning [-Size, Size], color
+ *          baked in.
  *   gl3d_add_item(Win, Id, X, Y, Z) = It
  *       -- place one instance of mesh Id at (x, y, z); It is a MUTABLE
  *          map (id, x, y, z, s): the application mutates x/y/z (put/3

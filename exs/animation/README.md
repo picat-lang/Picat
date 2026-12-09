@@ -35,6 +35,20 @@ commands would never reach it; see the graphics library section below).
   palette is cached across calls — and an event-serviced `wait(1500)`
   that keeps the window up and redraws it live on a resize).  Try
   resizing the window while it runs: the content rescales.
+* **[`graphics_tour.pi`](graphics_tour.pi)** — a **guided tour of every graphics
+  feature**: one window, ten chapters — the window lifecycle, the pen
+  (color in all four forms / z / width), the 2D shapes (disc, rect,
+  line, text), the z-layering (the painter's algorithm), the plot
+  (plot / plot_push / plot_update), the matrix, the camera (camera_top
+  / camera / autofit), the 3D (mesh / item / plot3d in both its forms),
+  the frame loop (poll / quit / take_events / show / wait / fps /
+  fps_report), the interactive examination (examination / examine2d) —
+  each chapter with a narrative header and a reusable pattern.  The
+  helpers at the top (`banner` / `hold` / `pen` / `sine_wave` /
+  `demo_points`) are the patterns to copy into your own programs.
+  Advance with any key; esc/q ends the tour.  A file argument draws the
+  2D chapters into one frame and writes a PPM — the headless, testable
+  path.
 * **[`knight_tour.pi`](knight_tour.pi)** — the **knight's tour solved with CP and
   animated WHILE THE SOLVE RUNS**: the solver is a copy of
   [`exs/cp/knightTour.pi`](../cp/knightTour.pi) (Vars[I] = the square the knight moves to
@@ -71,6 +85,9 @@ PICATPATH=lib2 emu/picat exs/animation/chirp.pi last 2400
 PICATPATH=lib2 emu/picat exs/animation/chirp.pi all      # the whole history
 
 PICATPATH=lib2 emu/picat exs/animation/matshow_demo.pi   # four overwrites + a timed wait
+
+PICATPATH=lib2 emu/picat exs/animation/graphics_tour.pi       # the ten-chapter tour
+PICATPATH=lib2 emu/picat exs/animation/graphics_tour.pi out.ppm  # the headless 2D dump
 
 PICATPATH=lib2 emu/picat exs/animation/knight_tour.pi    # 8x8, ~100 ms per assignment
 PICATPATH=lib2 emu/picat exs/animation/knight_tour.pi 8 12   # 8x8, ~200 ms per assignment
@@ -180,7 +197,7 @@ argument: `last` (the default, the most recent N samples — the
 standard length is 120 = 1 s when no other is specified) or `all`
 (the whole history since start, bounded by the library's progressive
 decimation).  The live loop pushes two samples per frame O(1)
-(`plot_push(V, Win)`) and re-renders (`plot_update(Win)`); the
+(`plot_push(W, V)`) and re-renders (`plot_update(Win)`); the
 5-argument form pushes a fixed history and dumps a PPM (the test
 harness):
 

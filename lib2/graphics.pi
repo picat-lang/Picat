@@ -14,7 +14,7 @@
  *     the depth test is off and the scene is painted in z order
  *     (painter's algorithm), so a HIGHER z paints ON TOP -- setz(Z)
  *     changes the z of every subsequent draw, which makes layered
- *     plots trivial (z=0: plot A, z=1: plot B, both visible, B on top).
+ *     plots trivial (setz(0): plot A, setz(1): plot B, both visible, B on top).
  *     In the perspective camera the depth test is on and z is the real
  *     third coordinate.
  *   - ONE scene: the primitives are RETAINED.  A window resize
@@ -183,11 +183,23 @@
  *          category and takes a stable palette color (the same term
  *          always keeps its color, the matrix symbol palette).
  *   mesh(Kind, Size) = Id   -- compile a mesh display list with
- *                                   the current color baked in: Kind in
- *                                   {'sphere', 'wire_cube'}
- *   item(Id, X, Y, Z) / item(Id, X, Y, Z, S)
+ *                                   the current color baked in.  Kind
+ *                                   and its Size argument:
+ *                                     'sphere'    -- Size the scale
+ *                                     'wire_cube' -- Size the half-extent
+ *                                     'poly'      -- Size the unit-space
+ *                                                    vertices of a filled
+ *                                                    convex polygon (a
+ *                                                    list of [X, Y] pairs)
+ *                                     'disc'      -- Size the radius
+ *                                     'square'    -- Size the half-extent
+ *                                                    (spans [-Size, Size])
+ *   item(Id, X, Y, Z) / item(Id, X, Y, Z, S) / item(Id, X, Y, Z, S, A)
  *       -- place one instance of mesh Id at (x, y, z) with the scale S
- *          (default 1.0); It is a MUTABLE map (id/x/y/z/s): the
+ *          (default 1.0) and the rotation A in degrees around z
+ *          (default 0); It is a MUTABLE map (the fields x, y, z, s,
+ *          a -- the 3D position and the scale/rotation; the
+ *          primitive's paint layer is the separate zlayer key): the
  *          application mutates it every frame and show sees the
  *          new values
  *
@@ -238,7 +250,7 @@
  *   examination() / examine2d()
  *   poll(W) / quit(W) / take_events(W) / winsize(W) = [W2, H2]
  *   show(W) / draw(W) / dump(W, File) / fps_report(W[, Name])
- *   plot(W, V, Opts) / plot_push(V, W) / plot_update(W) / winclose(W)
+ *   plot(W, V, Opts) / plot_push(W, V) / plot_update(W) / winclose(W)
  *
  * Do not mix the two styles on one window: the no-arg commands after
  * an explicit-frame-loop setup render the stale registration (an
@@ -247,7 +259,7 @@
  * Example (the layered-plot idea, the whole point of the z key):
  *
  *     plot(V1),                      % z 0.0: the green layer
- *     z(1), color('orange'),
+ *     setz(1), color('orange'),
  *     plot(V2),                      % z 1: on top, both visible
  *     wait_key().
  *
@@ -433,7 +445,7 @@ add_prim(Win, Prim) =>
     Ord = Win.get(ordn) + 1,
     put(Win, ordn, Ord),
     P = Prim,
-    put(P, z, Win.get(zcur)),
+    put(P, zlayer, Win.get(zcur)),
     put(P, ord, Ord),
     put(Win, scene, [P | Win.get(scene)]).
 
@@ -516,7 +528,7 @@ plot(Win, V, Opts) =>
     % replace the plot at the current z, keep everything else
     Z = Win.get(zcur),
     Scene = [Q : Q in Win.get(scene),
-             not (Q.get(kind) == 'plot', Q.get(z) == Z)],
+             not (Q.get(kind) == 'plot', Q.get(zlayer) == Z)],
     put(Win, scene, Scene),
     add_prim(Win, P),
     put(get_global_map(), graphics_last_win, Win),
@@ -575,7 +587,7 @@ matrix(M, Opts) =>
     P = new_map([kind = 'matrix', m = M]),
     Z = Win.get(zcur),
     Scene = [Q : Q in Win.get(scene),
-             not (Q.get(kind) == 'matrix', Q.get(z) == Z)],
+             not (Q.get(kind) == 'matrix', Q.get(zlayer) == Z)],
     put(Win, scene, Scene),
     add_prim(Win, P),
     put(get_global_map(), graphics_last_win, Win),
@@ -585,6 +597,265 @@ matrix(M, Opts) =>
     if Wait != 0 then
         wait_key(Wait)
     end.
+
+% ---------- high-level plotting ----------
+%
+% An AXES maps a data rectangle onto a plot area of the window:
+%
+%   axes(X0, Y0, Wd, Ht, XMin, XMax, YMin, YMax)
+%
+% the plot area is [X0, X0+Wd] x [Y0, Y0+Ht] (window pixels, x right,
+% y up, the origin at the bottom-left); the data range [XMin, XMax] x
+% [YMin, YMax] maps onto it.  axes() also draws the frame -- the grid,
+% the axis lines, the tick marks and the numeric tick labels (just
+% outside the area, below Y0 and left of X0, so leave a margin) -- and
+% makes it the CURRENT axes.  The chart predicates draw into the
+% current axes with the data->pixel transform, on top of the frame:
+%
+%   plot_xy(X, Y) / plot_xy(X, Y, Opts)        -- a data-coord line
+%   bar_xy(X, H) / bar_xy(X, H, Opts)          -- a bar chart
+%   scatter_xy(X, Y) / scatter_xy(X, Y, Opts)  -- a scatter
+%   histogram(V, Bins) / histogram(V, Bins, Opts)
+%
+% The labels and the figure layout:
+%
+%   title(Str) / xlabel(Str) / ylabel(Str) / legend(Labels)
+%   subplot(R, C, I, J, XMin, XMax, YMin, YMax)
+%       -- the (I, J) cell (I counted from the TOP, J from the LEFT)
+%          of an R x C grid with its own data range, laid out with the
+%          label margins
+%
+% Opts (a map, every key optional): color (the series color, any
+% color() spec), width (the line width), grid (0/1, default 1),
+% marker (the scatter disc radius), bars (the bar width fraction,
+% default 0.8), tick_scale (the tick-label glyph scale, default 2).
+
+% the current axes (a map) + the data->pixel transforms of it
+axes(X0, Y0, Wd, Ht, XMin, XMax, YMin, YMax) =>
+    Win = window(),
+    put(Win, curs, new_map([x0 = X0 * 1.0, y0 = Y0 * 1.0,
+                            w = Wd * 1.0, h = Ht * 1.0,
+                            xmin = XMin * 1.0, xmax = XMax * 1.0,
+                            ymin = YMin * 1.0, ymax = YMax * 1.0])),
+    put(get_global_map(), graphics_last_win, Win),
+    draw_axes_frame(new_map()).
+
+ax_px(Dx) = Px =>
+    A = window().get(curs),
+    Px = A.get(x0) + (Dx - A.get(xmin)) / (A.get(xmax) - A.get(xmin))
+         * A.get(w).
+
+ax_py(Dy) = Py =>
+    A = window().get(curs),
+    Py = A.get(y0) + (Dy - A.get(ymin)) / (A.get(ymax) - A.get(ymin))
+         * A.get(h).
+
+% the "nice" tick step for a range: 1, 2 or 5 times a power of 10
+nice_step(Range) = Step =>
+    if Range =< 0 then
+        Step = 1.0
+    else
+        Rough = Range / 6.0,
+        Mag = pow(10.0, floor(log10(Rough))),
+        Frac = Rough / Mag,
+        Mult = cond(Frac =< 1.0, 1.0, cond(Frac =< 2.0, 2.0,
+                 cond(Frac =< 5.0, 5.0, 10.0))),
+        Step = Mult * Mag
+    end.
+
+% the tick positions in [Lo, Hi]: the multiples of the nice step
+nice_ticks(Lo, Hi) = Ts =>
+    Step = nice_step(Hi - Lo),
+    K0 = ceiling(Lo / Step),
+    K1 = floor(Hi / Step),
+    (K1 >= K0 -> Ts = [(K0 + K) * Step : K in 0..K1 - K0]
+    ;   Ts = []).
+
+% the tick label: an integer for a whole step, a rounded fraction else
+tick_label(T, Step) = S =>
+    if Step >= 1.0 then
+        S = to_string(to_int(T))
+    else
+        Dec = cond(Step >= 0.1, 1, cond(Step >= 0.01, 2, 3)),
+        P = pow(10.0, Dec),
+        S = to_string(round(T * P) / P)
+    end.
+
+% the pixel width of a text string at the glyph scale S (6*S per glyph)
+text_w(Str, S) = Str.length * 6 * S.
+
+% the axes frame: the grid (dim, at z 0, behind the chart), the axis
+% lines, the tick marks and the numeric tick labels (the current axes)
+draw_axes_frame(Opts) =>
+    Win = window(),
+    A = Win.get(curs),
+    X0 = A.get(x0), Y0 = A.get(y0), Wd = A.get(w), Ht = A.get(h),
+    XMin = A.get(xmin), XMax = A.get(xmax),
+    YMin = A.get(ymin), YMax = A.get(ymax),
+    S = get(Opts, tick_scale, 2),
+    Grid = get(Opts, grid, 1),
+    XStep = nice_step(XMax - XMin),
+    YStep = nice_step(YMax - YMin),
+    Xt = nice_ticks(XMin, XMax),
+    Yt = nice_ticks(YMin, YMax),
+    (Grid =:= 1 ->
+        setz(0.0), color('dgray'), width(1),
+        foreach (Tx in Xt)
+            Px = ax_px(Tx),
+            line(Px, Y0, Px, Y0 + Ht)
+        end,
+        foreach (Ty in Yt)
+            Py = ax_py(Ty),
+            line(X0, Py, X0 + Wd, Py)
+        end
+    ; true),
+    setz(0.0), color('lgray'), width(1),
+    line(X0, Y0, X0, Y0 + Ht),
+    line(X0, Y0, X0 + Wd, Y0),
+    foreach (Tx in Xt)
+        Px = ax_px(Tx),
+        line(Px, Y0, Px, Y0 - 4),
+        Lb = tick_label(Tx, XStep),
+        text(Px - text_w(Lb, S) / 2.0, Y0 - 6 - 7 * S, Lb, S)
+    end,
+    foreach (Ty in Yt)
+        Py = ax_py(Ty),
+        line(X0, Py, X0 - 4, Py),
+        Lb = tick_label(Ty, YStep),
+        text(X0 - 6 - text_w(Lb, S), Py - 3.5 * S, Lb, S)
+    end.
+
+% the chart predicates draw at z 1 (on top of the frame at z 0)
+
+% plot_xy(X, Y[, Opts]): a data-coordinate polyline through the points
+% (X[I], Y[I]); Opts: color (default 'steel'), width (default 2)
+plot_xy(X, Y) =>
+    plot_xy(X, Y, new_map()).
+
+plot_xy(X, Y, Opts) =>
+    setz(1.0),
+    color(get(Opts, color, 'steel')),
+    width(get(Opts, width, 2)),
+    N = min(X.length, Y.length),
+    foreach (I in 1..N - 1)
+        line(ax_px(X[I]), ax_py(Y[I]),
+             ax_px(X[I + 1]), ax_py(Y[I + 1]))
+    end.
+
+% bar_xy(X, H[, Opts]): a bar at each X[I] of height H[I], from the
+% baseline (y = 0 when it lies in range, else ymin); Opts: color,
+% width, bars (the bar width fraction of the x spacing, default 0.8)
+bar_xy(X, H) =>
+    bar_xy(X, H, new_map()).
+
+bar_xy(X, H, Opts) =>
+    setz(1.0),
+    color(get(Opts, color, 'steel')),
+    Win = window(),
+    A = Win.get(curs),
+    if A.get(ymin) =< 0.0, A.get(ymax) >= 0.0 then
+        Base = 0.0
+    else
+        Base = A.get(ymin)
+    end,
+    N = min(X.length, H.length),
+    (N >= 2 -> Sp = (A.get(xmax) - A.get(xmin)) / (N + 1)
+    ;   Sp = 1.0),
+    Bw = Sp * get(Opts, bars, 0.8),
+    foreach (I in 1..N)
+        Xc = A.get(xmin) + Sp * (I + 0.5),
+        Hi = H[I],
+        rect(ax_px(Xc), ax_py((Base + Hi) / 2.0),
+             ax_px(Xc + Bw / 2.0) - ax_px(Xc - Bw / 2.0),
+             abs(ax_py(Hi) - ax_py(Base)))
+    end.
+
+% scatter_xy(X, Y[, Opts]): a disc at each point (X[I], Y[I]); Opts:
+% color, marker (the disc radius in pixels, default 4)
+scatter_xy(X, Y) =>
+    scatter_xy(X, Y, new_map()).
+
+scatter_xy(X, Y, Opts) =>
+    setz(1.0),
+    color(get(Opts, color, 'steel')),
+    R = get(Opts, marker, 4) * 1.0,
+    N = min(X.length, Y.length),
+    foreach (I in 1..N)
+        disc(ax_px(X[I]), ax_py(Y[I]), R)
+    end.
+
+% histogram(V, Bins[, Opts]): the bar chart of V binned into Bins
+% equal-width bins over [min(V), max(V)] (the last bin closed); Opts:
+% color, bars
+histogram(V, Bins) =>
+    histogram(V, Bins, new_map()).
+
+histogram(V, Bins, Opts) =>
+    Lo = min(V), Hi = max(V),
+    Wd = (Hi - Lo) / Bins,
+    % the bin index of X: 1..Bins, the last bin closed at Hi
+    Cnt = [length([X : X in V,
+                   min(Bins, floor((X - Lo) / Wd) + 1) =:= K])
+           : K in 1..Bins],
+    bar_xy([Lo + (K - 0.5) * Wd : K in 1..Bins], Cnt, Opts).
+
+% the labels: title (top center), xlabel / ylabel (the axis names),
+% legend(Labels) (a color-key box, top right of the axes)
+title(Str) =>
+    Win = window(),
+    A = Win.get(curs),
+    S = 3,
+    setz(2.0), color('white'),
+    text(A.get(x0) + A.get(w) / 2.0 - text_w(Str, S) / 2.0,
+         A.get(y0) + A.get(h) + 10, Str, S).
+
+xlabel(Str) =>
+    Win = window(),
+    A = Win.get(curs),
+    S = 2,
+    setz(2.0), color('white'),
+    text(A.get(x0) + A.get(w) / 2.0 - text_w(Str, S) / 2.0,
+         A.get(y0) - 24 - 7 * S, Str, S).
+
+ylabel(Str) =>
+    Win = window(),
+    A = Win.get(curs),
+    S = 2,
+    setz(2.0), color('white'),
+    % the y label runs up the left side: draw it rotated-free by
+    % stacking -- simplest is a horizontal label left of the ticks
+    text(A.get(x0) - 40 - text_w(Str, S),
+         A.get(y0) + A.get(h) / 2.0, Str, S).
+
+legend(Labels) =>
+    % a color-key box stacked top-right inside the axes; each entry is
+    % a map [color = C, label = L]
+    Win = window(),
+    A = Win.get(curs),
+    S = 2,
+    Row = 7 * S + 6,
+    Ytop = A.get(y0) + A.get(h) - Row,
+    foreach (I in 1..Labels.length, L in Labels)
+        Y = Ytop - (I - 1) * Row,
+        Lb = get(L, label, ""),
+        Xr = A.get(x0) + A.get(w) - text_w(Lb, S) - 22,
+        setz(2.0), color(get(L, color, 'steel')),
+        rect(Xr - 11, Y + 3.5 * S, 12, 8),
+        color('white'),
+        text(Xr, Y, Lb, S)
+    end.
+
+% subplot(R, C, I, J, XMin, XMax, YMin, YMax): the (I, J) cell of an
+% R x C grid (I from the top, J from the left) with its own data range,
+% laid out with the label margins (the left for the y ticks, the bottom
+% for the x ticks, the top for the title)
+subplot(R, C, I, J, XMin, XMax, YMin, YMax) =>
+    [W, H] = winsize(),
+    Cw = W * 1.0 / C, Ch = H * 1.0 / R,
+    Xl = (J - 1) * Cw, Yt = H - I * Ch,
+    Ml = Cw * 0.14, Mb = Ch * 0.16, Mt = Ch * 0.12, Mr = Cw * 0.04,
+    axes(Xl + Ml, Yt + Mb, Cw - Ml - Mr, Ch - Mb - Mt,
+         XMin, XMax, YMin, YMax).
 
 % ---------- 3D ----------
 
@@ -890,7 +1161,7 @@ item(Win, Id, X, Y, Z) = It =>
 % 360*f); A scales and rotates the unit-space mesh
 item(Id, X, Y, Z, S, A) = It, integer(Id) =>
     Win = window(),
-    New = new_map([kind = 'item', id = Id, x = X, y = Y, z3 = Z, s = S,
+    New = new_map([kind = 'item', id = Id, x = X, y = Y, z = Z, s = S,
                    a = A]),
     add_prim(Win, New),
     put(get_global_map(), graphics_last_win, Win),
@@ -900,7 +1171,7 @@ item(Win, Id, X, Y, Z, S) = It =>
     It = item(Win, Id, X, Y, Z, S, 0.0).
 
 item(Win, Id, X, Y, Z, S, A) = It =>
-    New = new_map([kind = 'item', id = Id, x = X, y = Y, z3 = Z, s = S,
+    New = new_map([kind = 'item', id = Id, x = X, y = Y, z = Z, s = S,
                    a = A]),
     add_prim(Win, New),
     It = New.
@@ -985,7 +1256,7 @@ render(Win) =>
     % sort deterministic)
     Scene = Win.get(scene),
     if Scene.length > 0 then
-        Order = sort([(P.get(z), P.get(ord), P) : P in Scene]),
+        Order = sort([(P.get(zlayer), P.get(ord), P) : P in Scene]),
         foreach ((_, _, P) in Order)
             draw_prim(Win, P)
         end
@@ -1063,7 +1334,7 @@ draw_prim(Win, P) =>
                 [$i(P.get(cr)), $i(P.get(cg)), $i(P.get(cb))], _),
         so_call(void, Win.get(f_pushmatrix), [], _),
         so_call(void, Win.get(f_translated),
-                [$d(P.get(x)), $d(P.get(y)), $d(P.get(z))], _),
+                [$d(P.get(x)), $d(P.get(y)), $d(P.get(zlayer))], _),
         R = P.get(r) * 1.0,
         so_call(void, Win.get(f_scaled), [$d(R), $d(R), $d(1.0)], _),
         so_call(void, Win.get(f_calllist), [$i(1)], _),
@@ -1073,7 +1344,7 @@ draw_prim(Win, P) =>
                 [$i(P.get(cr)), $i(P.get(cg)), $i(P.get(cb))], _),
         so_call(void, Win.get(f_pushmatrix), [], _),
         so_call(void, Win.get(f_translated),
-                [$d(P.get(x)), $d(P.get(y)), $d(P.get(z))], _),
+                [$d(P.get(x)), $d(P.get(y)), $d(P.get(zlayer))], _),
         SX = P.get(w) / 2.0,
         SY = P.get(h) / 2.0,
         so_call(void, Win.get(f_scaled), [$d(SX), $d(SY), $d(1.0)], _),
@@ -1090,7 +1361,7 @@ draw_prim(Win, P) =>
     elseif Kind == 'item' then
         so_call(void, Win.get(f_pushmatrix), [], _),
         so_call(void, Win.get(f_translated),
-                [$d(P.get(x)), $d(P.get(y)), $d(P.get(z3))], _),
+                [$d(P.get(x)), $d(P.get(y)), $d(P.get(z))], _),
         A = P.get(a, 0.0),
         if A != 0.0 then
             % glRotated is unusable (4 all-double args, past the FFI's
@@ -1128,7 +1399,7 @@ draw_line_prim(Win, P) =>
     so_call(void, Win.get(f_begin), [$i(gl_quads())], _),
     % bind before the $-quotes: the FFI does not evaluate arithmetic
     % inside them
-    Pz = P.get(z),
+    Pz = P.get(zlayer),
     Ax1 = X1 + PX, Ay1 = Y1 + PY,
     Ax2 = X2 + PX, Ay2 = Y2 + PY,
     Bx2 = X2 - PX, By2 = Y2 - PY,
@@ -1167,7 +1438,7 @@ draw_text_prim(Win, P) =>
                         Py = Y0 + (6 - R) * S,
                         Pxs = Px + S,
                         Pys = Py + S,
-                        Pz = P.get(z),
+                        Pz = P.get(zlayer),
                         so_call(void, Win.get(f_vertex3d),
                                 [$d(Px), $d(Py), $d(Pz)], _),
                         so_call(void, Win.get(f_vertex3d),
@@ -1258,10 +1529,10 @@ plot_strip(Win, P, W, H, MinC, MaxC, Lo, Range) =>
             Yn1 = M + (MinC[C + 1] - Lo) / Range * (H - 2.0 * M),
             Yn2 = M + (MaxC[C + 1] - Lo) / Range * (H - 2.0 * M),
             so_call(void, Win.get(f_vertex3d),
-                    [$d(Xn), $d(Yn1), $d(P.get(z))], _),
+                    [$d(Xn), $d(Yn1), $d(P.get(zlayer))], _),
             if Yn2 =\= Yn1 then
                 so_call(void, Win.get(f_vertex3d),
-                        [$d(Xn), $d(Yn2), $d(P.get(z))], _)
+                        [$d(Xn), $d(Yn2), $d(P.get(zlayer))], _)
             end
         end
     end,
@@ -1285,13 +1556,13 @@ plot_ribbon(Win, P, W, H, MinC, MaxC, Lo, Range) =>
             Yb = max(0.0, Yl - Hw),
             Yt = min(H * 1.0, Yh + Hw),
             so_call(void, Win.get(f_vertex3d),
-                    [$d(Xl), $d(Yb), $d(P.get(z))], _),
+                    [$d(Xl), $d(Yb), $d(P.get(zlayer))], _),
             so_call(void, Win.get(f_vertex3d),
-                    [$d(Xr), $d(Yb), $d(P.get(z))], _),
+                    [$d(Xr), $d(Yb), $d(P.get(zlayer))], _),
             so_call(void, Win.get(f_vertex3d),
-                    [$d(Xr), $d(Yt), $d(P.get(z))], _),
+                    [$d(Xr), $d(Yt), $d(P.get(zlayer))], _),
             so_call(void, Win.get(f_vertex3d),
-                    [$d(Xl), $d(Yt), $d(P.get(z))], _)
+                    [$d(Xl), $d(Yt), $d(P.get(zlayer))], _)
         end
     end,
     so_call(void, Win.get(f_end), [], _).
@@ -1338,7 +1609,7 @@ draw_matrix_prim(Win, P) =>
             X = X0 + (J - 0.5) * C,
             Y = Y0 + (Rows - R + 0.5) * C,
             S = C / 2.0 - Gap,
-            draw_quad(Win, X, Y, S, P.get(z))
+            draw_quad(Win, X, Y, S, P.get(zlayer))
         end
     end,
     so_call(void, Win.get(f_end), [], _).
@@ -1624,7 +1895,7 @@ dump(Win, File) => gl3d_dump(Win, File).
 
 fps_report(Win, Name) => gl3d_fps_report(Win, Name).
 
-plot_push(V, Win) =>
+plot_push(Win, V) =>
     Last = plot_find_last(Win.get(scene)),
     if Last != 0 then
         plot_push_prim(Last, V)

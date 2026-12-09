@@ -1,0 +1,53 @@
+module case_undefined_helpers.
+
+% The "undefined helper" gotchas: code written by someone coming from
+% Python / C / another language reaches for helpers Picat does not have
+% under those names.  Each dies in the compile/lint pass with
+%
+%     *** Undefined procedure: <name>/<arity>
+%     *** lint: line N: '<name>/<arity>' is undefined here.
+%
+% (the ERRHOOK locates the offending call -- this is the located-error
+% family, unlike the silent `;`/`->` precedence case).  The common
+% ones hit while writing lib2 graphics' plotting layer, and the Picat
+% fix for each:
+%
+%   sprintf(Fmt, Args)  -- no such predicate.  printf/2 PRINTS to the
+%                          console; for a RETURNED formatted string use
+%                          to_string/1 -- a whole number via
+%                          to_string(to_int(T)), a fraction via
+%                          to_string(round(T * P) / P) with
+%                          P = pow(10.0, Dec).
+%   ceil(X)             -- Picat spells it ceiling/1 (provided by the
+%                          math module, which is imported by default,
+%                          so no import is needed).  floor/1, round/1,
+%                          abs/1, log10/1, log2/1, pow/2, sqrt/1 all
+%                          exist; there is no ceil/1.
+%   concat([S1, S2])    -- no concat/1.  String concatenation is the
+%                          ++ operator: "a" ++ "b" = "ab".  (The +
+%                          operator is arithmetic only -- "a" + "b" is
+%                          a type_error.)
+%   string(X)           -- no string/1 converter; use to_string/1.
+%   number_to_string(N) -- no such predicate; use to_string/1 (it
+%                          renders a number term cleanly: to_string(2.5)
+%                          = "2.5", to_string(0.0) = "0.0").
+%
+% Reproduce (the program HALTS at the first undefined call, so only
+% sprintf/2 is reported -- line 39; comment that line out and re-run to
+% locate the next, and so on):
+%   emu/picat test/lint_location_cases/case_undefined_helpers.pi
+%
+%   *** Undefined procedure: sprintf/2
+%   *** lint: line 39: 'sprintf/2' is undefined here.
+%
+% Note this is a RUNTIME error, not a compile error: `picat -c` passes
+% (rc 0) because the compiler assumes an unresolved call lives in the
+% global module; the failure surfaces when the call actually runs.
+
+main =>
+    S = sprintf("%.2f", [2.5]),
+    C = ceil(3.2),
+    T = concat(["a", "b"]),
+    U = string(2.5),
+    N = number_to_string(42),
+    println(S), println(C), println(T), println(U), println(N).

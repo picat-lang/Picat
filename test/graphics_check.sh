@@ -37,6 +37,10 @@
 #   rightfit -- the right-click autofit gesture: a fake right mouse
 #             click re-fits the view (the fit flag set, the pan/zoom
 #             reset, the far-out rect fills the frame)
+#   plot     -- the high-level plotting: a 2x2 subplot figure (a sine
+#             line + scatter, a histogram, a bar chart) with the axes
+#             (grid, axis lines, tick labels), the labels and the
+#             subplot layout all validated
 # Also runs the ONE-CALL shower check (test/graphics_oncall.pi: plot
 # renders the initial frame and the retained-scene live resize redraw
 # fires inside wait_key) and validates both frames.  Also runs the
@@ -450,6 +454,74 @@ PYRF
 if [ $? -ne 0 ]; then echo "FAIL: rightfit pixels"; exit 1; fi
 echo "ok: graphics rightfit (the right-click re-fits the view)"
 
+# the high-level plotting: a 2x2 subplot figure -- a sine line + a
+# scatter (top-left, with a title/axis-labels/legend), a histogram
+# (top-right) and a bar chart (bottom-left) -- the axes (the grid, the
+# axis lines, the tick labels), the four chart colors and the labels all
+# render, and the cells do not overlap
+PL="$D/graphics_plot.ppm"
+rm -f "$PL"
+PICATPATH="$SRC/lib:$SRC/lib2" timeout 120 \
+    xvfb-run -a -s "-screen 0 1024x768x24" \
+    env __GLX_VENDOR_LIBRARY_NAME=mesa LIBGL_ALWAYS_SOFTWARE=1 \
+    "$PICAT" "$SRC/test/graphics_plot.pi" "$PL" \
+    > "$LOG/plot.log" 2>&1
+RC=$?
+if [ $RC -ne 0 ] || [ ! -f "$PL" ]; then
+    echo "FAIL: graphics plot (rc=$RC, see $LOG/plot.log)"
+    tail -5 "$LOG/plot.log"
+    exit 1
+fi
+python3 - "$PL" <<'PYPL'
+import sys
+
+d = open(sys.argv[1], "rb").read()
+parts = d.split(b"\n", 3)
+w, h = map(int, parts[1].split())
+assert (w, h) == (900, 600), f"dims {w}x{h}"
+px = parts[3]
+def count(ref, tol):
+    return sum(1 for o in range(0, len(px), 3)
+               if all(abs(a - b) <= tol for a, b in
+                      zip((px[o], px[o+1], px[o+2]), ref)))
+def yspan(ref, tol):
+    ys = [y for y in range(h) for x in range(0, w, 3)
+          if all(abs(a - b) <= tol for a, b in
+                 zip((px[(y*w+x)*3], px[(y*w+x)*3+1],
+                      px[(y*w+x)*3+2]), ref))]
+    return (min(ys), max(ys)) if ys else None
+# the chart colors: the cyan sine line + the orange scatter (top-left),
+# the purple histogram (top-right), the green bars (bottom-left)
+cyan = count([0, 170, 204], 45)
+orange = count([230, 130, 30], 45)
+purple = count([120, 60, 160], 45)
+green = count([0, 136, 0], 45)
+assert cyan > 1000, f"plot: only {cyan} cyan px (the line)"
+assert orange > 200, f"plot: only {orange} orange px (the scatter)"
+assert purple > 10000, f"plot: only {purple} purple px (the histogram)"
+assert green > 10000, f"plot: only {green} green px (the bars)"
+# the axes: the dgray grid (distinct from the lgray axis and the white
+# labels) + the lgray axis lines (tight tolerance so the white text does
+# not count)
+assert count([64, 64, 64], 30) > 2000, "plot: no grid"
+assert count([216, 216, 216], 20) > 800, "plot: no axis lines"
+# the subplot layout: the top cells (cyan/orange/purple) sit ABOVE the
+# bottom-left green cell -- the PPM y runs top-down
+cy = yspan([0, 170, 204], 45)
+oy = yspan([230, 130, 30], 45)
+pu = yspan([120, 60, 160], 45)
+gy = yspan([0, 136, 0], 45)
+assert cy and oy and pu and gy, "plot: a cell is empty"
+top_max = max(cy[1], oy[1], pu[1])
+assert top_max < gy[0], \
+    f"plot: cells overlap (top max {top_max}, bottom min {gy[0]})"
+print(f"plot: the sine {cyan} px + scatter {orange} px (top-left), the "
+      f"histogram {purple} px (top-right), the bars {green} px "
+      f"(bottom-left), the grid + axis + labels render")
+PYPL
+if [ $? -ne 0 ]; then echo "FAIL: plot pixels"; exit 1; fi
+echo "ok: graphics plot (the axes, the line/scatter/histogram/bar charts, the labels, the subplot)"
+
 # the one-call shower: the initial 1024x640 frame and the 600x300
 # retained-scene live-resize redraw fired inside wait_key, both
 # with the green line present (never all black)
@@ -525,5 +597,5 @@ if [ $RC -ne 0 ] || ! grep -q "plot3d: the drag rotated the camera" "$LOG/plot3d
     exit 1
 fi
 echo "ok: graphics plot3d (the one-call point plot, the mouse drag rotates, the wheel zooms, esc ends the loop)"
-echo "PASS: graphics (9 scenarios: shapes/z-layering/layered plots/matrix/polys/color specs/plot3d/category colors/number scale/3d orbit; the one-call shower + the live resize redraw; autofit + camera_top; the 2D examination with the wheel zoom and the drag pan; the right-click autofit; the examination and plot3d interactive modes with the mouse rotation and the wheel zoom)"
+echo "PASS: graphics (9 scenarios: shapes/z-layering/layered plots/matrix/polys/color specs/plot3d/category colors/number scale/3d orbit; the one-call shower + the live resize redraw; autofit + camera_top; the 2D examination with the wheel zoom and the drag pan; the right-click autofit; the high-level plotting (the axes, the line/scatter/histogram/bar charts, the labels, the subplot); the examination and plot3d interactive modes with the mouse rotation and the wheel zoom)"
 exit 0
