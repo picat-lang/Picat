@@ -143,15 +143,30 @@ Prerequisites:
   and it is decoded locally — useful when a link is too long for the
   server to accept as a request.
   * the **terminal** (right) shows the program's stdout/stderr.
+  * the **graphics pane** — the `gfx` button in the editor toolbar, or
+    any running graphics program — shows the canvas the Picat graphics
+    library's webasm backend draws to (hidden by default).  In the
+    split view it docks UNDER the terminal: the right column splits in
+    two (terminal above, graphics below) while the editor keeps the
+    full height.  In the single-pane modes (the maximized editor or
+    terminal) it is a full-screen overlay instead.  Its ✕ button or
+    **Esc** closes it; the canvas always matches the pane's display
+    size, which the page reports to the library so the drawing maps
+    one-to-one.  When graphics are active (a program has drawn) but the
+    pane is hidden, the gfx control **pulses** in the accent colour —
+    the same cue on the toolbar button and on both tab strips — so
+    "there is something to look at" reads the same everywhere.
   * the **full-screen buttons**: the `⛶` button in the editor toolbar
-    makes the editor take the whole window (the terminal is hidden, the
-    toolbar keeps **Run** and gains **Show output**, which switches to
-    the full-screen terminal); the `⛶` button in the terminal title bar
-    makes the terminal take the whole window (it gains an **editor**
-    button back).  Clicking the active `⛶` again returns to the split.
-    A **Run** pressed in the maximized editor view switches to the
-    full-screen terminal right away, so the output is visible without
-    a second click (the **editor** button returns).
+    makes the editor take the whole window; the `⛶` button in the
+    terminal title bar makes the terminal take the whole window.
+    Clicking the active `⛶` again returns to the split.  In the
+    single-pane modes the view switchers are a **tab strip** — the same
+    four tabs in both panes' chrome: **source** and **input** (the
+    editor's two files), **output** (the full-screen terminal) and
+    **gfx** (the graphics pane, full screen); the active view is
+    highlighted.  A **Run** pressed in the maximized editor switches to
+    the full-screen terminal right away, so the output is visible
+    without a second click.
     The lint artifacts are re-placed after every mode change (their
     rows depend on the wrap).
   * on **phones** (viewport ≤ 720px) the two panes stack vertically

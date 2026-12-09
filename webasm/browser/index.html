@@ -140,6 +140,29 @@
     color: var(--text);
     background: rgba(79,195,247,0.14);
   }
+  /* ---- the single-view tabs (source | input | output | gfx) ---------- */
+  /* in the single-pane modes the view switchers are a tab strip: the
+     same segmented-control look as the source/input switch, the same
+     four tabs in both panes' chrome, the active view highlighted.  The
+     gfx tab -- and the split view's gfx button -- pulse in the UI accent
+     when graphics are ACTIVE but the pane is HIDDEN (a /gfx_frame
+     exists: a program has drawn), so "there is something to look at"
+     reads the same everywhere.  The pulse breathes the BACKGROUND (not a
+     box-shadow ring, which the segmented control's overflow:hidden
+     would clip) plus the accent text colour. */
+  .viewtabs { display: none; }
+  body.edit-full #tabs-edit { display: flex; }
+  body.term-full #tabs-term { display: flex; }
+  @keyframes gfx-pulse {
+    0%, 100% { background-color: rgba(79,195,247,0.06); }
+    50%      { background-color: rgba(79,195,247,0.30); }
+  }
+  /* button.gfx-pulse (not .gfx-pulse) so the accent colour outranks
+     .modes button's dim colour on the tab strips */
+  button.gfx-pulse {
+    animation: gfx-pulse 1.5s ease-in-out infinite;
+    color: var(--accent);
+  }
 
   /* ---- link dialog ---------------------------------------------------- */
   #linkdlg {
@@ -190,16 +213,22 @@
   #argsbox::placeholder { color: var(--dim); }
 
   /* ---- main split --------------------------------------------------- */
+  /* a two-column grid: the editor (left) and the terminal (right).  The
+     graphics pane is the third grid item: in the split view it docks
+     UNDER the terminal (the right column splits in two), in the
+     single-pane modes it is the full-screen overlay it was before */
   main {
     flex: 1;
-    display: flex;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    grid-template-rows: 1fr;
     gap: 10px;
     padding: 10px;
     min-height: 0;
   }
   section {
-    flex: 1;
     min-width: 0;
+    min-height: 0;
     display: flex;
     flex-direction: column;
     background: var(--pane);
@@ -207,37 +236,70 @@
     border-radius: 10px;
     overflow: hidden;
   }
+  #editpane { grid-area: 1 / 1; }
+  #termpane { grid-area: 1 / 2; }
   /* ---- full-screen modes --------------------------------------------- */
   /* one pane can take the whole window: edit-full hides the terminal,
      term-full hides the editor.  The editor toolbar (with Run) stays
      visible in edit-full mode, so a program can be run there and its
      output shown full screen with one button, without leaving the mode */
-  body.edit-full main section:last-child { display: none; }
-  body.term-full main section:first-child { display: none; }
+  body.edit-full main, body.term-full main { grid-template-columns: 1fr; }
+  body.edit-full #termpane { display: none; }
+  body.term-full #editpane { display: none; }
+  body.term-full #termpane { grid-area: 1 / 1; }
   /* the single-pane modes hide the header (the brand and the example
      selector) as well as the build stamp: the pane takes the space */
   body.edit-full header, body.term-full header,
   body.edit-full #buildid, body.term-full #buildid { display: none; }
-  #showoutput, #termedit, #runterm { display: none; }   /* visible only in their mode */
-  body.edit-full #showoutput { display: inline-block; }
-  body.term-full #termedit, body.term-full #runterm { display: inline-block; }
-  /* ---- the graphics pane (a full-screen overlay) --------------------- */
-  /* the Picat graphics library's webasm backend draws to this overlay
-     (increment 2 of the webasm graphics task).  It sits above the
-     editor/terminal panes (z-index), so it coexists with the edit-full
-     /term-full modes; the gfx button (or a running graphics program)
-     shows it.  The canvas fills the area below the head; gfxSize keeps
-     its backing store matched to the display size so the /gfx_frame
-     pixel coordinates map one-to-one. */
+  #runterm { display: none; }   /* visible only in the term-full mode */
+  body.term-full #runterm { display: inline-block; }
+  /* the single-view tabs replace the scattered switchers in the
+     single-pane modes: the source/input switch and the gfx button give
+     way to the tab strip in edit-full (the old Show output and editor
+     buttons are gone -- the output and the source/input tabs are them) */
+  body.edit-full #modes, body.edit-full #gfxbtn { display: none; }
+  /* ---- the graphics pane ---------------------------------------------
+     the Picat graphics library's webasm backend draws to this pane
+     (increment 2 of the webasm graphics task).  In the SPLIT view it is
+     a grid item docked under the terminal -- the right column splits in
+     two (terminal above, graphics below), the editor keeps the full
+     height; in the SINGLE-PANE modes (edit-full/term-full) it is the
+     full-screen overlay it was before (fixed above everything,
+     z-index).  gfxShow toggles the body class gfx-dock, which is what
+     splits the right column; the gfx button (or a running graphics
+     program) shows the pane.  The canvas fills the area below the head;
+     gfxSizeCanvas keeps its backing store matched to the display size
+     so the /gfx_frame pixel coordinates map one-to-one. */
   #gfx-overlay {
+    grid-area: 2 / 2;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    background: #0b0e14;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    overflow: hidden;
+  }
+  #gfx-overlay[hidden] { display: none; }
+  /* split view + the pane up: the right column splits in two -- the
+     editor spans both rows, the terminal takes the top half, the
+     graphics pane the bottom half */
+  body.gfx-dock:not(.edit-full):not(.term-full) main {
+    grid-template-rows: 1fr 1fr;
+  }
+  body.gfx-dock:not(.edit-full):not(.term-full) #editpane {
+    grid-area: 1 / 1 / -1 / 2;
+  }
+  /* single-pane modes: the full-screen overlay (as before) */
+  body.edit-full #gfx-overlay,
+  body.term-full #gfx-overlay {
     position: fixed;
     inset: 0;
     z-index: 60;
-    display: flex;
-    flex-direction: column;
-    background: #0b0e14;
+    border: 0;
+    border-radius: 0;
   }
-  #gfx-overlay[hidden] { display: none; }
   .gfx-head {
     display: flex;
     align-items: center;
@@ -458,7 +520,19 @@
      wraps and the touch targets grow */
   @media (max-width: 720px) {
     header { flex-wrap: wrap; gap: 8px; padding: 8px 12px; }
-    main { flex-direction: column; padding: 8px; gap: 8px; }
+    /* the grid stacks: the editor over the terminal (and the docked
+       graphics pane as a third row when it is up) -- flex-direction is
+       a no-op on a grid container, so the stacking is grid rows now */
+    main { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr;
+           padding: 8px; gap: 8px; }
+    body.edit-full main, body.term-full main { grid-template-rows: 1fr; }
+    body.gfx-dock:not(.edit-full):not(.term-full) main {
+      grid-template-rows: 1fr 1fr 1fr; }
+    #editpane { grid-area: 1 / 1; }
+    #termpane { grid-area: 2 / 1; }
+    #gfx-overlay { grid-area: 3 / 1; }
+    body.gfx-dock:not(.edit-full):not(.term-full) #editpane {
+      grid-area: 1 / 1; }
     .toolbar { flex-wrap: wrap; gap: 6px; padding: 6px 8px; }
     #argsbox { flex: 1 1 100%; width: auto; }
     select, button { padding: 8px 12px; }
@@ -478,7 +552,7 @@
 </header>
 
 <main>
-  <section>
+  <section id="editpane">
     <div class="toolbar">
       <div class="menu" id="filemenu">
         <button type="button" id="filemenu-btn">File <span class="caret">&#9662;</span></button>
@@ -497,13 +571,23 @@
         <button type="button" id="mode-input"
                 title="edit the input file the arguments name, e.g. input.txt">input</button>
       </div>
+      <div class="modes viewtabs" id="tabs-edit"
+           title="the single-view tabs: the four views of the page">
+        <button type="button" class="vtab" data-view="source"
+                title="the program source, full screen">source</button>
+        <button type="button" class="vtab" data-view="input"
+                title="the input file, full screen">input</button>
+        <button type="button" class="vtab" data-view="output"
+                title="the terminal output, full screen">output</button>
+        <button type="button" class="vtab gfxtab" data-view="gfx"
+                title="the graphics pane, full screen">gfx</button>
+      </div>
       <button type="button" class="fsbtn" id="editfull"
               title="full-screen editor (click again to go back to the split)">&#x26F6;</button>
       <button type="button" class="fsbtn" id="savefile"
               title="download the file that is showing (the source or the input)">&#x2193;</button>
       <input type="text" id="argsbox" spellcheck="false"
              placeholder="arguments, e.g. -g goal2(2)">
-      <button type="button" id="showoutput" title="show the output full screen">Show output</button>
       <button type="button" id="gfxbtn" title="show the graphics output (the window the
                Picat graphics library draws to)">gfx</button>
       <button type="button" class="run" id="run" disabled>&#9654; Run</button>
@@ -516,9 +600,19 @@
       <div id="linttip" hidden></div>
     </div>
   </section>
-  <section>
+  <section id="termpane">
     <div class="pane-title" id="termttl"><span>terminal</span>
-      <button type="button" id="termedit" title="back to the editor">editor</button>
+      <div class="modes viewtabs" id="tabs-term"
+           title="the single-view tabs: the four views of the page">
+        <button type="button" class="vtab" data-view="source"
+                title="the program source, full screen">source</button>
+        <button type="button" class="vtab" data-view="input"
+                title="the input file, full screen">input</button>
+        <button type="button" class="vtab" data-view="output"
+                title="the terminal output, full screen">output</button>
+        <button type="button" class="vtab gfxtab" data-view="gfx"
+                title="the graphics pane, full screen">gfx</button>
+      </div>
       <span id="buildid">__PICAT_BUILD_ID__</span>
       <button type="button" class="run" id="runterm" disabled>&#9654; Run</button>
       <button type="button" class="fsbtn" id="termfull"
@@ -526,27 +620,28 @@
     </div>
     <pre id="terminal"></pre>
   </section>
+  <!-- the graphics pane: the Picat graphics library's webasm backend
+       draws to it (increment 2 of the webasm graphics task).  Hidden by
+       default; the gfx button shows it and a running graphics program
+       shows it too.  A requestAnimationFrame loop (gfxLoop) reads
+       /gfx_frame -- the command stream the backend writes -- and
+       gfxRender draws it onto the canvas with gfxRenderFrame.  In the
+       split view it is a grid item docked UNDER the terminal (the right
+       column splits in two); in the single-pane modes (edit-full /
+       term-full) CSS turns it into the full-screen overlay it was
+       before (fixed, above the panes, z-index). -->
+  <div id="gfx-overlay" hidden>
+    <div class="gfx-head">
+      <span class="gfx-title">graphics</span>
+      <span class="gfx-size" id="gfx-size"></span>
+      <button type="button" id="gfx-close" title="close the graphics view">&#10005;</button>
+    </div>
+    <div id="gfx-stage">
+      <canvas id="gfx-canvas" width="640" height="480"></canvas>
+      <canvas id="gfx-canvas3d" width="640" height="480" hidden></canvas>
+    </div>
+  </div>
 </main>
-
-<!-- the graphics pane: a full-screen overlay the Picat graphics
-     library's webasm backend draws to (increment 2 of the webasm
-     graphics task).  Hidden by default; the gfx button shows it and a
-     running graphics program shows it too.  A requestAnimationFrame
-     loop (gfxLoop) reads /gfx_frame -- the command stream the backend
-     writes -- and gfxRender draws it onto the canvas with
-     gfxRenderFrame.  The overlay sits above the editor/terminal panes
-     (z-index), so it coexists with the edit-full/term-full modes. -->
-<div id="gfx-overlay" hidden>
-  <div class="gfx-head">
-    <span class="gfx-title">graphics</span>
-    <span class="gfx-size" id="gfx-size"></span>
-    <button type="button" id="gfx-close" title="close the graphics view">&#10005;</button>
-  </div>
-  <div id="gfx-stage">
-    <canvas id="gfx-canvas" width="640" height="480"></canvas>
-    <canvas id="gfx-canvas3d" width="640" height="480" hidden></canvas>
-  </div>
-</div>
 
 <footer>
   <span id="state">loading runtime&hellip;</span>
@@ -687,6 +782,7 @@ function loadActive() {
 function setModeButtons() {
   $('mode-src').classList.toggle('active', editMode === 'src');
   $('mode-input').classList.toggle('active', editMode === 'input');
+  updateViewTabs();
 }
 function setEditMode(m) {
   if (m === editMode) return;
@@ -1201,12 +1297,11 @@ var lintgutter = $('lintgutter'), lintmarks = $('lintmarks'), lintrows = $('lint
 
 /* ---- full-screen modes ------------------------------------------------
    The editor or the terminal can take the whole window (body classes
-   edit-full / term-full hide the other pane).  In edit-full the
-   toolbar keeps Run and gains Show output (switches to the full-screen
-   terminal); a Run pressed in edit-full switches to the full-screen
-   terminal right away; in term-full the title bar gains a
-   back-to-editor button.  The .fsbtn buttons toggle their pane's
-   mode. */
+   edit-full / term-full hide the other pane).  In the single-pane modes
+   the view switchers are the tab strip (source | input | output | gfx,
+   setView below) -- a Run pressed in edit-full switches to the
+   full-screen terminal right away.  The .fsbtn buttons toggle their
+   pane's mode (back to the split). */
 function setPaneMode(mode) {
   document.body.classList.toggle('edit-full', mode === 'edit');
   document.body.classList.toggle('term-full', mode === 'term');
@@ -1216,6 +1311,13 @@ function setPaneMode(mode) {
   hl.scrollTop = editor.scrollTop;
   hl.scrollLeft = editor.scrollLeft;
   if (!lintgutter.hidden) renderLintMarks();
+  /* the graphics pane's placement changed with the mode too (docked
+     under the terminal in the split view, full-screen overlay in the
+     single-pane modes): re-match the canvas backing store when it is
+     up.  gfxOverlay is assigned later in the script -- the guard keeps
+     an early call harmless */
+  if (gfxOverlay && !gfxOverlay.hidden) gfxSizeCanvas();
+  updateViewTabs();
 }
 
 /* the two Run buttons (the editor toolbar, and the terminal title bar
@@ -1229,11 +1331,59 @@ $('runterm').addEventListener('click', run);
 $('editfull').addEventListener('click', function () {
   setPaneMode(document.body.classList.contains('edit-full') ? '' : 'edit');
 });
-$('showoutput').addEventListener('click', function () { setPaneMode('term'); });
 $('termfull').addEventListener('click', function () {
   setPaneMode(document.body.classList.contains('term-full') ? '' : 'term');
 });
-$('termedit').addEventListener('click', function () { setPaneMode('edit'); });
+
+/* ---- the single-view tabs and the gfx pulse ----------------------------
+   In the single-pane modes the view switchers are a tab strip: the same
+   four tabs (source | input | output | gfx) in both panes' chrome, the
+   active view highlighted -- they replace the scattered switchers there
+   (the source/input buttons and the gfx button in edit-full, the
+   "editor" button in term-full; the old Show output and editor buttons
+   are gone -- the output and the source/input tabs are them).  The gfx
+   tab -- and the split view's gfx button -- pulse in the UI accent when
+   graphics are ACTIVE but the pane is HIDDEN (a /gfx_frame exists: a
+   program has drawn), so "there is something to look at" reads the same
+   everywhere.  The frame file is the state: freshInterpreter recreates
+   the FS on every Run, so the pulse clears itself when a new run starts
+   and comes back when the program draws again. */
+function setView(v) {
+  if (v === 'source') { setPaneMode('edit'); setEditMode('src'); }
+  else if (v === 'input') { setPaneMode('edit'); setEditMode('input'); }
+  else if (v === 'output') { setPaneMode('term'); }
+  else if (v === 'gfx') { gfxShow(gfxOverlay.hidden); }
+  updateViewTabs();
+}
+function updateViewTabs() {
+  var ef = document.body.classList.contains('edit-full');
+  var tf = document.body.classList.contains('term-full');
+  var up = !!(gfxOverlay && !gfxOverlay.hidden);
+  var tabs = document.querySelectorAll('.vtab');
+  for (var i = 0; i < tabs.length; i++) {
+    var v = tabs[i].getAttribute('data-view'), act = false;
+    if (v === 'gfx') act = up;
+    else if (v === 'output') act = tf;
+    else if (v === 'source') act = ef && editMode === 'src';
+    else if (v === 'input') act = ef && editMode === 'input';
+    tabs[i].classList.toggle('active', act);
+  }
+}
+function updateGfxPulse() {
+  var active = !!(gfxOverlay && gfxOverlay.hidden &&
+                  fsReadSource('/gfx_frame'));
+  var els = document.querySelectorAll('#gfxbtn, .gfxtab');
+  for (var i = 0; i < els.length; i++)
+    els[i].classList.toggle('gfx-pulse', active);
+}
+var vtabs = document.querySelectorAll('.vtab');
+for (var vti = 0; vti < vtabs.length; vti++) {
+  vtabs[vti].addEventListener('click', function () {
+    setView(this.getAttribute('data-view'));
+  });
+}
+setInterval(updateGfxPulse, 600);
+updateViewTabs();
 
 /* the lint tooltip: show a dot's message near the dot (left of the
    gutter, vertically centered on the row); positioned relative to
@@ -1980,10 +2130,16 @@ function gfxDump(path, w, h) {
 }
 window.gfxDump = gfxDump;          /* reached from bp.gfx_dump/2 */
 
-/* show (on=true) or hide the graphics overlay; start the loop when
-   shown, stop it when hidden (no point polling a hidden canvas) */
+/* show (on=true) or hide the graphics pane; start the loop when
+   shown, stop it when hidden (no point polling a hidden canvas).
+   The body class gfx-dock is what splits the right column in the
+   split view (the pane docks under the terminal); in the single-pane
+   modes the CSS ignores it and the pane is the full-screen overlay */
 function gfxShow(on) {
   gfxOverlay.hidden = !on;
+  document.body.classList.toggle('gfx-dock', !!on);
+  updateViewTabs();                 /* the gfx tab's active state */
+  updateGfxPulse();                 /* and the pulse, immediately */
   if (on) {
     gfxSizeCanvas();
     gfxWriteEvents();               /* /gfx_events exists before any event */

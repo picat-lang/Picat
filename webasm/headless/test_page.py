@@ -420,15 +420,19 @@ def main():
               str(res["line"]))
 
         print("gfxpane:")
-        # the graphics pane (increment 2): the gfx button shows the
-        # full-screen overlay, the requestAnimationFrame loop reads
-        # /gfx_frame and draws it to the canvas, the close button and
-        # Esc hide it.  A synthetic frame (a clear + a rect centered on
-        # the canvas) is written to /gfx_frame, the loop renders it, and
-        # the canvas is checked at its center (the rect) and a corner
-        # (the clear) -- so the check holds at any viewport size.
+        # the graphics pane (increment 2): the gfx button shows it, the
+        # requestAnimationFrame loop reads /gfx_frame and draws it to the
+        # canvas, the close button and Esc hide it.  A synthetic frame (a
+        # clear + a rect centered on the canvas) is written to /gfx_frame,
+        # the loop renders it, and the canvas is checked at its center
+        # (the rect) and a corner (the clear) -- so the check holds at any
+        # viewport size.  The pane's PLACEMENT is checked at the end: in
+        # the split view it docks UNDER the terminal (the right column
+        # splits in two, the editor keeps the full height); in a
+        # single-pane mode it is the full-screen overlay it was before;
+        # hiding it gives the terminal its full column back.
         page.click("#gfxbtn")
-        check("the gfx button shows the graphics overlay",
+        check("the gfx button shows the graphics pane",
               page.evaluate(
                   "document.getElementById('gfx-overlay').hidden === false"))
         rc = page.evaluate(
@@ -453,21 +457,80 @@ def main():
                 return { center: at(rc.cx, rc.cy), corner: at(2, 2) };
             }""",
             rc)
-        check("the overlay's canvas is sized to the pane",
+        check("the pane's canvas is sized to it",
               rc["W"] > 50 and rc["H"] > 50, str(rc))
         check("the loop drew the centered rect (red at the center)",
               px["center"][0] > 200 and px["center"][1] < 60, str(px))
         check("the loop drew the clear (dark blue at a corner)",
               px["corner"][2] > 20 and px["corner"][0] < 20, str(px))
         page.click("#gfx-close")
-        check("the close button hides the graphics overlay",
+        check("the close button hides the graphics pane",
               page.evaluate(
                   "document.getElementById('gfx-overlay').hidden === true"))
         page.click("#gfxbtn")
         page.keyboard.press("Escape")
-        check("Escape hides the graphics overlay",
+        check("Escape hides the graphics pane",
               page.evaluate(
                   "document.getElementById('gfx-overlay').hidden === true"))
+
+        # the placement: in the SPLIT view the pane docks UNDER the
+        # terminal (the right column splits in two, the editor keeps the
+        # full height); in a SINGLE-PANE mode it is the full-screen
+        # overlay it was before; hiding it gives the terminal its full
+        # column back
+        page.click("#gfxbtn")
+        page.wait_for_timeout(150)
+        geo = page.evaluate(
+            """() => {
+                var r = function (id) {
+                    var b = document.getElementById(id)
+                              .getBoundingClientRect();
+                    return [b.x, b.y, b.width, b.height];
+                };
+                return { ov: r('gfx-overlay'), tm: r('termpane'),
+                         ed: r('editpane') };
+            }""")
+        ov, tm, ed = geo["ov"], geo["tm"], geo["ed"]
+        check("in the split view the pane docks under the terminal, in "
+              "the same column",
+              ov[1] >= tm[1] + tm[3] - 2 and abs(ov[0] - tm[0]) < 2
+              and abs(ov[2] - tm[2]) < 2, str(geo))
+        check("the right column splits in two (the halves about equal)",
+              abs(tm[3] - ov[3]) < 30, str(geo))
+        check("the editor keeps the full height beside the split column",
+              ed[3] > tm[3] + 50, str(geo))
+        page.click("#termfull")
+        page.wait_for_timeout(150)
+        geo2 = page.evaluate(
+            """() => {
+                var b = document.getElementById('gfx-overlay')
+                          .getBoundingClientRect();
+                return [b.x, b.y, b.width, b.height,
+                        window.innerWidth, window.innerHeight];
+            }""")
+        check("in the single-pane (term-full) mode the pane is the "
+              "full-screen overlay",
+              geo2[0] == 0 and geo2[1] == 0
+              and abs(geo2[2] - geo2[4]) < 2 and abs(geo2[3] - geo2[5]) < 2,
+              str(geo2))
+        page.keyboard.press("Escape")   # the overlay covers the toolbar
+        page.wait_for_timeout(100)
+        page.click("#termfull")         # back to the split view
+        page.wait_for_timeout(150)
+        geo3 = page.evaluate(
+            """() => {
+                var r = function (id) {
+                    var b = document.getElementById(id)
+                              .getBoundingClientRect();
+                    return [b.x, b.y, b.width, b.height];
+                };
+                return { tm: r('termpane'), ed: r('editpane'),
+                         hidden: document.getElementById('gfx-overlay')
+                                   .hidden };
+            }""")
+        check("hiding the pane gives the terminal its full column back",
+              geo3["hidden"] and abs(geo3["tm"][3] - geo3["ed"][3]) < 5,
+              str(geo3))
 
         print("gfxweb:")
         # the end-to-end bridge, in the wasm runtime: a user's Picat
@@ -479,9 +542,11 @@ def main():
         # draws it to the graphics pane canvas.  This proves the whole
         # chain  Picat -> /gfx_frame -> the canvas  working under webasm
         # for unmodified user code.
-        # The editor and the Run come FIRST: the graphics overlay is a
-        # full-screen layer that intercepts pointer events, so the mode
-        # and Run clicks must happen while it is still hidden.  The
+        # The editor and the Run come FIRST, as the established order:
+        # in the single-pane modes the graphics pane is a full-screen
+        # layer that intercepts pointer events (in the split view it
+        # docks under the terminal and does not cover the toolbar, but
+        # run-first keeps the scenario placement-independent).  The
         # program writes /gfx_frame during the run; showing the pane
         # afterwards starts the loop, which draws the frame already there.
         page.click("#mode-src")
@@ -1651,6 +1716,11 @@ def main():
         page.wait_for_timeout(2000)
         page.evaluate("window.gfxShow(true)")
         page.wait_for_timeout(300)
+        # the count scales with the canvas: the pane docks under the
+        # terminal in the split view (roughly a quarter of the old
+        # full-screen overlay), so the same scene draws far fewer
+        # pixels.  Check both an absolute floor and the ink FRACTION of
+        # the canvas (the size-independent form of the same claim)
         face = page.evaluate(
             """() => {
                 var cv = document.getElementById('gfx-canvas');
@@ -1659,10 +1729,10 @@ def main():
                 var n = 0;
                 for (var i = 0; i < d.length; i += 4)
                   if (d[i] + d[i + 1] + d[i + 2] < 600) n++;
-                return n;
+                return {n: n, frac: n / (cv.width * cv.height)};
             }""")
-        check("the clock face was drawn to the canvas", face > 2000,
-              str(face))
+        check("the clock face was drawn to the canvas",
+              face["n"] > 500 and face["frac"] > 0.004, str(face))
         page.keyboard.press("q")
         page.wait_for_function(
             "document.getElementById('state').textContent"
@@ -1975,12 +2045,103 @@ def main():
             ".includes('idle — last run ok')", timeout=180000)
         check("the run finished and its output is showing",
               "1" in (page.text_content("#terminal") or ""))
-        page.click("#termedit")
-        check("the editor button returned to the maximized editor",
+        page.click('#tabs-term [data-view="source"]')
+        check("the source tab returned to the maximized editor",
               "edit-full" in (page.get_attribute("body", "class") or ""))
         page.click("#editfull")   # back to the split for the next tests
         check("the header is visible again in the split view",
               page.is_visible("header"), str(page.is_visible("header")))
+
+        print("viewtabs:")
+        # the single-view tabs: in the split view there are none (both
+        # panes are up; the toolbar keeps the source/input switch and
+        # the gfx button); in the single-pane modes the four views are
+        # a tab strip (source | input | output | gfx) with the active
+        # one highlighted, and the gfx control pulses in the accent
+        # colour when graphics are active (/gfx_frame exists: a program
+        # has drawn) but the pane is hidden -- the same pulse everywhere
+        # it appears.  The pulse state is polled every 600ms, so the
+        # waits below go past one tick.
+        check("the split view has no tab strip",
+              not page.is_visible("#tabs-edit")
+              and not page.is_visible("#tabs-term"))
+        check("the split view's gfx button is up",
+              page.is_visible("#gfxbtn"))
+        page.click("#editfull")
+        page.wait_for_timeout(100)
+        check("edit-full shows the edit tab strip and hides the switchers",
+              page.is_visible("#tabs-edit")
+              and not page.is_visible("#modes")
+              and not page.is_visible("#gfxbtn"))
+        check("the source tab is the active one",
+              page.evaluate(
+                  "document.querySelector('#tabs-edit [data-view=source]')"
+                  ".classList.contains('active')"))
+        page.click("#tabs-edit [data-view=input]")
+        page.wait_for_timeout(100)
+        check("the input tab becomes the active one",
+              page.evaluate(
+                  "document.querySelector('#tabs-edit [data-view=input]')"
+                  ".classList.contains('active')")
+              and not page.evaluate(
+                  "document.querySelector('#tabs-edit [data-view=source]')"
+                  ".classList.contains('active')"))
+        page.click("#tabs-edit [data-view=output]")
+        page.wait_for_timeout(100)
+        check("the output tab switches to the full-screen terminal, with "
+              "the term strip up and the output tab active",
+              "term-full" in (page.get_attribute("body", "class") or "")
+              and page.is_visible("#tabs-term")
+              and page.evaluate(
+                  "document.querySelector('#tabs-term [data-view=output]')"
+                  ".classList.contains('active')"))
+        page.evaluate("M.FS.writeFile('/gfx_frame', 'clear 0 0 0\\n',"
+                      " {encoding: 'utf8'})")
+        page.wait_for_timeout(900)
+        check("gfx active but hidden: the gfx tab pulses (term strip)",
+              page.evaluate(
+                  "document.querySelector('#tabs-term [data-view=gfx]')"
+                  ".classList.contains('gfx-pulse')"))
+        page.click("#tabs-term [data-view=gfx]")
+        page.wait_for_timeout(150)
+        check("the gfx tab shows the pane, and the pulse stops while it "
+              "is visible",
+              page.evaluate(
+                  "document.getElementById('gfx-overlay').hidden === false")
+              and not page.evaluate(
+                  "document.querySelector('#tabs-term [data-view=gfx]')"
+                  ".classList.contains('gfx-pulse')"))
+        page.keyboard.press("Escape")   # the overlay covers the tabs
+        page.wait_for_timeout(900)
+        check("hiding the pane brings the pulse back",
+              page.evaluate(
+                  "document.querySelector('#tabs-term [data-view=gfx]')"
+                  ".classList.contains('gfx-pulse')"))
+        page.click("#tabs-term [data-view=source]")
+        page.wait_for_timeout(900)
+        check("the source tab returns to the maximized editor, and the "
+              "pulse follows to the edit strip's gfx tab",
+              "edit-full" in (page.get_attribute("body", "class") or "")
+              and page.evaluate(
+                  "document.querySelector('#tabs-edit [data-view=source]')"
+                  ".classList.contains('active')")
+              and page.evaluate(
+                  "document.querySelector('#tabs-edit [data-view=gfx]')"
+                  ".classList.contains('gfx-pulse')"))
+        page.click("#editfull")   # back to the split
+        page.wait_for_timeout(900)
+        check("the split view has no tab strip and its gfx button pulses",
+              not page.is_visible("#tabs-edit")
+              and page.is_visible("#gfxbtn")
+              and page.evaluate(
+                  "document.getElementById('gfxbtn')"
+                  ".classList.contains('gfx-pulse')"))
+        page.evaluate("M.FS.unlink('/gfx_frame')")
+        page.wait_for_timeout(900)
+        check("the pulse clears when the graphics go away",
+              not page.evaluate(
+                  "document.getElementById('gfxbtn')"
+                  ".classList.contains('gfx-pulse')"))
 
         check("no page errors", not errors, str(errors[:3]))
         browser.close()
@@ -1995,7 +2156,7 @@ def main():
           "open/tabcomp/keys/nopol/gfxrender/gfxpane/gfxweb/gfxexamine/"
           "gfxplot3d/gfxplot3dc/gfxmesh/gfxloop/gxfdmp/gfxclick/gfxmatrix/"
           "gfxstrip/gfxmods/knight/balls/chirp/watch/matshow/tour/modcomp/"
-          "methodcomp/runswitch)")
+          "methodcomp/runswitch/viewtabs)")
 
 
 if __name__ == "__main__":
