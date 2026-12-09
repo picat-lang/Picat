@@ -2334,19 +2334,32 @@ function gfx3dInit() {
             { antialias: true, preserveDrawingBuffer: true });
   if (!gl) return false;
   gl3d = gl;
-  /* instancing: WebGL2 built-in, else the WebGL1 ANGLE extension */
+  /* instancing: WebGL2 built-in, else the WebGL1 ANGLE extension.
+     The sphere geometry is INDEXED (gfx3dSphere builds an index
+     buffer), so the instanced draw is the ELEMENTS variant: an
+     earlier version drew it with drawArraysInstanced, passing
+     idx.length (1152) as the VERTEX count of a 221-vertex buffer --
+     an out-of-range fetch.  Chrome/ANGLE tolerated it (garbage but
+     visible triangles); Firefox validated strictly and rejected the
+     whole draw with INVALID_OPERATION, so the spheres never drew and
+     the 3D scene was pure black there (only the GL_LINES wire pass
+     showed).  The elements variant draws the 1152 indices of the
+     bound ELEMENT_ARRAY_BUFFER as 384 triangles -- the geometry the
+     sphere builder intends. */
   if (typeof WebGL2RenderingContext !== 'undefined' &&
       gl instanceof WebGL2RenderingContext) {
     gl3dInst = {
       div: function (i, d) { gl.vertexAttribDivisor(i, d); },
-      draw: function (m, f, c, n) { gl.drawArraysInstanced(m, f, c, n); },
+      draw: function (m, c, n) {
+        gl.drawElementsInstanced(m, c, gl.UNSIGNED_SHORT, 0, n); },
       ext: null };
   } else {
     var ext = gl.getExtension('ANGLE_instanced_arrays');
     if (!ext) return false;
     gl3dInst = {
       div: function (i, d) { ext.vertexAttribDivisorANGLE(i, d); },
-      draw: function (m, f, c, n) { ext.drawArraysInstancedANGLE(m, f, c, n); },
+      draw: function (m, c, n) {
+        ext.drawElementsInstancedANGLE(m, c, gl.UNSIGNED_SHORT, 0, n); },
       ext: ext };
   }
   var prog = gl.createProgram();
@@ -2522,7 +2535,7 @@ function gfxRender3d() {
   gl.enableVertexAttribArray(gl3dLoc.iSize);
   gl.vertexAttribPointer(gl3dLoc.iSize, 1, gl.FLOAT, false, 0, 0);
   gl3dInst.div(gl3dLoc.iSize, 1);
-  gl3dInst.draw(gl.TRIANGLES, 0, gl3dGeom.count, n);
+  gl3dInst.draw(gl.TRIANGLES, gl3dGeom.count, n);
   /* the wire segments (the 'ln' lines): GL_LINES with their own
      flat-colour program, sharing this frame's proj/mv.  The sphere
      program's attribute arrays are disabled first -- WebGL validates

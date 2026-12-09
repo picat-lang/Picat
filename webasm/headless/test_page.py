@@ -60,6 +60,12 @@ Scenarios:
                 match the sources byte for byte, and one of them
                 (balls) is selected from the dropdown, run, and ended
                 with the STOP button
+   gfx3dsphere  the instanced-sphere draw, deterministically: a
+                synthetic single sphere at a known camera distance must
+                render as its analytic disc (the arrays-instanced draw
+                this guards against rendered garbage in Chrome and pure
+                black in strict browsers), centred, with an empty GL
+                error queue
 
 Usage:  python3 webasm/headless/test_page.py [--headless]
 Requires: playwright (pip install playwright), the prior `make` in
@@ -69,6 +75,7 @@ webasm/ (dist/picat.js + picat.wasm + picat.data exist).
 import argparse
 import functools
 import http.server
+import math
 import socketserver
 import sys
 import tempfile
@@ -960,6 +967,80 @@ def main():
         term = page.text_content("#terminal")
         check("esc ended the colored 3D examination and the run reported its end",
               "plot3d ended" in term, term[-200:])
+        page.evaluate("window.gfxShow(false)")
+
+        print("gfx3dsphere:")
+        # the instanced-sphere DRAW, deterministically: a synthetic
+        # /gfx_3d with ONE big sphere at the origin and the camera at a
+        # known distance.  A correct instanced draw renders its
+        # silhouette as a disc of an analytically known area (the
+        # sphere's angular radius over the vertical fov); the draw this
+        # replaces used drawArraysInstanced with the index count as the
+        # VERTEX count -- out of range for the 221-vertex sphere
+        # buffer: Chrome/ANGLE drew garbage triangles, strict browsers
+        # (Firefox) rejected the whole draw with INVALID_OPERATION and
+        # the 3D scene was pure black there.  Garbage cannot match the
+        # analytic disc area, and the empty-error-queue check is
+        # exactly the strictness Firefox enforces (the cross-browser
+        # counterpart is test/gfx3d_browsers.py).
+        page.click("#mode-src")
+        page.fill("#argsbox", "")
+        page.evaluate(
+            "(function () {"
+            "  M.FS.writeFile('/gfx_mode', '3d');"
+            "  M.FS.writeFile('/gfx_3d',"
+            "    'cam 0 0 4 1.73205080756888 0.5 100\\n'"
+            "    + 'pt 0 0 0 255 0 0 2.0\\n');"
+            "})()")
+        page.evaluate("window.gfxShow(true)")
+        page.wait_for_timeout(600)
+        got = page.evaluate(
+            """() => {
+                var cv = document.getElementById('gfx-canvas3d');
+                var gl = cv.getContext('webgl2') || cv.getContext('webgl');
+                if (!gl) return null;
+                var W = cv.width, H = cv.height;
+                var px = new Uint8Array(W * H * 4);
+                gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, px);
+                var n = 0, i;
+                for (i = 0; i < px.length; i += 4)
+                  if (px[i] > 10 || px[i + 1] > 10 || px[i + 2] > 10) n++;
+                function at(x, y) {
+                  var j = ((H - 1 - y) * W + x) * 4;   /* y down */
+                  return px[j] > 10 || px[j + 1] > 10 || px[j + 2] > 10;
+                }
+                return [n, W, H, gl.getError(), at(W >> 1, H >> 1),
+                        at(2, 2), at(W - 3, 2),
+                        at(2, H - 3), at(W - 3, H - 3)];
+            }""")
+        check("the WebGL context is up for the synthetic sphere",
+              got is not None, str(got))
+        if got:
+            n, W, H, err, ctr, c1, c2, c3, c4 = got
+            R, D = 2.0, 4.0     # the sphere radius / the camera distance
+            # the silhouette of a sphere of angular radius alpha =
+            # asin(R/D) in a pinhole camera is a CIRCLE of radius
+            # tan(alpha) * fovf * H/2 pixels (exact at any angle -- the
+            # small-angle approximation is NOT usable here: alpha is
+            # 30 deg, the full half-fov, and the disc touches the top
+            # and bottom edges).  The 16x12-segment polyhedron's
+            # silhouette is a few percent inside the smooth circle; the
+            # antialiased fringe adds a little back -- the 0.75..1.25
+            # band covers both and still rejects any garbage draw
+            # (an out-of-range fetch reads zeros -> degenerate -> ~0).
+            alpha = math.asin(R / D)
+            rp = math.tan(alpha) * 1.73205080756888 * (H / 2.0)
+            want = 0.94 * math.pi * rp * rp / (W * H)
+            frac = n / (W * H)
+            check("the instanced draw renders the sphere as its analytic "
+                  "disc (the arrays-draw garbage cannot match)",
+                  0.75 * want < frac < 1.25 * want,
+                  "frac=%.4f want=%.4f" % (frac, want))
+            check("the sphere is centred and the corners are background",
+                  bool(ctr) and not (c1 or c2 or c3 or c4), str(got))
+            check("the GL error queue is empty after the frame "
+                  "(the strict-browser INVALID_OPERATION check)",
+                  err == 0, str(err))
         page.evaluate("window.gfxShow(false)")
 
         print("gfxmesh:")
@@ -2536,10 +2617,10 @@ def main():
         sys.exit(1)
     print("PASS: page test (boot/autosave/input editor/input file/"
           "open/tabcomp/keys/nopol/gfxrender/gfxpane/gfxweb/gfxexamine/"
-          "gfxplot3d/gfxplot3dc/gfxmesh/gfxloop/gxfdmp/gfxclick/gfxmatrix/"
-          "gfxstrip/gfxmods/knight/balls/chirp/watch/matshow/tour/modcomp/"
-          "methodcomp/runswitch/viewtabs/plot3ddemo/cubeballsdemo/stoprun/"
-          "gfxexamples)")
+          "gfxplot3d/gfxplot3dc/gfx3dsphere/gfxmesh/gfxloop/gxfdmp/gfxclick/"
+          "gfxmatrix/gfxstrip/gfxmods/knight/balls/chirp/watch/matshow/tour/"
+          "modcomp/methodcomp/runswitch/viewtabs/plot3ddemo/cubeballsdemo/"
+          "stoprun/gfxexamples)")
 
 
 if __name__ == "__main__":

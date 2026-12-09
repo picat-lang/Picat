@@ -364,6 +364,26 @@ file…** replaces the editor that is showing.  Run with the prior
 pip install playwright && python3 webasm/headless/test_page.py
 ```
 
+**The cross-browser 3D check.** [../test/gfx3d_browsers.py](../test/gfx3d_browsers.py)
+runs the 3D pane in a second browser -- the regression test for the
+"3D shows only black in Firefox" report (the instanced sphere draw used
+`drawArraysInstanced` with the index count as the vertex count: an
+out-of-range fetch that Chrome/ANGLE tolerated as garbage triangles but
+Firefox rejected with `INVALID_OPERATION`, leaving the scene black; the
+draw is now the indexed `drawElementsInstanced`).  Per browser it
+checks a synthetic single sphere renders as its analytic disc with an
+empty GL error queue, that the packed `x-graphics-cubeballs.pi` example
+draws (spheres + wire lines), and that the drag orbit, the wheel zoom
+and the `q` quit all respond.  Chromium runs headless anywhere;
+headless Firefox has no GL driver on a plain container, so run it
+headed under Xvfb with software GL:
+
+```sh
+python3 test/gfx3d_browsers.py chromium
+xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe \
+    python3 test/gfx3d_browsers.py firefox
+```
+
 ## What is built and what is excluded
 
 The source list is the native object list ([emu/common.mak](../emu/common.mak)), minus pieces
