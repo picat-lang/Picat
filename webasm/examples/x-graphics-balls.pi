@@ -1,0 +1,122 @@
+%% balls.pi -- a LIVE 2D animation: N bouncing balls in a desktop
+%% OpenGL window, built on the lib2 graphics library (the GLX window,
+%% the X-event drain, the frame pacing and the PPM dump all live
+%% there -- no X11 calls, raw OpenGL, NDC math or C pointers appear
+%% here).  The example keeps only the scene, the physics (bounce off
+%% the window walls) and the click handling.
+%%
+%% The frame loop is the EXPLICIT-WINDOW form: the window returned by
+%% window(W, H) is passed to every command, so the put/3 mutations on
+%% the ball items and the events stay on that object (the global-map
+%% registered copy is a deep copy -- a mutation between commands would
+%% never reach it; see lib2/graphics.pi, the explicit-window section).
+%%
+%% Run from the repo root with PICATPATH including lib:lib2 (needs an X
+%% display: DISPLAY, or a virtual server via xvfb-run):
+%%
+%%     PICATPATH=lib:lib2 emu/picat exs/animation/balls.pi [N [W H]]
+%%
+%% Interaction: esc or q in the window quits, the window's close
+%% button quits, a mouse click moves ball 0 there, resizing the window
+%% the balls re-bounce in the new size.  On exit the process prints
+%% the frame count and the fps.
+
+module balls.
+
+import graphics.
+import util.
+import timex.
+
+% the ball palette (r, g, b), cycling after 6
+ball_colors = [[70,120,180], [230,126,34], [0,136,0], [204,0,0],
+               [128,0,128], [0,170,170]].
+vmin = 2.0.  vmax = 6.0.
+
+% the main clauses are ordered MOST SPECIFIC FIRST: the first clause
+% whose pattern matches is used, so main([N|_]) must come after the
+% two- and three-argument clauses (otherwise it swallows every
+% argument list and W/H are silently ignored)
+main([N,W,H|_]) => serve(to_integer(N), to_integer(W), to_integer(H)).
+main([N,W|_]) => serve(to_integer(N), to_integer(W), 480).
+main([N|_]) => serve(to_integer(N), 640, 480).
+main => serve(12, 640, 480).
+
+serve(N, W, H) =>
+    Win = window(W, H),
+
+    % one unit-disc mesh per palette color, sized per ball
+    Sprites = new_array(6),
+    Pal = ball_colors(),
+    foreach (C in 0..5)
+        color(Win, Pal[C + 1]),
+        Sprites[C + 1] := mesh(Win, 'disc', 1.0)
+    end,
+
+    % the balls: random radius-aware positions, directions and speeds
+    % (the RNG seeded from the wall clock so every launch differs)
+    now_ms(SeedMs),
+    _ = random(SeedMs),
+    Balls = new_array(N),
+    foreach (I in 1..N)
+        R1 = 12 + (I mod 4) * 3,
+        X1 = R1 + random(0, max(0, W - 2 * R1)),
+        Y1 = R1 + random(0, max(0, H - 2 * R1)),
+        A1 = random(0, 359) * math.pi / 180,
+        Sp = frand(vmin(), vmax()),
+        It = item(Win, Sprites[(I - 1) mod 6 + 1], X1, Y1, 0.0, R1),
+        put(It, vx, Sp * cos(A1)),
+        put(It, vy, Sp * sin(A1)),
+        Balls[I] := It
+    end,
+
+    % the frame loop: a Picat `while` (no choice points -- the put/3
+    % state mutations survive); the library paces the loop at ~60 fps
+    % and counts the frames
+    while (not quit(Win))
+        poll(Win),
+        if not quit(Win) then
+            % a click moves ball 0 to the click point (the click
+            % events carry the same y-up window pixels the balls
+            % draw in)
+            foreach (E in take_events(Win))
+                if E.get(kind) == 'click' then
+                    B0 = Balls[1],
+                    put(B0, x, E.get(x)),
+                    put(B0, y, E.get(y))
+                end
+            end,
+            update_balls(Balls, winsize(Win)),
+            show(Win)
+        end
+    end,
+
+    % done: the exit report (one library call) and the cleanup
+    fps_report(Win, "balls"),
+    winclose(Win).
+
+% advance the balls and bounce them off the walls (the model is in
+% y-up window pixels, like the click events)
+update_balls(Balls, [W, H]) =>
+    foreach (I in 1..Balls.length)
+        B = Balls[I],
+        X = B.get(x), Y = B.get(y),
+        VX = B.get(vx), VY = B.get(vy),
+        R = B.get(s),
+        X1 = X + VX,
+        if X1 < R, VX < 0 then
+            X1 := R, VX1 := -VX
+        elseif X1 > W - R, VX > 0 then
+            X1 := W - R, VX1 := -VX
+        else
+            VX1 := VX
+        end,
+        Y1 = Y + VY,
+        if Y1 < R, VY < 0 then
+            Y1 := R, VY1 := -VY
+        elseif Y1 > H - R, VY > 0 then
+            Y1 := H - R, VY1 := -VY
+        else
+            VY1 := VY
+        end,
+        put(B, x, X1), put(B, y, Y1), put(B, vx, VX1), put(B, vy, VY1)
+    end.

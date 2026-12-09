@@ -1,0 +1,316 @@
+%% graphics_tour.pi -- a guided tour of EVERY feature of lib2 graphics
+%% (lib2/graphics.pi + lib2/gl3d.pi): one window, ten chapters, each
+%% demonstrating a feature group with a reusable pattern.  The tour is
+%% DIDACTIC (a narrative header per chapter, the code commented) and
+%% REUSABLE (the helpers at the top -- banner/hold/pen/sine_wave -- are
+%% the patterns to copy into your own programs).
+%%
+%% The chapters:
+%%   1. the window and its lifecycle (window, winsize, winclose)
+%%   2. the pen -- the drawing state (setz, color in all four forms,
+%%      width, clear)
+%%   3. the 2D shapes (disc, rect, line, text)
+%%   4. the z-layering -- the painter's algorithm (higher z on top)
+%%   5. the plot, the strip chart (plot, plot_push, plot_update)
+%%   6. the matrix (symbols and numbers)
+%%   7. the camera and the view (camera_top, camera, autofit)
+%%   8. the 3D (mesh, item, plot3d)
+%%   9. the frame loop and the control predicates (poll, quit,
+%%      take_events, show, draw, dump, wait, wait_key, fps)
+%%  10. the interactive examination (examination, examine2d)
+%%
+%% Run it with a display (native-only, like all graphics):
+%%   PICATPATH=lib:lib2 emu/picat exs/animation/graphics_tour.pi
+%% Advance with any key; esc/q in a window ends the tour.  The dump
+%% mode (a file argument) draws the 2D chapters into one frame and
+%% writes a PPM -- the headless, testable path:
+%%   PICATPATH=lib:lib2 emu/picat exs/animation/graphics_tour.pi out.ppm
+
+module graphics_tour.
+
+import graphics.
+import timex.
+import util.
+
+% =====================================================================
+%  reusable helpers -- the patterns to copy
+% =====================================================================
+
+% banner(Num, Title): a chapter header on the console (the narrative).
+banner(Num, Title) =>
+    printf("%n=== %2d. %s ===%n", Num, Title).
+
+% hold(): the narrative pause -- wait for a key in the window (a
+% resize is re-rendered live during it).  Succeeds to continue; FAILS
+% on esc/q (the quit flag is set), so the tour's conjunction stops and
+% the tour ends.
+hold() =>
+    printf("    [press a key to continue, esc to quit]%n"),
+    wait_key(),
+    not quit().
+
+% pen(Color, Z, Px): the reusable state-setter -- the "pen" of the
+% drawing.  Color is any color() form (a named kind, an [R,G,B] list,
+% a {R,G,B} tuple or three ints); Z is the z layer; Px the line width.
+pen(Color, Z, Px) =>
+    color(Color), setz(Z), width(Px).
+
+% sine_wave(N, Cycles) = V: N samples of a sine over the given number
+% of cycles -- the test signal for the plot chapters.
+sine_wave(N, Cycles) = V =>
+    V = [sin(2.0 * 3.14159265 * Cycles * I / N) : I in 0..N - 1].
+
+% demo_points(N) = [X, Y, Z]: a helix of N points -- the test data for
+% the 3D plot3d chapter.
+demo_points(N) = [X, Y, Z] =>
+    X = [0.3 * I * cos(I * 0.5) : I in 1..N],
+    Y = [0.3 * I * sin(I * 0.5) : I in 1..N],
+    Z = [I * 0.1 - N * 0.05 : I in 1..N].
+
+% =====================================================================
+%  the tour
+% =====================================================================
+
+main =>
+    % a hold() failure (esc) stops the tour; the `; true` keeps main
+    % succeeding so winclose() still runs
+    (tour() ; true),
+    winclose().
+
+tour() =>
+    % ---- 1. the window and its lifecycle ---------------------------
+    % one window per process: a second window() closes the first (one
+    % GLX context is current per thread).  window(W, H, Title) opens
+    % it; winsize() reports the current size; winclose() destroys it.
+    banner(1, "the window and its lifecycle"),
+    _ = window(900, 600, "graphics tour"),
+    [W, H] = winsize(),
+    printf("    the window is %d x %d%n", W, H),
+    hold(),
+
+    % ---- 2. the pen -- the drawing state ---------------------------
+    % every shape takes the CURRENT pen: the color (four forms: a
+    % named kind, an [R,G,B] list, a {R,G,B} tuple, three ints), the z
+    % layer (setz) and the line width (width).  clear() empties the
+    % scene.  The pen/3 helper above bundles the three.
+    banner(2, "the pen: color, z, width"),
+    clear(),
+    pen('red', 0.0, 2),   disc(150, 450, 40),
+    pen([0, 136, 70], 0.0, 2),   disc(300, 450, 40),   % an [R,G,B] list
+    pen({238, 204, 0}, 0.0, 2),  disc(450, 450, 40),   % a {R,G,B} tuple
+    pen('steel', 0.0, 6), line(550, 420, 750, 480),    % a wide line
+    pen('purple', 0.0, 2), text(150, 350, "the pen sets color, z, width"),
+    hold(),
+
+    % ---- 3. the 2D shapes ------------------------------------------
+    % disc(X, Y, R), rect(X, Y, W, H) (centered), line(X1, Y1, X2, Y2),
+    % text(X, Y, Str[, Scale]) -- window pixels, x right, y UP, the
+    % origin at the bottom-left corner.
+    banner(3, "the 2D shapes: disc, rect, line, text"),
+    clear(),
+    pen('cyan', 0.0, 2),   disc(200, 400, 70),
+    pen('orange', 0.0, 2), rect(500, 400, 160, 110),
+    pen('white', 0.0, 3),  line(120, 200, 780, 200),
+    pen('lgray', 0.0, 2),  text(120, 250, "disc  rect  line"),
+    pen('yellow', 0.0, 4), text(120, 120, "a bigger text scale", 3),
+    hold(),
+
+    % ---- 4. the z-layering -- the painter's algorithm ---------------
+    % the scene is a list of primitives sorted by z: a HIGHER z paints
+    % ON TOP (ties keep the insertion order).  Set the z with setz and
+    % the layering just works -- the layered-plot idea.
+    banner(4, "the z-layering (the painter's algorithm)"),
+    clear(),
+    pen('blue', 0.0, 2),   rect(450, 300, 300, 200),   % z 0: the base
+    pen('red', 1.0, 2),    disc(450, 300, 80),         % z 1: on top
+    pen('green', 2.0, 2),  rect(450, 300, 60, 60),     % z 2: on top
+    pen('white', 0.0, 2),  text(120, 520, "higher z paints on top"),
+    hold(),
+
+    % ---- 5. the plot, the strip chart ------------------------------
+    % plot(V) renders a vector as a strip chart and returns at once;
+    % plot(V, Opts) takes the option map (mode 'all'/'last', samples,
+    % ymin/ymax, smooth, title).  plot_push(V) appends one sample O(1)
+    % (progressive decimation beyond the cap) and plot_update()
+    % re-renders -- the progressive-strip-chart idiom.
+    banner(5, "the plot: plot, plot_push, plot_update"),
+    clear(),
+    pen('green', 0.0, 2),  plot(sine_wave(400, 6)),
+    pen('orange', 1.0, 2), plot(sine_wave(400, 6),
+                                new_map([mode = 'last', samples = 120])),
+    % the progressive push: append samples and re-render
+    foreach (X in sine_wave(60, 2))
+        plot_push(X),
+        plot_update()
+    end,
+    hold(),
+
+    % ---- 6. the matrix ---------------------------------------------
+    % matrix(M) renders any matrix as a centered grid of colored cells:
+    % a NUMBER takes the blue->white->red ramp over [min, max], any
+    % other term a stable palette color (the same term keeps its
+    % color).  matrix(M, Opts) takes the option map (title, wait).
+    banner(6, "the matrix: symbols and numbers"),
+    clear(),
+    pen('white', 0.0, 2),
+    matrix([[a, a, b, b, c],
+            [a, b, c, c, a],
+            [b, b, c, a, a]]),
+    wait_key(1200),
+    clear(),
+    pen('white', 0.0, 2),
+    matrix({{8, 4, 1, 0, 2},
+            {4, 6, 3, 7, 5},
+            {1, 2, 8, 5, 7}}),
+    hold(),
+
+    % ---- 7. the camera and the view --------------------------------
+    % camera_top() is the ortho top view (the default); camera(Yaw,
+    % Pitch, Dist) is the perspective orbit camera; autofit() makes the
+    % next render fit the scene's bounding box (so far-out shapes are
+    % fully visible).  camera_top() restores the plain window box.
+    banner(7, "the camera: camera_top, camera, autofit"),
+    clear(),
+    pen('steel', 0.0, 2),
+    foreach (I in 1..40)
+        X = 100.0 + I * 18.0,
+        disc(X, 300.0 + 120.0 * sin(I * 0.4), 12.0)
+    end,
+    text(100, 520, "autofit fits a far-out scene"),
+    show(),
+    printf("    autofit() now: the scene fills the frame%n"),
+    autofit(),
+    show(),
+    wait_key(1500),
+    camera_top(),
+    show(),
+    hold(),
+
+    % ---- 8. the 3D: mesh, item, plot3d -----------------------------
+    % mesh(Kind, Size) compiles a display list with the current color
+    % baked in.  The five kinds and their Size: 'sphere' (the scale),
+    % 'wire_cube' (the half-extent), 'poly' (the unit-space vertex
+    % pairs of a filled convex polygon), 'disc' (the radius), 'square'
+    % (the half-extent).  item(Id, X, Y, Z[, S, A]) places one instance
+    % (a mutable map: put(It, x, ...) moves it every frame).
+    % plot3d(X, Y, Z[, C][, Opts]) is the one-call point cloud.
+    banner(8, "the 3D: mesh, item, plot3d"),
+    % the five mesh kinds, one each, in a row
+    clear(),
+    camera(30.0, 20.0, 16.0),
+    Tri = [[-0.8, -0.7], [0.8, -0.7], [0.0, 0.9]],   % a convex triangle
+    color('red'),    Sph = mesh('sphere', 0.9),
+    color('orange'), Wc  = mesh('wire_cube', 0.8),
+    color('yellow'), Pl  = mesh('poly', Tri),
+    color('green'),  Di  = mesh('disc', 0.9),
+    color('blue'),   Sq  = mesh('square', 0.8),
+    foreach (M in [Sph, Wc, Pl, Di, Sq], Xv in [-5.0, -2.5, 0.0, 2.5, 5.0])
+        _ = item(M, Xv, 0.0, 0.0)
+    end,
+    show(),
+    wait_key(2500),
+    % the sphere mesh placed as instances (the mutable item: the helix)
+    clear(),
+    camera(30.0, 20.0, 14.0),
+    color('steel'),
+    Sphere = mesh('sphere', 1.2),
+    foreach (I in 1..12)
+        _ = item(Sphere, 3.0 * cos(I * 0.52), 3.0 * sin(I * 0.52),
+                 0.5 * I - 3.0)
+    end,
+    show(),
+    wait_key(1500),
+    % the one-call point cloud: a helix, colored by z
+    clear(),
+    [X, Y, Z] = demo_points(300),
+    plot3d(X, Y, Z, new_map([interactive = 0])),
+    hold(),
+    % the color form: C is a list the same length as X/Y/Z -- a NUMBER
+    % takes the ramp over its own range, an [R,G,B] spec passes through,
+    % any other term is a category with a stable palette color
+    clear(),
+    C = [cond(I mod 3 == 0, 'red',
+          cond(I mod 3 == 1, 'green', 'blue')) : I in 1..300],
+    plot3d(X, Y, Z, C, new_map([interactive = 0])),
+    hold(),
+
+    % ---- 9. the frame loop and the control predicates --------------
+    % the EXPLICIT-WINDOW style (the frame loop): hold the window from
+    % window(W, H) and pass it to every command -- poll(W) drains the
+    % events, quit(W) is the stop flag, take_events(W) consumes the
+    % application-level events, show(W)/draw(W) render, dump(W, F)
+    % writes a PPM, wait(Ms)/wait_key() keep the window up (a resize
+    % is redrawn live), fps()/fps_report() report the frame rate.
+    banner(9, "the frame loop: poll, quit, take_events, show, wait, fps"),
+    clear(),
+    camera_top(),
+    Win = window(),
+    color('cyan'),
+    Ball = mesh('sphere', 0.8),
+    It = item(Win, Ball, -3.0, 0.0, 0.0),
+    Frames = new_array(1), Frames[1] := 0,
+    Clicks = new_array(1), Clicks[1] := 0,
+    mono_ms(T0),
+    while (not quit(Win), Frames[1] < 90)
+        poll(Win),
+        % take_events(W) consumes the application-level events (the
+        % clicks) seen since the last take -- try clicking the window
+        Es = take_events(Win),
+        Clicks[1] := Clicks[1] + length(Es),
+        % the item moves: x sweeps the window, y bobs on a sine
+        Xn = -3.0 + 6.0 * Frames[1] / 90.0,
+        put(It, x, Xn),
+        put(It, y, 1.5 * sin(Frames[1] * 0.3)),
+        show(Win),
+        Frames[1] := Frames[1] + 1
+    end,
+    mono_ms(T1),
+    El = T1 - T0,
+    Fps = fps(),
+    fps_report(),
+    printf("    drew %d frames in %d ms at %.1f fps, %d click(s)%n",
+           Frames[1], El, Fps, Clicks[1]),
+    % wait(Ms): the event-serviced sleep -- a resize is redrawn live
+    wait(600),
+    hold(),
+
+    % ---- 10. the interactive examination ---------------------------
+    % examination() is the 3D orbit loop: the drag ROTATES, the wheel
+    % zooms, a RIGHT-CLICK resets the camera, esc/q ends it.
+    % examine2d() is the 2D loop: the wheel ZOOMS around the pointer,
+    % the drag PANS, a RIGHT-CLICK re-fits the view (autofit), esc/q
+    % ends it.  These block until the user is done.
+    banner(10, "the interactive examination"),
+    clear(),
+    camera_top(),
+    pen('green', 0.0, 2),
+    rect(300, 200, 200, 120),
+    disc(300, 200, 40),
+    text(120, 380, "examine2d: wheel zoom, drag pan, right-click fit"),
+    show(),
+    printf("    examine2d() -- wheel zoom, drag pan, right-click fit, esc to end%n"),
+    examine2d(),
+    printf("    examination() -- drag rotate, wheel zoom, right-click reset, esc to end%n"),
+    examination().
+
+% =====================================================================
+%  the dump mode (the headless, testable path): draw the 2D shape and
+%  layering chapters into one frame and write a PPM (the plot, matrix,
+%  3D and examination chapters are demonstrated interactively above and
+%  are pixel-validated by test/graphics_check.sh)
+% =====================================================================
+
+main([File|_]) =>
+    _ = window(900, 600, "graphics tour"),
+    % the shapes (ch. 3)
+    pen('cyan', 0.0, 2),   disc(200, 450, 60),
+    pen('orange', 0.0, 2), rect(420, 450, 120, 90),
+    pen('white', 0.0, 3),  line(120, 360, 540, 360),
+    pen('yellow', 0.0, 3), text(120, 300, "shapes", 2),
+    % the layering (ch. 4): higher z on top
+    pen('blue', 0.0, 2),   rect(720, 450, 160, 110),
+    pen('red', 1.0, 2),    disc(720, 450, 50),
+    pen('green', 2.0, 2),  rect(720, 450, 30, 30),
+    draw(),
+    dump(File),
+    winclose().

@@ -1,0 +1,154 @@
+%% cubeballs.pi -- a LIVE 3D animation: balls bouncing inside a
+%% wireframe cube in a desktop OpenGL window, built on the lib2
+%% graphics library (the GLX window, the compatibility context, the
+%% fixed-function lighting, the X-event drain, the frame pacing and
+%% the PPM dump all live there -- no X11 calls, raw OpenGL or C
+%% pointers appear here).
+%%
+%% The scene: N balls (a 6-color palette cycling after 6, four radii),
+%% wall-clock-seeded start positions, directions and speeds,
+%% bouncing off the six walls of a centered cube of half-size 5.  The
+%% camera orbits the cube: a mouse DRAG (yaw/pitch), and a mouse CLICK
+%% kicks ball 0 in a random direction.  esc or q in the window quits,
+%% as does the window's close button; resizing follows the viewport.
+%%
+%% The frame loop is the EXPLICIT-WINDOW form: the window returned by
+%% window(W, H) is passed to every command, so the put/3 mutations on
+%% the ball items and the events stay on that object (the global-map
+%% registered copy is a deep copy -- a mutation between commands would
+%% never reach it; see lib2/graphics.pi, the explicit-window section).
+%% The 3D projection cannot use glFrustum/gluLookAt through the FFI
+%% (at most 3 doubles per all-double call), so the library builds the
+%% projection and the orbit matrices in Picat and loads each with ONE
+%% glLoadMatrixd call -- hidden from this application.
+%%
+%% Run from the repo root with PICATPATH including lib2 (needs an X
+%% display: DISPLAY, or a virtual server via xvfb-run):
+%%
+%%     PICATPATH=lib2 emu/picat exs/animation/cubeballs.pi [N [W H]]
+%%
+%% Press esc or q IN THE WINDOW to quit; the process prints the frame
+%% count and fps on exit.  The non-interactive dump variant used by
+%% the pixel checks is test/animation_cubeballsdump.pi.
+
+module cubeballs.
+
+import graphics.
+import util.
+import timex.
+
+% the ball palette (r, g, b), cycling after 6
+ball_colors = [[70,120,180], [230,126,34], [0,136,0], [204,0,0],
+               [128,0,128], [0,170,170]].
+
+% the scene: cube half-size (also the mesh size of the wire cube), the
+% ball radii and the per-frame speed range
+gl_s = 5.0.
+radii = [0.06, 0.075, 0.09, 0.105].
+vmin = 0.05.      vmax = 0.12.
+
+% the main clauses are ordered MOST SPECIFIC FIRST: the first clause
+% whose pattern matches is used, so main([N|_]) must come after the
+% longer patterns (otherwise it swallows every argument list and W/H
+% are silently ignored)
+main([N,W,H|_]) => serve(to_integer(N), to_integer(W), to_integer(H)).
+main([N,W|_]) => serve(to_integer(N), to_integer(W), 480).
+main([N|_]) => serve(to_integer(N), 640, 480).
+main => serve(30, 640, 480).
+
+serve(N, W, H) =>
+    Win = window(W, H),
+    camera(Win, 0.0, 0.0, 22.0),
+
+    % one mesh per (color, radius) of the palette x radii
+    Meshes = new_array(24),
+    Pal = ball_colors(),
+    Rad = radii(),
+    foreach (C in 0..5)
+        color(Win, Pal[C + 1]),
+        foreach (Ri in 0..3)
+            Meshes[C * 4 + Ri + 1] := mesh(Win, 'sphere', Rad[Ri + 1])
+        end
+    end,
+    color(Win, [110, 110, 110]),
+    CubeId = mesh(Win, 'wire_cube', gl_s()),
+    _ = item(Win, CubeId, 0.0, 0.0, 0.0),
+
+    % seed the RNG from the wall clock (timex's now_ms; math.random(Seed)
+    % seeds the generator) so every launch starts a different scene
+    now_ms(SeedMs),
+    _ = random(SeedMs),
+
+    % one mutable instance per ball: the item map holds the position
+    % (x/y/z, read by the render) plus the ball's own physics state
+    Balls = new_array(N),
+    foreach (I in 1..N)
+        Ri = (I - 1) mod 4,
+        R1 = Rad[Ri + 1],
+        Lim = gl_s() - R1,
+        Th = random(0, 359) * math.pi / 180,
+        Ph = random(0 - 89, 89) * math.pi / 180,
+        Sp = frand(vmin(), vmax()),
+        B = item(Win, Meshes[(I - 1) mod 6 * 4 + Ri + 1],
+                 frand(0.0 - Lim, Lim), frand(0.0 - Lim, Lim),
+                 frand(0.0 - Lim, Lim)),
+        put(B, vx, Sp * cos(Ph) * cos(Th)),
+        put(B, vy, Sp * cos(Ph) * sin(Th)),
+        put(B, vz, Sp * sin(Ph)),
+        put(B, r, R1),
+        Balls[I] := B
+    end,
+
+    % the frame loop: a Picat `while` (no choice points -- the := and
+    % put/3 state mutations survive; a repeat/fail loop would undo
+    % them on every backtrack); the library counts the frames
+    while (not quit(Win))
+        poll(Win),
+        % a click (press + release without a real drag) kicks ball 0
+        % in a random direction, keeping its speed
+        foreach (E in take_events(Win))
+            if E.get(kind) = 'click' then
+                kick_ball0(Balls)
+            end
+        end,
+        update_balls(Balls, gl_s()),
+        show(Win)
+    end,
+
+    % done: the exit report (one library call) and the cleanup
+    fps_report(Win, "cubeballs"),
+    winclose(Win).
+
+% kick ball 0 in a random direction, keeping its speed
+kick_ball0(Balls) =>
+    B = Balls[1],
+    Sp = sqrt(B.get(vx)**2 + B.get(vy)**2 + B.get(vz)**2),
+    Th = random(0, 359) * math.pi / 180,
+    Ph = random(0 - 89, 89) * math.pi / 180,
+    put(B, vx, Sp * cos(Ph) * cos(Th)),
+    put(B, vy, Sp * cos(Ph) * sin(Th)),
+    put(B, vz, Sp * sin(Ph)).
+
+% advance the balls and bounce them off the six cube walls
+update_balls(Balls, S) =>
+    foreach (I in 1..Balls.length)
+        B = Balls[I],
+        bounce(B, 'x', 'vx', S),
+        bounce(B, 'y', 'vy', S),
+        bounce(B, 'z', 'vz', S)
+    end.
+
+% bounce one axis: clamp to [-(S-R), S-R] and flip the velocity on a
+% wall hit (the cube is CENTERED at 0, so the lower wall is at -(S-R))
+bounce(B, K, VK, S) =>
+    C = B.get(K), V = B.get(VK), R = B.get(r),
+    C1 = C + V,
+    Lim = S - R,
+    if C1 < 0.0 - Lim, V < 0.0 then
+        C1 := 0.0 - Lim, V1 = 0.0 - V
+    elseif C1 > Lim, V > 0.0 then
+        C1 := Lim, V1 = 0.0 - V
+    else
+        V1 = V
+    end,
+    put(B, K, C1), put(B, VK, V1).

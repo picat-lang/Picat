@@ -1,0 +1,68 @@
+%% plot3d_demo.pi -- the one-call 3D point plot (lib2 graphics): the
+%% Lorenz attractor, the classic point cloud.  Two calls, each
+%% OVERWRITING the same persistent window and each entering the
+%% interactive examination: the mouse drag rotates the orbit camera
+%% (0.5 deg per pixel), the mouse wheel zooms in and out, a resize
+%% re-renders live, and esc/q or the WM
+%% close ends the call.
+%%
+%% First plot3d(X, Y, Z) with THREE vectors -- the default z-height
+%% coloring (a 4-stop jet-like ramp, blue at the bottom of the
+%% attractor through cyan, green and yellow to red at the top --
+%% deliberately no white middle, so a mid-range point never reads as
+%% "no color").  Then the
+%% same cloud with an explicit color C -- a list of numbers of the
+%% same length as X, Y and Z (the step index), which takes the ramp
+%% scale over its own range, so the trajectory evolves from blue
+%% (early) through cyan, green and yellow to red (late) and the
+%% folding order becomes visible.  The data is centered per axis and
+%% scaled uniformly, so the butterfly keeps its shape.
+%%
+%% Try dragging the mouse in the window: the camera orbits.  The
+%% mouse wheel zooms.  esc moves
+%% between the two views and quits after the last one.  winclose
+%% destroys the window.
+%%
+%% Run it with a display (native-only, like all graphics):
+%%   PICATPATH=lib:lib2 emu/picat exs/animation/plot3d_demo.pi
+
+module plot3d_demo.
+
+import graphics.
+
+main =>
+    % 1. the default z-height ramp: blue low, red high
+    lorenz(X, Y, Z),
+    plot3d(X, Y, Z,
+           new_map([title = "Lorenz attractor -- the z ramp (esc: the next view)"])),
+    % 2. the explicit color: C = the step index, a number scale --
+    %    the trajectory evolves blue (early) to red (late)
+    T = new_array(X.length),
+    foreach (I in 1..X.length)
+        T[I] := I
+    end,
+    plot3d(X, Y, Z, T,
+           new_map([title = "Lorenz attractor -- the time scale (esc: quit)"])),
+    winclose().
+
+% the Lorenz system x' = s(y - x), y' = x(r - z) - y, z' = xy - bz,
+% integrated with Euler steps; the first Skip steps are the transient,
+% then N samples
+lorenz(X, Y, Z) =>
+    Sig = 10.0, Rho = 28.0, Beta = 8.0 / 3.0,
+    Dt = 0.007, Skip = 300, N = 3000,
+    Xa = new_array(N), Ya = new_array(N), Za = new_array(N),
+    P = new_array(3),
+    P[1] := 1.0, P[2] := 1.0, P[3] := 1.0,
+    foreach (K in 1..Skip + N)
+        Lx = P[1], Ly = P[2], Lz = P[3],
+        Nx = Lx + Dt * Sig * (Ly - Lx),
+        Ny = Ly + Dt * (Lx * (Rho - Lz) - Ly),
+        Nz = Lz + Dt * (Lx * Ly - Beta * Lz),
+        P[1] := Nx, P[2] := Ny, P[3] := Nz,
+        if K > Skip then
+            J = K - Skip,
+            Xa[J] := Nx, Ya[J] := Ny, Za[J] := Nz
+        end
+    end,
+    X = Xa, Y = Ya, Z = Za.

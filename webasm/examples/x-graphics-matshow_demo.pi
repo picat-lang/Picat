@@ -1,0 +1,43 @@
+%% matshow_demo.pi -- the one-call matrix shower (lib2 graphics): four
+%% shows, each OVERWRITING the same persistent window while the program
+%% proceeds between them.  First a symbol matrix (a list of lists of
+%% atoms -- the palette colors the symbols), then a numeric matrix (an
+%% array of arrays -- the ramp colors the numbers proportionally),
+%% then the same symbols again in a new pattern (a list of arrays --
+%% a and b keep their colors, the palette is cached across calls), and
+%% finally a timed wait (wait(1500) sleeps 1.5 s WHILE servicing the
+%% window's event loop -- THE WAY TO KEEP THE WINDOW UP: a resize is
+%% redrawn live during it, which a plain sleep_ms cannot do, since X11
+%% redraws the window only from an event loop).  esc/q in the window
+%% also release the wait.  winclose destroys the window.  Try resizing
+%% the window while it runs: the content rescales.
+%%
+%% Run it with a display (native-only, like all graphics):
+%%   PICATPATH=lib:lib2 emu/picat exs/animation/matshow_demo.pi
+
+module matshow_demo.
+
+import graphics.
+import timex.
+
+main =>
+    % 1. a symbol matrix: a list of lists of atoms
+    matrix([[a,a,a,b,b,b,a,a,a],
+            [a,a,a,c,c,c,a,a,b],
+            [b,b,c,a,a,c,b,b,a]]),
+    wait_key(1200),
+    % 2. overwrite with a numeric matrix: an array of arrays
+    matrix({{8,4,1,0,2,5,3,7},
+            {4,6,3,7,5,1,8,2},
+            {1,2,8,5,7,4,6,3},
+            {7,5,4,6,2,8,1,3}}),
+    wait_key(1200),
+    % 3. overwrite with the same symbols in a new pattern: a keeps
+    %    its color (the palette is cached across calls)
+    matrix([[c,c,b,a,a,b,c,c],
+            [c,b,a,c,c,a,b,c]]),
+    wait_key(1200),
+    % 4. the event-serviced sleep: resizes are redrawn live during it
+    matrix([[b,b],[a,a]]),
+    wait(1500),
+    winclose().

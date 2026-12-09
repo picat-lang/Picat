@@ -54,6 +54,12 @@ Scenarios:
                 state 'idle -- stopped'), the next Run works as usual,
                 and a Stop click queued during a synchronous run does
                 not restart the program
+   gfxexamples  the eight graphics examples of exs/animation/ are
+                packed into /examples with the x-graphics- prefix (the
+                page's examples dropdown): the packed copies exist and
+                match the sources byte for byte, and one of them
+                (balls) is selected from the dropdown, run, and ended
+                with the STOP button
 
 Usage:  python3 webasm/headless/test_page.py [--headless]
 Requires: playwright (pip install playwright), the prior `make` in
@@ -2464,6 +2470,61 @@ def main():
               term.count("[finished in") == 1 and "burned" in term
               and "running" not in st, st + " / " + term[-120:])
 
+        print("gfxexamples:")
+        # the eight graphics examples of exs/animation/ are packed into
+        # the build's examples preload (webasm/examples/, --preload-file
+        # examples@/examples) with the x-graphics- prefix, so they show
+        # up in the page's examples dropdown.  Checks: the packed set is
+        # exactly the eight, each packed copy is byte-identical to the
+        # exs/animation/ source (the drift guard -- the copies are
+        # manual, the sources keep evolving), and one of them runs from
+        # the dropdown end to end: select x-graphics-balls.pi, Run, the
+        # frame loop puts its first /gfx_frame down, and the red STOP
+        # button ends the unbounded loop (balls only ends on 'q', so a
+        # clean stop IS the completion here).
+        names = ["x-graphics-%s.pi" % n for n in
+                 ("balls", "chirp", "cubeballs", "graphics_tour",
+                  "knight_tour", "matshow_demo", "plot3d_demo", "watch")]
+        packed = page.evaluate(
+            "(function () { try { return M.FS.readdir('/examples')"
+            ".filter(function (f) { return f.indexOf('x-graphics-') === 0;"
+            " }).sort(); } catch (e) { return null; } })()")
+        check("the eight graphics examples are packed in /examples",
+              packed == names, str(packed))
+        srcroot = Path(__file__).resolve().parents[2] / "exs/animation"
+        drift = []
+        for n in names:
+            disk = (srcroot / n[len("x-graphics-"):]).read_text()
+            infs = page.evaluate(
+                "(function (p) { try { return M.FS.readFile(p,"
+                "{encoding: 'utf8'}); } catch (e) { return null; } })"
+                "('/examples/" + n + "')")
+            if infs != disk:
+                drift.append(n)
+        check("the packed copies match exs/animation/ byte for byte",
+              not drift, str(drift))
+        page.click("#mode-src")
+        page.fill("#argsbox", "")
+        page.select_option("#examples", "x-graphics-balls.pi")
+        page.wait_for_function(
+            "document.getElementById('editor').value"
+            ".includes('balls')", timeout=30000)
+        page.click("#run")
+        # the loop writes /gfx_frame on its first show()
+        page.wait_for_function(
+            "(function () { try { return M.FS.readFile('/gfx_frame',"
+            "{encoding: 'utf8'}).length > 5; } catch (e) {"
+            " return false; } })()", timeout=120000)
+        check("the packed x-graphics-balls example runs from the "
+              "dropdown", True)
+        page.click("#run")     # the red STOP button
+        page.wait_for_function(
+            "document.getElementById('state').textContent"
+            ".includes('idle — stopped')", timeout=60000)
+        term = page.text_content("#terminal")
+        check("the STOP button ends the packed example",
+              "[stopped after" in term, term[-160:])
+
         check("no page errors", not errors, str(errors[:3]))
         browser.close()
 
@@ -2477,7 +2538,8 @@ def main():
           "open/tabcomp/keys/nopol/gfxrender/gfxpane/gfxweb/gfxexamine/"
           "gfxplot3d/gfxplot3dc/gfxmesh/gfxloop/gxfdmp/gfxclick/gfxmatrix/"
           "gfxstrip/gfxmods/knight/balls/chirp/watch/matshow/tour/modcomp/"
-          "methodcomp/runswitch/viewtabs/plot3ddemo/cubeballsdemo/stoprun)")
+          "methodcomp/runswitch/viewtabs/plot3ddemo/cubeballsdemo/stoprun/"
+          "gfxexamples)")
 
 
 if __name__ == "__main__":

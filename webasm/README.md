@@ -33,7 +33,11 @@ Prerequisites:
   `$EMSDK/upstream/emscripten/`),
 * the precompiled runtime libraries in [../lib2](../lib2) (from the normal native
   build) -- they are preloaded into the wasm filesystem at `/lib2`,
-* [examples/](examples) (preloaded at `/examples`).
+* [examples/](examples) (preloaded at `/examples` -- the page's examples
+  dropdown; it also carries the eight graphics examples of
+  [../exs/animation](../exs/animation) under the `x-graphics-` prefix --
+  copies, kept byte-identical to the sources by the page test's
+  `gfxexamples` drift check).
 
  The page is a split editor/terminal:
 
