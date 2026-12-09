@@ -58,3 +58,13 @@ smoke/.smoke
 # project log files, maintained locally only (never commit or push)
 user_input.md
 handover.md
+
+# stray run/test artifacts at the repo root: the gog, opengl and graphics
+# checks and the aspic/solver runs write these when invoked from the root
+# (the canonical graphics examples are tracked under exs/, and this VS
+# Code e2e artifact mirrors the ignored vscode-picat/.vscode-test/)
+/*.ppm
+/.vscode-test/
+/t.bin
+/qv.txt
+/aspic/1b
