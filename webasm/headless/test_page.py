@@ -1226,6 +1226,89 @@ def main():
               + " canvas=" + canv + " /gfx_events=" + str(ev))
         page.evaluate("window.gfxShow(false)")
 
+        print("gfxmatrix:")
+        # the matrix display API, end to end: matrix()/1 paints a grid of
+        # filled cells, one rect command per cell, in the layout
+        # graphics.pi's draw_matrix_prim computes for its quads.  The
+        # first matrix row must land on the TOP row of the canvas -- the
+        # scene is y-up and the page flips y, so getting that backwards
+        # would silently mirror every heatmap.  Numeric cells take the
+        # 3-stop ramp over the matrix's range, so a 0..8 grid comes out
+        # blue at the low end and red at the high end; those two colours
+        # are far enough from the 245 grey background to be counted
+        # exactly, which is what lets the check assert the row order
+        # rather than just "something drew".
+        page.click("#mode-src")
+        page.fill("#argsbox", "")
+        # matrix() windowes its own default 640x480 window when none is
+        # up, which is how matshow_demo.pi calls it
+        page.fill("#editor",
+                  "import graphics.\n"
+                  "main =>\n"
+                  "    M = [[0, 1, 2], [3, 4, 5], [6, 7, 8]],\n"
+                  "    matrix(M),\n"
+                  "    println(\"matrix drawn\").\n")
+        page.click("#run")
+        page.wait_for_function(
+            "document.getElementById('state').textContent"
+            ".includes('idle — last run ok')", timeout=180000)
+        term = page.text_content("#terminal")
+        check("the matrix program ran in the webasm runtime",
+              "matrix drawn" in term, term[-200:])
+        frame = page.evaluate(
+            "(function () { try { return M.FS.readFile('/gfx_frame',"
+            " {encoding: 'utf8'}); } catch (e) { return ''; } })()")
+        # the default 640x480 window, 3x3 grid: C = min(640//3, 480//3)
+        # = min(213, 160) = 160, X0 = (640-480)/2 = 80, Y0 = 0, Gap = 1,
+        # side 158.  Cell (R,J) sits at (80 + (J-0.5)*160, (4-R)*160)
+        check("/gfx_frame lays the grid out at the native's cell size",
+              "rect 160.0 400.0 158.0 158.0 28 90 200 0.0" in frame, frame[:200])
+        check("the first matrix row is the TOP row (largest y)",
+              "rect 160.0 400.0" in frame and "rect 160.0 80.0" in frame,
+              frame[:200])
+        check("the low end of the range is blue",
+              "rect 160.0 400.0 158.0 158.0 28 90 200 0.0" in frame, frame[:200])
+        check("the high end of the range is red",
+              "rect 480.0 80.0 158.0 158.0 200 45 40 0.0" in frame, frame[:200])
+        check("the middle of the range is near-white",
+              "rect 320.0 240.0 158.0 158.0 242 242 242 0.0" in frame, frame[:200])
+        check("every cell of the 3x3 grid is emitted",
+              sum(1 for L in frame.split("\n") if L.startswith("rect ")) == 9,
+              str(sum(1 for L in frame.split("\n")
+                      if L.startswith("rect "))))
+        page.evaluate("window.gfxShow(true)")
+        page.wait_for_timeout(300)
+        cells = page.evaluate(
+            """() => {
+                var cv = document.getElementById('gfx-canvas');
+                var d = cv.getContext('2d')
+                        .getImageData(0, 0, cv.width, cv.height).data;
+                var bl = [0, 0, 0], rd = [0, 0, 0], nb = 0, nr = 0;
+                for (var i = 0; i < d.length; i += 4) {
+                  var r = d[i], g = d[i + 1], b = d[i + 2];
+                  var x = (i / 4) % cv.width, y = Math.floor((i / 4) / cv.width);
+                  if (r < 80 && g > 60 && g < 130 && b > 150) {
+                    nb++; bl[0] += x; bl[1] += y;
+                  } else if (r > 150 && g < 90 && b < 90) {
+                    nr++; rd[0] += x; rd[1] += y;
+                  }
+                }
+                return {nblue: nb, nred: nr,
+                        bx: nb ? bl[0] / nb : -1, by: nb ? bl[1] / nb : -1,
+                        rx: nr ? rd[0] / nr : -1, ry: nr ? rd[1] / nr : -1};
+            }""")
+        check("the page filled the low-end cell (a filled square, not an outline)",
+              cells["nblue"] > 500, str(cells))
+        check("the page filled the high-end cell",
+              cells["nred"] > 500, str(cells))
+        # canvas y grows downward and the blue cell is the FIRST matrix
+        # row, so its centroid must sit above the red cell's
+        check("the first matrix row is drawn on top (blue above red)",
+              cells["by"] < cells["ry"], str(cells))
+        check("the columns run left to right (blue left of red)",
+              cells["bx"] < cells["rx"], str(cells))
+        page.evaluate("window.gfxShow(false)")
+
         print("gfxmods:")
         # the library modules the animation examples import alongside
         # graphics: util and timex.  Neither was in the webasm FS, so an
@@ -1450,7 +1533,7 @@ def main():
         sys.exit(1)
     print("PASS: page test (boot/autosave/input editor/input file/"
           "open/tabcomp/keys/nopol/gfxrender/gfxpane/gfxweb/gfxexamine/"
-          "gfxplot3d/gfxplot3dc/gfxmesh/gfxloop/gxfdmp/gfxclick/gfxmods/modcomp/methodcomp/runswitch)")
+          "gfxplot3d/gfxplot3dc/gfxmesh/gfxloop/gxfdmp/gfxclick/gfxmatrix/gfxmods/modcomp/methodcomp/runswitch)")
 
 
 if __name__ == "__main__":

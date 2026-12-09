@@ -144,8 +144,21 @@ window() = Win =>
     ( Cur != 0 -> Win = Cur
     ; Win = window(def_w(), def_h(), "picat graphics") ).
 
+% the active window under this title, or window the default one under it.
+% graphics.pi's window/1 REUSES the window that is already up and only
+% builds a new one when there is none -- which is what lets a program do
+% window(300,200) once and then call matrix()/show()/etc. without each of
+% them throwing the geometry away.  Recreating here instead would silently
+% reset every window(300,200) back to the default size the first time a
+% predicate that names a title ran, so this matches the native rather
+% than the tempting one-liner.
 window(Title) = Win =>
-    Win = window(def_w(), def_h(), Title).
+    Cur = get(get_global_map(), gfx_last_win, 0),
+    ( Cur != 0 ->
+          Win = Cur
+    ;
+          Win = window(def_w(), def_h(), Title)
+    ).
 
 % the active window, 0 if none
 winexists() = Win =>
@@ -247,6 +260,35 @@ text(X, Y, Str, Scale) =>
                            cg = Win.get(colg), cb = Win.get(colb),
                            x = X, y = Y, s = Scale, str = Str])),
     put(get_global_map(), gfx_last_win, Win).
+
+% ---------- the matrix ----------
+%
+% render any matrix as a centered grid of colored cells.  graphics.pi
+% hands the grid to the 3D scene as one quad per cell; here the same
+% layout is emitted as filled rect commands on the 2D canvas, because
+% that is what the programs drawing a matrix actually show -- a heatmap,
+% read straight off, from above.  The primitive REPLACES the one at the
+% current z layer rather than adding to it, which is what lets an
+% animation call matrix() every frame with a fresh grid.
+
+matrix(M) =>
+    matrix(M, new_map()).
+
+matrix(M, Opts) =>
+    Win = window(get(Opts, title, "picat graphics")),
+    gfx_poll(Win),
+    P = new_map([kind = 'matrix', m = M]),
+    Z = Win.get(zcur),
+    Scene = [Q : Q in Win.get(scene),
+             not (Q.get(kind) == 'matrix', Q.get(zlayer) == Z)],
+    put(Win, scene, Scene),
+    add_prim(Win, P),
+    put(get_global_map(), gfx_last_win, Win),
+    gfx_emit(Win),
+    Wait = get(Opts, wait, 0),
+    if Wait != 0 then
+        wait_key(Wait)
+    end.
 
 % ---------- the meshes and the items ----------
 %
@@ -702,13 +744,17 @@ gfx_prim_lines(Win, [P | Prims]) =
     gfx_append(gfx_prim_lines_one(Win, P), gfx_prim_lines(Win, Prims)).
 
 % one primitive -> the command lines it stands for.  An item expands
-% against the mesh registry and can need several; everything else is
-% exactly one.  The window comes along because the registry lives on it
+% against the mesh registry and a matrix against its own layout, and
+% either can need several; everything else is exactly one.  The window
+% comes along because both registries live on it
 gfx_prim_lines_one(Win, P) = Ls =>
-    ( P.get(kind) == 'item' ->
+    K = P.get(kind),
+    ( K == 'item' ->
           Ls = gfx_item_lines(Win, P)
+    ; K == 'matrix' ->
+          Ls = gfx_matrix_lines(Win, P)
     ;
-          Ls = [gfx_kind_line(P.get(kind), P)]
+          Ls = [gfx_kind_line(K, P)]
     ).
 
 % concatenate two lists (the builtin append/3 is nondet; this is not).
@@ -828,6 +874,115 @@ gfx_seg_line(P1, P2, R, G, B, Z, Wd) = L =>
         ++ to_string(P2[1]) ++ " " ++ to_string(P2[2]) ++ " "
         ++ to_string(Wd) ++ " " ++ to_string(R) ++ " " ++ to_string(G)
         ++ " " ++ to_string(B) ++ " " ++ to_string(Z).
+
+% ---------- the matrix grid ----------
+%
+% One filled rect per cell, centred, in window pixel coordinates with y
+% up -- the layout graphics.pi's draw_matrix_prim computes for its quads,
+% so the two agree cell for cell.  The first matrix row is the TOP row:
+% R = 1 takes the largest y.  A cell is a square of side C - 2*Gap centred
+% on its midpoint, which is the native quad's full side (it draws
+% half-sizes).  Numeric cells take the 3-stop ramp over the matrix's
+% numeric range; any other term takes a stable palette color, so the same
+% symbol keeps its color for as long as the window lives.
+
+gfx_matrix_lines(Win, P) = Ls =>
+    M = P.get(m),
+    Rows = max(1, M.length),
+    Cols = max(1, gfx_mat_cols(M, 1, M.length, 0)),
+    [Min, Max] = gfx_mat_range(M, Rows),
+    Wd = Win.get(w) * 1.0,
+    Ht = Win.get(h) * 1.0,
+    % floor, not //: the window stores w and h as floats (window/3 builds
+    % them with * 1.0) and Picat's integer division rejects a float with
+    % type_error(integer, 300.0), which would take the whole frame down
+    C = max(1, min(floor(Wd / Rows), floor(Ht / Cols))),
+    X0 = (Wd - Cols * C) / 2.0,
+    Y0 = (Ht - Rows * C) / 2.0,
+    Gap = cond(C < 16, 0.0, 1.0),
+    Side = C - 2 * Gap,
+    Z = P.get(zlayer),
+    % Win is bound outside the comprehension, so every cell of one frame
+    % shares one symbol palette; put/3 mutates a bound map in place, so
+    % the cache does carry from cell to cell (verified, not assumed)
+    Ls = [ gfx_mat_cell(M[R, J], X0 + (J - 0.5) * C,
+                        Y0 + (Rows - R + 0.5) * C, Side, Z, Min, Max, Win)
+           : R in 1..Rows, J in 1..M[R].length ].
+
+% one cell -> its rect command.  The row's own length decides how many
+% cells it contributes, so ragged rows are handled without padding
+gfx_mat_cell(V, X, Y, Side, Z, Min, Max, Win) = L =>
+    [R, G, B] = gfx_mat_color(Win, V, Min, Max),
+    L = "rect " ++ to_string(X) ++ " " ++ to_string(Y) ++ " "
+        ++ to_string(Side) ++ " " ++ to_string(Side) ++ " "
+        ++ to_string(R) ++ " " ++ to_string(G) ++ " " ++ to_string(B)
+        ++ " " ++ to_string(Z).
+
+% the widest row: the column count the grid is laid out for
+gfx_mat_cols(M, I, Rows, Acc) = Cols =>
+    if I > Rows then
+        Cols = Acc
+    else
+        Cols = gfx_mat_cols(M, I + 1, Rows, max(Acc, M[I].length))
+    end.
+
+% the min/max over the NUMERIC cells; a matrix with no numbers at all
+% gets [0, 0], which mat_ramp reads as "everything mid-ramp"
+gfx_mat_range(M, Rows) = [Min, Max] =>
+    A = new_array(2),
+    A[1] := 0,
+    A[2] := 0,
+    Seen = new_array(1),
+    Seen[1] := 0,
+    foreach (R in 1..Rows)
+        RL = M[R].length,
+        foreach (J in 1..RL)
+            V = M[R, J],
+            if number(V) then
+                if Seen[1] =:= 0 then
+                    A[1] := V,
+                    A[2] := V,
+                    Seen[1] := 1
+                else
+                    if V < A[1] then
+                        A[1] := V
+                    end,
+                    if V > A[2] then
+                        A[2] := V
+                    end
+                end
+            end
+        end
+    end,
+    Min = A[1],
+    Max = A[2].
+
+% the cell color: numbers take the ramp, anything else the palette
+gfx_mat_color(Win, V, Min, Max) = RGB =>
+    if number(V) then
+        RGB = gfx_mat_ramp(V, Min, Max)
+    else
+        RGB = mat_pal(Win, V)
+    end.
+
+% the 3-stop ramp: blue (28,90,200) at the low end, near-white
+% (242,242,242) at the middle, red (200,45,40) at the high end, linear
+% in between.  graphics.pi's mat_ramp, unchanged
+gfx_mat_ramp(V, Min, Max) = RGB =>
+    if Max > Min then
+        T = (V - Min) / (Max - Min)
+    else
+        T = 0.5
+    end,
+    if T < 0.5 then
+        F = T * 2.0,
+        RGB = [round(28 + (242 - 28) * F), round(90 + (242 - 90) * F),
+               round(200 + (242 - 200) * F)]
+    else
+        F = (T - 0.5) * 2.0,
+        RGB = [round(242 + (200 - 242) * F), round(242 + (45 - 242) * F),
+               round(242 + (40 - 242) * F)]
+    end.
 
 % join a list of strings with a separator (Picat has no concat/2)
 gfx_join([], _) = "".
