@@ -43,6 +43,23 @@ def_h = 480.
 z2min = 0.05.
 z2max = 100.0.
 
+% the 3D orbit camera defaults (the webasm 3D backend, increment 4 step
+% 3): the same values as gl3d -- a vertical fov of 60 degrees (the focal
+% factor fov_f = 1/tan(30 deg)), near 0.5, far 100, the orbit distance
+% 10.  The drag orbits the camera at 0.5 deg/pixel with the pitch
+% clamped to +-89 (so the scene never flips over); the wheel zooms the
+% orbit distance, clamped to 1..200 (the scene can neither be entered
+% nor lost).  These mirror gl3d's dflt_fov_f/dflt_near/dflt_far/
+% dflt_dist and the gl3d_poll orbit/zoom clamps
+d3_fov_f = 1.7320508075688774.
+d3_near = 0.5.
+d3_far = 100.0.
+d3_dist = 10.0.
+d3_yawrate = 0.5.
+d3_pitchmax = 89.0.
+d3_distmin = 1.0.
+d3_distmax = 200.0.
+
 % the text palette (the named colors -> rgb); identical to graphics.pi's
 % color_table() so color('red') and friends mean the same in both
 color_table() = T =>
@@ -77,7 +94,14 @@ window(W, H, Title) = Win =>
                    % pixels->scene conversion of the pan/zoom), the 2D
                    % mode flag and the quit flag
                    panx = 0.0, pany = 0.0, zoomf = 1.0, fit = 0,
-                   basew = W * 1.0, mode2d = 0, quit = 0]),
+                   basew = W * 1.0, mode2d = 0, quit = 0,
+                   % the 3D orbit camera + the 3D point cloud (the
+                   % webasm 3D backend, increment 4 step 3): the
+                   % yaw/pitch/dist, the projection, the collected
+                   % points and the 3D mode flag
+                   yaw = 0.0, pitch = 0.0, dist = d3_dist(),
+                   fov_f = d3_fov_f(), near3 = d3_near(),
+                   far3 = d3_far(), points3d = [], mode3d = 0]),
     put(get_global_map(), gfx_last_win, Win),
     Win = Win.
 
@@ -849,6 +873,281 @@ gfx_do_autofit(Win, ClickSeq, ClickBtn) =>
         if ClickBtn == 3 then
             put(Win, fit, 1), put(Win, panx, 0.0),
             put(Win, pany, 0.0), put(Win, zoomf, 1.0)
+        else
+            true
+        end,
+        put(Win, last_clickseq, ClickSeq)
+    else
+        true
+    end.
+
+% ---------- the 3D orbit camera + the plot3d ----------
+%
+% The webasm 3D backend (increment 4 step 3): the orbiting perspective
+% camera + the one-call 3D point plot.  The native graphics.pi renders
+% plot3d as lit sphere meshes through the OpenGL pipeline (gl3d); here
+% the scene is a POINT CLOUD (the positions, the colors, the radius)
+% that gfx_emit_3d serializes to the /gfx_3d channel and the page's
+% WebGL renderer draws as instanced lit spheres -- the same unit UV
+% sphere (16 longitudes x 12 bands, smooth normals) gl3d compiles.  The
+% camera mirrors gl3d: the model-view is T(0,0,-dist)*RotX(pitch)*
+% RotY(yaw), the projection a vertical-fov-60 perspective frustum (the
+% page builds the matrices from the camera the library sends).
+
+% set the orbit camera (degrees, the distance); examination()'s drag
+% orbits these exactly as gl3d_poll does (0.5 deg/pixel, pitch +-89)
+gfx_set_camera(Win, Yaw, Pitch, Dist) =>
+    put(Win, yaw, Yaw * 1.0), put(Win, pitch, Pitch * 1.0),
+    put(Win, dist, Dist * 1.0).
+
+% the current orbit camera
+gfx_camera(Win) = [Yaw, Pitch, Dist] =>
+    [Yaw, Pitch, Dist] = [Win.get(yaw, 0.0), Win.get(pitch, 0.0),
+                          Win.get(dist, d3_dist())].
+
+% ---------- the one-call 3D point plot ----------
+
+% the shared setup: a fresh scene + point cloud, the orbit camera at the
+% pleasant start angle, the data normalized into the world box (centered
+% per axis, scaled uniformly so the cloud keeps its shape and the
+% largest extent fills the box) -- graphics.plot3d_open
+plot3d_open(Win, X, Y, Z) = [Xc, Yc, Zc, F, N] =>
+    put(Win, scene, []),
+    put(Win, points3d, []),
+    put(Win, mode3d, 1),
+    gfx_set_camera(Win, 30.0, 20.0, 22.0),
+    Xmin = min(X), Xmax = max(X),
+    Ymin = min(Y), Ymax = max(Y),
+    Zmin = min(Z), Zmax = max(Z),
+    Xc = (Xmin + Xmax) / 2,
+    Yc = (Ymin + Ymax) / 2,
+    Zc = (Zmin + Zmax) / 2,
+    Half = max([Xmax - Xmin, Ymax - Ymin, Zmax - Zmin]) / 2,
+    if Half > 1.0e-12 then
+        F = 4.0 / Half
+    else
+        F = 1.0
+    end,
+    N = X.length.
+
+% the sphere half-size: shrinks with the point count so a dense cloud
+% stays readable -- graphics.plot3d_size
+plot3d_size(N, Opts) = Size =>
+    Size = get(Opts, size,
+               cond(N > 1000, 0.12, cond(N > 200, 0.2,
+                    cond(N > 50, 0.3, 0.45)))).
+
+% the point-cloud ramp: a 4-stop jet-like scale, blue (low) -> cyan ->
+% green -> yellow -> red (high), no white middle -- graphics.plot3d_ramp
+plot3d_ramp(T) = RGB =>
+    Stops = [[30, 60, 200], [30, 190, 210], [40, 180, 60],
+             [220, 190, 30], [210, 40, 40]],
+    Tc = cond(T < 0.0, 0.0, cond(T > 1.0, 1.0, T)),
+    F = Tc * 4.0,
+    K = min(3, floor(F)),
+    Frac = F - K,
+    A = Stops[K + 1],
+    B = Stops[K + 2],
+    RGB = [round(A[1] + (B[1] - A[1]) * Frac),
+           round(A[2] + (B[2] - A[2]) * Frac),
+           round(A[3] + (B[3] - A[3]) * Frac)].
+
+% plot3d(X, Y, Z, Opts): the z-height coloring -- the points collected
+% as a cloud (the normalized position, the ramp color by z, the sphere
+% radius), then plot3d_loop shows one frame + the interactive
+% examination.  The map(Opts) guard keeps this form apart from the
+% explicit-color form (plot3d/5) below
+plot3d(X, Y, Z, Opts), map(Opts) =>
+    Win = window(get(Opts, title, "picat graphics")),
+    [Xc, Yc, Zc, F, N] = plot3d_open(Win, X, Y, Z),
+    Size = plot3d_size(N, Opts),
+    Zmin = min(Z), Zmax = max(Z),
+    Zr = Zmax - Zmin,
+    Pts = [ plot3d_pt(X[I], Y[I], Z[I], Xc, Yc, Zc, F, Zmin, Zr, Size)
+            : I in 1..N ],
+    put(Win, points3d, Pts),
+    plot3d_loop(Win, Opts).
+
+% one cloud point: the normalized position + the ramp color by z + the
+% radius -- [Px, Py, Pz, R, G, B, Size]
+plot3d_pt(Xi, Yi, Zi, Xc, Yc, Zc, F, Zmin, Zr, Size) = P =>
+    Px = (Xi - Xc) * F,
+    Py = (Yi - Yc) * F,
+    Pz = (Zi - Zc) * F,
+    ( Zr > 1.0e-12 -> Ti = (Zi - Zmin) / Zr ; Ti = 0.5 ),
+    [R, G, B] = plot3d_ramp(Ti),
+    P = [Px, Py, Pz, R, G, B, Size].
+
+% the shared tail: re-store, emit the cloud + the camera, raise the
+% pane, then the interactive examination unless Opts says otherwise
+plot3d_loop(Win, Opts) =>
+    put(get_global_map(), gfx_last_win, Win),
+    gfx_emit_3d(Win),
+    bp.gfx_show,
+    if get(Opts, interactive, 1) != 0 then
+        examination()
+    else
+        true
+    end.
+
+% ---------- the /gfx_3d channel ----------
+%
+% The 3D scene to the page: a camera line then one point line per cloud
+% point.  The page's WebGL renderer reads it, builds the perspective
+% frustum + the orbit model-view (T(0,0,-dist)*RotX(pitch)*RotY(yaw))
+% and draws the points as instanced lit spheres (the unit UV sphere the
+% same as gl3d compiles).  Space-separated fields like /gfx_frame; the
+% camera carries the whole projection so the page needs no scene-size
+% assumption:
+%
+%   cam YAW PITCH DIST FOV_F NEAR FAR
+%   pt  PX PY PZ  R G B  SIZE
+
+gfx_emit_3d(Win) =>
+    gfx_emit_3d_to(Win, "/gfx_3d").
+
+% the 3D scene to an explicit path (a test points it under scratch/; the
+% native interpreter cannot write to /, and the webasm page reads /gfx_3d)
+gfx_emit_3d_to(Win, Path) =>
+    Txt = gfx_3d_text(Win),
+    Fd = open(Path, write),
+    write_byte(Fd, [ord(C) : C in Txt]),
+    close(Fd).
+
+% the /gfx_3d command stream: the camera line then one point line per
+% cloud point
+gfx_3d_text(Win) = Txt =>
+    Cam = "cam " ++ to_string(Win.get(yaw, 0.0)) ++ " "
+          ++ to_string(Win.get(pitch, 0.0)) ++ " "
+          ++ to_string(Win.get(dist, d3_dist())) ++ " "
+          ++ to_string(Win.get(fov_f, d3_fov_f())) ++ " "
+          ++ to_string(Win.get(near3, d3_near())) ++ " "
+          ++ to_string(Win.get(far3, d3_far())),
+    Pts = Win.get(points3d, []),
+    Txt = gfx_join([Cam | [gfx_pt_line(P) : P in Pts]], "\n").
+
+gfx_pt_line(P) = L =>
+    L = "pt " ++ to_string(P[1]) ++ " " ++ to_string(P[2]) ++ " "
+        ++ to_string(P[3]) ++ " " ++ to_string(P[4]) ++ " "
+        ++ to_string(P[5]) ++ " " ++ to_string(P[6]) ++ " "
+        ++ to_string(P[7]).
+
+% ---------- the 3D examination ----------
+%
+% examination(): the 3D scene examination -- the orbiting perspective
+% camera + a blocking loop of poll / emit / sleep until esc/q ends it.
+% The drag ROTATES the camera (yaw/pitch, exactly as gl3d_poll), the
+% wheel ZOOMS the orbit distance (clamped 1..200), a RIGHT-CLICK resets
+% the camera to the default start (30, 20, the current distance) and
+% esc/q quits.  The webasm counterpart of graphics.examination(); the
+% page's run mechanism awaits the loop through the Asyncify yield in
+% bp.gfx_sleep, so the run reports its true end.
+
+examination() =>
+    Win = window(),
+    % start fresh: esc/q in an earlier loop left the quit flag set
+    put(Win, quit, 0),
+    put(Win, mode3d, 1),
+    put(get_global_map(), gfx_last_win, Win),
+    % raise the graphics pane so the examination is visible while it runs
+    bp.gfx_show,
+    % baseline the events (as examine2d): respond only to input arriving
+    % while the loop runs, not input left over from an earlier run
+    gfx_prime(Win),
+    while (not gfx_quit(Win))
+        gfx_poll3d(Win),
+        if gfx_quit(Win) then
+            true
+        else
+            gfx_emit_3d(Win),
+            bp.gfx_sleep(16)
+        end
+    end,
+    % re-store the loop's mutated handle: the global map keeps a deep
+    % copy (a snapshot), so the camera turns survive it
+    put(get_global_map(), gfx_last_win, Win).
+
+% gfx_poll3d(Win): read the /gfx_events snapshot and apply the 3D
+% gestures (the orbit, the distance zoom, the quit, the camera reset).
+% As gfx_poll: one field per line via read_file_lines + to_int (a
+% negative field would split under read_file_tokens).  A missing or
+% short file is silently ignored
+gfx_poll3d(Win) =>
+    catch( ( Ls = read_file_lines("/gfx_events"),
+              ( Ls.length >= 8 ->
+                    gfx_apply3d(Win, [to_int(L) : L in Ls])
+              ; true ) ),
+            _, true ).
+
+% the 3D gesture application.  F = [mouseX mouseY buttons wheel keySeq
+% lastKey clickSeq clickBtn], the same snapshot gfx_apply reads
+gfx_apply3d(Win, F) =>
+    [Mx, My, Btn, Wheel, KeySeq, LastKey, ClickSeq, ClickBtn] = F,
+    gfx_do_orbit(Win, Mx, My, Btn),
+    gfx_do_zoom3d(Win, Wheel),
+    gfx_do_quit(Win, KeySeq, LastKey),
+    gfx_do_reset3d(Win, ClickSeq, ClickBtn).
+
+% the orbit: while a button is held, turn the camera by the pointer's
+% movement since the last poll (0.5 deg/pixel, pitch clamped +-89 so the
+% scene never flips over); a fresh press anchors the reference first so
+% the press itself does not turn the view
+gfx_do_orbit(Win, Mx, My, Btn) =>
+    PB = Win.get(prev_buttons, 0),
+    LMX = Win.get(last_mx, 0), LMY = Win.get(last_my, 0),
+    ( (PB == 0, Btn != 0) ->
+          true
+    ; Btn != 0 ->
+          put(Win, yaw, Win.get(yaw, 0.0) + (Mx - LMX) * d3_yawrate()),
+          P = Win.get(pitch, 0.0) + (My - LMY) * d3_yawrate(),
+          if P > d3_pitchmax() then
+              put(Win, pitch, d3_pitchmax())
+          elseif P < 0.0 - d3_pitchmax() then
+              put(Win, pitch, 0.0 - d3_pitchmax())
+          else
+              put(Win, pitch, P)
+          end
+    ; true ),
+    put(Win, last_mx, Mx), put(Win, last_my, My),
+    put(Win, prev_buttons, Btn).
+
+% the distance zoom: one notch per 100 of accumulated wheel (up = in,
+% down = out), the sub-100 remainder carrying to the next poll so a slow
+% scroll still zooms
+gfx_do_zoom3d(Win, Wheel) =>
+    LW = Win.get(last_wheel, 0),
+    Dz = Wheel - LW,
+    N = floor(abs(Dz) / 100.0),
+    ( N >= 1 ->
+          foreach (I in 1..N)
+              gfx_wheel_zoom3d(Win, cond(Dz < 0, 1, 0 - 1))
+          end
+    ; true ),
+    put(Win, last_wheel, LW + N * cond(Dz > 0, 100, 0 - 100)).
+
+% one wheel notch: Dir 1 zooms in (the camera closes in, dist x 0.9),
+% -1 zooms out (dist / 0.9); multiplicative so the step scales with the
+% distance, clamped so the scene can neither be entered nor lost --
+% gl3d_wheel_zoom
+gfx_wheel_zoom3d(Win, Dir) =>
+    Dold = Win.get(dist, d3_dist()),
+    ( Dir == 1 -> Dn = Dold * 0.9 ; Dn = Dold / 0.9 ),
+    if Dn < d3_distmin() then
+        put(Win, dist, d3_distmin())
+    elseif Dn > d3_distmax() then
+        put(Win, dist, d3_distmax())
+    else
+        put(Win, dist, Dn)
+    end.
+
+% the camera reset: a right-click (button 3) with no drag resets the
+% camera to the default start (30, 20, the current distance) -- the
+% angle examination() begins from (the orbit camera has no fit box)
+gfx_do_reset3d(Win, ClickSeq, ClickBtn) =>
+    LCS = Win.get(last_clickseq, 0),
+    if ClickSeq != LCS then
+        if ClickBtn == 3 then
+            gfx_set_camera(Win, 30.0, 20.0, Win.get(dist, d3_dist()))
         else
             true
         end,
