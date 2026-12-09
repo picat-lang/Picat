@@ -887,13 +887,16 @@ def main():
 
         print("gfxmesh:")
         # the mesh/item primitive family, end to end: a user program
-        # drawing a clock face (a disc mesh) and a hand (a poly mesh
-        # turned 90 deg) through mesh()/item().  The bare (id-first)
-        # forms are used consistently -- the global map keeps a deep copy
-        # of the window, so mixing a window-first mesh with an id-first
-        # item would lose the mesh registry.  The top view renders them
-        # on the 2D canvas: the disc as a disc, the poly as the filled
-        # polygon the library scaled and turned.
+        # drawing a clock face (a disc mesh), a hand (a poly mesh turned
+        # 90 deg) and a wire cube (a wire_cube mesh) through mesh()/
+        # item().  The bare (id-first) forms are used consistently -- the
+        # global map keeps a deep copy of the window, so mixing a
+        # window-first mesh with an id-first item would lose the mesh
+        # registry.  The top view renders them on the 2D canvas: the disc
+        # as a disc, the poly as the filled polygon the library scaled
+        # and turned, and the wire cube as the square outline its two
+        # z-squares and vertical edges project to from above (four
+        # stroked line segments, no fill).
         page.click("#mode-src")
         page.fill("#argsbox", "")
         page.fill("#editor",
@@ -905,8 +908,10 @@ def main():
                   "    Face = mesh('disc', 1.0),\n"
                   "    Hand = mesh('poly', [[0.0, -0.08], [1.0, 0.0],"
                   " [0.0, 0.08]]),\n"
+                  "    Box = mesh('wire_cube', 1.0),\n"
                   "    _ = item(Face, 150.0, 100.0, 0.0, 80.0),\n"
                   "    _ = item(Hand, 150.0, 100.0, 0.0, 60.0, 90.0),\n"
+                  "    _ = item(Box, 40.0, 40.0, 0.0, 20.0),\n"
                   "    show(),\n"
                   "    println(\"clock drawn\").\n")
         page.click("#run")
@@ -924,6 +929,13 @@ def main():
         check("/gfx_frame carries the poly mesh turned 90 deg",
               "poly 40 40 50 0.0 3 154.8 100.0 150.0 160.0 145.2 100.0"
               in frame, frame[:160])
+        for seg in ("line 20.0 20.0 60.0 20.0 1 40 40 50 0.0",
+                    "line 60.0 20.0 60.0 60.0 1 40 40 50 0.0",
+                    "line 60.0 60.0 20.0 60.0 1 40 40 50 0.0",
+                    "line 20.0 60.0 20.0 20.0 1 40 40 50 0.0"):
+            check("/gfx_frame carries the wire_cube's side " + seg.split()[1]
+                  + " " + seg.split()[2] + " -> " + seg.split()[3]
+                  + " " + seg.split()[4], seg in frame, frame[:200])
         page.evaluate("window.gfxShow(true)")
         page.wait_for_timeout(300)
         stats = page.evaluate(
@@ -943,6 +955,35 @@ def main():
               stats[0] > 1000, str(stats))
         check("the canvas kept its background around the mesh",
               stats[1] > 1000, str(stats))
+        # the wire cube's box is the only thing left of the disc (scene
+        # x 20..60, the disc starts at x 70), so the dark pixels inside
+        # its projected box can only be its stroked outline -- and the
+        # box is mostly background, which is what makes it a WIREFRAME
+        # rather than a filled square
+        wire = page.evaluate(
+            """() => {
+                var cv = document.getElementById('gfx-canvas');
+                var CW = cv.width, CH = cv.height;
+                var s = Math.min(CW / 300.0, CH / 200.0);
+                var ox = (CW - 300.0 * s) / 2, oy = (CH - 200.0 * s) / 2;
+                var x0 = Math.floor(ox + 20.0 * s), x1 = Math.ceil(ox + 60.0 * s);
+                var y0 = Math.floor(oy + (200.0 - 60.0) * s);
+                var y1 = Math.ceil(oy + (200.0 - 20.0) * s);
+                var d = cv.getContext('2d')
+                        .getImageData(x0, y0, x1 - x0, y1 - y0).data;
+                var dark = 0, light = 0, n = 0;
+                for (var i = 0; i < d.length; i += 4) {
+                  n++;
+                  if (d[i] + d[i + 1] + d[i + 2] < 300) dark++;
+                  else if (d[i] > 230 && d[i + 1] > 230 && d[i + 2] > 230)
+                    light++;
+                }
+                return [CW, CH, s, n, dark, light];
+            }""")
+        check("the page stroked the wire_cube's outline onto the canvas",
+              wire[4] > 20, str(wire))
+        check("the wire_cube stayed a wireframe (its box is not filled)",
+              wire[5] * 4 > wire[4], str(wire))
         page.evaluate("window.gfxShow(false)")
 
         print("modcomp:")

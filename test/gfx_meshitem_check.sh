@@ -10,14 +10,18 @@
 # into the 2D command its mesh stands for: a 'disc' (and a 'sphere',
 # whose silhouette from above is its equator) is a disc of radius
 # Size*S, a 'square' is the square spanning [-Size, Size] scaled by S and
-# turned by A, and a 'poly' is its unit-space vertex pairs scaled by S
-# and turned by A.  The expansion happens when the scene is serialized,
-# never when the item is added, because an animation mutates the item
-# map's rotation every frame and re-serializes.
+# turned by A, a 'poly' is its unit-space vertex pairs scaled by S and
+# turned by A, and a 'wire_cube' is the square outline -- the top view of
+# the native mesh (two z-squares walked around the perimeter plus the
+# four vertical edges) is four line segments, because the two squares
+# coincide from above and the verticals collapse to the corners.  The
+# expansion happens when the scene is serialized, never when the item is
+# added, because an animation mutates the item map's rotation every frame
+# and re-serializes.
 #
 # This check exercises the Picat side directly (the native interpreter
 # loads gfx_web from lib2): the mesh registry and its id counting, the
-# color baking, all four mesh kinds, the scale and the z-rotation, the
+# color baking, all five mesh kinds, the scale and the z-rotation, the
 # per-frame mutation, the id-first and window-first item forms, and the
 # explicit-window state family (color/width/setz/clear/winsize/winclose)
 # that the frame-loop animations use.  The end-to-end rendering -- the
@@ -74,6 +78,29 @@ main =>
     Wg = winexists(),
     println("--- id-first ---"),
     println(gfx_frame_text(Wg)),
+    % --- the wire cube: the top view of the native mesh (two z-squares
+    %     walked around the perimeter plus the four vertical edges) is
+    %     the square outline, four line segments at the window's current
+    %     line width, scaled by S and turned by A
+    W4 = window(300, 200),
+    color(W4, [46, 204, 113]),
+    width(W4, 2),
+    Cube = mesh(W4, 'wire_cube', 10.0),
+    _ = item(W4, Cube, 100.0, 100.0, 0.0, 1.0, 0.0),
+    println("--- wire a=0 s=1 ---"),
+    println(gfx_frame_text(W4)),
+    W5 = window(300, 200),
+    color(W5, [230, 126, 34]),
+    Cube2 = mesh(W5, 'wire_cube', 10.0),
+    _ = item(W5, Cube2, 100.0, 100.0, 0.0, 2.0, 0.0),
+    println("--- wire a=0 s=2 ---"),
+    println(gfx_frame_text(W5)),
+    W6 = window(300, 200),
+    color(W6, [52, 152, 219]),
+    Cube3 = mesh(W6, 'wire_cube', 10.0),
+    _ = item(W6, Cube3, 100.0, 100.0, 0.0, 1.0, 45.0),
+    println("--- wire a=45 ---"),
+    println(gfx_frame_text(W6)),
     % --- the explicit-window state family the animations drive, and
     %     clearwindow: the scene clear that clear(Win) cannot be, since
     %     clear/1 is the builtin that empties a map.  It empties the
@@ -111,6 +138,15 @@ chk() {  # chk <substring> <description>
         fail=1
     fi
 }
+chkcount() {  # chkcount <substring> <expected count> <description>
+    n=$(grep -cF "$1" "$OUT")
+    if [ "$n" -eq "$2" ]; then
+        echo "  ok: $3"
+    else
+        echo "  FAIL: $3 (expected $2 lines containing '$1', got $n)"
+        fail=1
+    fi
+}
 chk "ids=[1,2,3,4]"              "the mesh ids count up from 1"
 chk "winsize=[300.0,200.0]"         "the explicit-window winsize/1"
 chk "disc 100.0 100.0 50.0 231 76 60 0.0" "a disc item: the radius is Size*S and the color baked in"
@@ -120,6 +156,13 @@ chk "disc 200.0 100.0 10.0 231 76 60 0.0" "a sphere item seen from above: its si
 chk "poly 231 76 60 0.0 3 100.0 96.0 140.0 100.0 100.0 104.0" "mutating the item's rotation re-shapes it on re-serialize"
 chk "disc 10.0 10.0 2.0 204 0 0 0.0" "the id-first item/4 defaults the scale to 1 (r = 2)"
 chk "disc 20.0 20.0 6.0 204 0 0 0.0" "the id-first item/5 takes the scale (r = 6)"
+chk "line 90.0 90.0 110.0 90.0 2 46 204 113 0.0" "a wire_cube item: the first side of the square outline, at the window's line width"
+chk "line 110.0 90.0 110.0 110.0 2 46 204 113 0.0" "a wire_cube item: the second side"
+chk "line 110.0 110.0 90.0 110.0 2 46 204 113 0.0" "a wire_cube item: the third side"
+chk "line 90.0 110.0 90.0 90.0 2 46 204 113 0.0" "a wire_cube item: the fourth side, closed back onto the first"
+chk "line 80.0 80.0 120.0 80.0 1 230 126 34 0.0" "a wire_cube item scales by S (Size 10, S 2 -> a +-20 box)"
+chk "line 80.0 120.0 80.0 80.0 1 230 126 34 0.0" "a wire_cube item's closing side, scaled too"
+chkcount "52 152 219" 4             "a turned wire_cube still emits exactly four sides"
 chk "zcur=5.0"                   "setz/1 sets the z layer"
 chk "lw=3"                       "width/1 sets the line width"
 chk "scene_before=1"             "a prim lands in the scene"

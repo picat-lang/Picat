@@ -583,72 +583,101 @@ gfx_emit_to(Win, Path) =>
     write_byte(Fd, [ord(C) : C in Txt]),
     close(Fd).
 
-% the command stream for the scene: a clear (the background) then one
-% line per primitive in insertion order.  The page re-sorts by z layer
-% (the painter), so the emission order only breaks ties within a layer.
+% the command stream for the scene: a clear (the background) then the
+% command lines of every primitive in insertion order.  A primitive
+% usually stands for one line, but an item stands for as many as its mesh
+% needs (a wire cube is four segments), so the expansion happens here and
+% the page is handed a flat stream.  The page re-sorts by z layer (the
+% painter), so the emission order only breaks ties within a layer.
 gfx_frame_text(Win) = Txt =>
     Prims = reverse(Win.get(scene)),
     Bg = "clear " ++ to_string(Win.get(bgr)) ++ " " ++ to_string(Win.get(bgg))
          ++ " " ++ to_string(Win.get(bgb)),
-    Txt = gfx_join([Bg | [gfx_prim_line(Win, P) : P in Prims]], "\n").
+    Txt = gfx_join([Bg | gfx_prim_lines(Win, Prims)], "\n").
+
+% every command line of every primitive, in insertion order
+gfx_prim_lines(_, []) = [].
+
+gfx_prim_lines(Win, [P | Prims]) =
+    gfx_append(gfx_prim_lines_one(Win, P), gfx_prim_lines(Win, Prims)).
+
+% one primitive -> the command lines it stands for.  An item expands
+% against the mesh registry and can need several; everything else is
+% exactly one.  The window comes along because the registry lives on it
+gfx_prim_lines_one(Win, P) = Ls =>
+    ( P.get(kind) == 'item' ->
+          Ls = gfx_item_lines(Win, P)
+    ;
+          Ls = [gfx_kind_line(P.get(kind), P)]
+    ).
+
+% concatenate two lists (the builtin append/3 is nondet; this is not).
+% It copies only its FIRST argument, so prepending a primitive's one to
+% four lines onto the rest of the stream stays linear overall
+gfx_append([], Ys) = Ys.
+
+gfx_append([X | Xs], Ys) = [X | gfx_append(Xs, Ys)].
 
 % the shared color+z tail of a shape command: " R G B Z"
 gfx_tail(P) = T =>
     T = " " ++ to_string(P.get(cr)) ++ " " ++ to_string(P.get(cg))
         ++ " " ++ to_string(P.get(cb)) ++ " " ++ to_string(P.get(zlayer)).
 
-% one primitive -> one command line, dispatched on its kind.  The window
-% comes along because an item is expanded against the mesh registry.
-gfx_prim_line(Win, P) = L =>
-    L = gfx_kind_line(Win, P.get(kind), P).
-
-gfx_kind_line(Win, 'rect', P) = L =>
+% one plain primitive -> its one command line, dispatched on its kind
+gfx_kind_line('rect', P) = L =>
     L = "rect " ++ to_string(P.get(x)) ++ " " ++ to_string(P.get(y))
         ++ " " ++ to_string(P.get(w)) ++ " " ++ to_string(P.get(h))
         ++ gfx_tail(P).
 
-gfx_kind_line(Win, 'disc', P) = L =>
+gfx_kind_line('disc', P) = L =>
     L = "disc " ++ to_string(P.get(x)) ++ " " ++ to_string(P.get(y))
         ++ " " ++ to_string(P.get(r)) ++ gfx_tail(P).
 
-gfx_kind_line(Win, 'line', P) = L =>
+gfx_kind_line('line', P) = L =>
     L = "line " ++ to_string(P.get(x1)) ++ " " ++ to_string(P.get(y1))
         ++ " " ++ to_string(P.get(x2)) ++ " " ++ to_string(P.get(y2))
         ++ " " ++ to_string(P.get(wd)) ++ gfx_tail(P).
 
-gfx_kind_line(Win, 'text', P) = L =>
+gfx_kind_line('text', P) = L =>
     L = "text " ++ to_string(P.get(x)) ++ " " ++ to_string(P.get(y))
         ++ " " ++ to_string(P.get(s)) ++ gfx_tail(P) ++ " " ++ P.get(str).
 
-% an item prim -> the command its mesh stands for in the top view.  The
-% view looks straight down the z axis, so a 'disc' (and a 'sphere', whose
-% silhouette from above is its equator) is a disc of radius Size*S; a
-% 'square' is the square spanning [-Size, Size] scaled by S and turned by
-% A; a 'poly' is its unit-space vertex pairs scaled by S and turned by A.
-% The turn happens HERE because an animation mutates the item's a every
-% frame and re-serializes, so the page only fills the polygon it is
-% given.  A mesh id the window never registered falls back to a unit disc
-% in the current color rather than taking the whole frame down.
-gfx_kind_line(Win, 'item', P) = L =>
+% an item prim -> the commands its mesh stands for in the top view (a
+% list, because a wire cube is several).  The view looks straight down
+% the z axis, so a 'disc' (and a 'sphere', whose silhouette from above is
+% its equator) is a disc of radius Size*S; a 'square' is the square
+% spanning [-Size, Size] scaled by S and turned by A; a 'poly' is its
+% unit-space vertex pairs scaled by S and turned by A; a 'wire_cube' is
+% the square outline.  The turn happens HERE because an animation
+% mutates the item's a every frame and re-serializes, so the page only
+% draws what it is given.  A mesh id the window never registered falls
+% back to a unit disc in the current color rather than taking the whole
+% frame down.
+gfx_item_lines(Win, P) = Ls =>
     [Kind, Size, R, G, B] = gfx_mesh_of(Win, P.get(id)),
     S = P.get(s, 1.0) * 1.0,
     X = P.get(x) * 1.0,
     Y = P.get(y) * 1.0,
     A = P.get(a, 0.0) * 1.0,
     Z = P.get(zlayer),
+    Wd = Win.get(lw, 1),
     ( Kind == 'disc' ->
-          L = gfx_disc_line(X, Y, Size * S, R, G, B, Z)
+          Ls = [gfx_disc_line(X, Y, Size * S, R, G, B, Z)]
     ; Kind == 'sphere' ->
-          L = gfx_disc_line(X, Y, Size * S, R, G, B, Z)
+          Ls = [gfx_disc_line(X, Y, Size * S, R, G, B, Z)]
     ; Kind == 'square' ->
-          L = gfx_poly_line(gfx_turn([[-Size, -Size], [Size, -Size],
-                                      [Size, Size], [-Size, Size]],
-                                     S, A, X, Y), R, G, B, Z)
+          Ls = [gfx_poly_line(gfx_turn([[-Size, -Size], [Size, -Size],
+                                       [Size, Size], [-Size, Size]],
+                                      S, A, X, Y), R, G, B, Z)]
     ; Kind == 'poly' ->
-          L = gfx_poly_line(gfx_turn(Size, S, A, X, Y), R, G, B, Z)
+          Ls = [gfx_poly_line(gfx_turn(Size, S, A, X, Y), R, G, B, Z)]
+    ; Kind == 'wire_cube' ->
+          Ls = gfx_wire_lines(gfx_turn([[-Size, -Size], [Size, -Size],
+                                       [Size, Size], [-Size, Size]],
+                                      S, A, X, Y), R, G, B, Z, Wd)
     ;
           println("gfx_web: unknown mesh kind " ++ to_string(Kind)),
-          L = gfx_disc_line(X, Y, S, R, G, B, Z)
+          Ls = [gfx_disc_line(X, Y, S, R, G, B, Z)]
     ).
 
 % the mesh an id stands for: [Kind, Size, R, G, B], or a unit disc in the
@@ -681,6 +710,23 @@ gfx_vertex(P) = T =>
 gfx_disc_line(X, Y, Rad, R, G, B, Z) = L =>
     L = "disc " ++ to_string(X) ++ " " ++ to_string(Y) ++ " "
         ++ to_string(Rad) ++ " " ++ to_string(R) ++ " " ++ to_string(G)
+        ++ " " ++ to_string(B) ++ " " ++ to_string(Z).
+
+% the top view of a wire cube.  The native mesh is two squares at
+% z = +/-Size walked around the perimeter plus the four vertical edges
+% joining them (gl3d.pi's cube_edges); seen straight down the z axis the
+% two squares coincide and the verticals collapse to the corners, so
+% what is left is the square outline: four segments walked around and
+% closed back onto the first.  V is the already scaled-and-turned corner
+% list, so the page just strokes four lines.
+gfx_wire_lines(V, R, G, B, Z, Wd) = Ls =>
+    Ls = [gfx_seg_line(V[I], V[J], R, G, B, Z, Wd) :
+          [I, J] in [[1, 2], [2, 3], [3, 4], [4, 1]]].
+
+gfx_seg_line(P1, P2, R, G, B, Z, Wd) = L =>
+    L = "line " ++ to_string(P1[1]) ++ " " ++ to_string(P1[2]) ++ " "
+        ++ to_string(P2[1]) ++ " " ++ to_string(P2[2]) ++ " "
+        ++ to_string(Wd) ++ " " ++ to_string(R) ++ " " ++ to_string(G)
         ++ " " ++ to_string(B) ++ " " ++ to_string(Z).
 
 % join a list of strings with a separator (Picat has no concat/2)
