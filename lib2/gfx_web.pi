@@ -723,12 +723,20 @@ show() =>
     gfx_emit(Win).
 
 % write the scene's command stream to the frame file (the default path;
-% gfx_emit_to/2 lets a test point it elsewhere)
+% gfx_emit_to/2 lets a test point it elsewhere).  An ORBIT window (the
+% camera/3,4 form put cam='orbit') instead goes to the 3D channel: the
+% page draws it on the WebGL canvas -- the point cloud and the scene's
+% items (spheres as instanced spheres, wire cubes as their edges), with
+% the projection the camera line carries
 gfx_emit(Win) =>
     gfx_tick(Win),
-    gfx_emit_to(Win, "/gfx_frame"),
-    gfx_emit_size(Win),
-    gfx_set_mode("2d").
+    if Win.get(cam, '') == 'orbit' then
+        gfx_emit_3d(Win)
+    else
+        gfx_emit_to(Win, "/gfx_frame"),
+        gfx_emit_size(Win),
+        gfx_set_mode("2d")
+    end.
 
 % ---------- the clock, the frame pace and the fps ----------
 %
@@ -1472,6 +1480,7 @@ autofit() =>
 camera_top() =>
     Win = window(),
     put(Win, fit, 0),
+    put(Win, cam, ''),
     put(get_global_map(), gfx_last_win, Win).
 
 % ---------- the event loop ----------
@@ -1520,7 +1529,21 @@ examine2d() =>
 % page has written one) is silently ignored
 gfx_poll(Win) =>
     catch( ( Ls = read_file_lines("/gfx_events"),
-             ( Ls.length >= 8 ->
+             ( Ls.length >= 8, Win.get(evprimed, 0) == 0 ->
+                   % FIRST read of this run: BASELINE instead of apply.
+                   % The page's event counters persist across runs while
+                   % a fresh interpreter resets the Win, and the first
+                   % snapshot a run sees carries that stale state -- a
+                   % last key from an earlier run would set the quit
+                   % flag, a stale wheel total would jump the zoom.  The
+                   % examinations prime explicitly; a frame loop never
+                   % gets the chance, so its first poll does the priming
+                   % (gfx_prime_set raises the flag).  The flat
+                   % (C -> G ; C -> G ; true) form, not a nested
+                   % if-then-else: an `if...else...end` inside the then
+                   % branch of `( -> ; )` is a syntax error here
+                   gfx_prime_set(Win, Ls)
+             ; Ls.length >= 8 ->
                    gfx_apply(Win, gfx_ev_fields(Ls))
              ; true ) ),
            _, true ).
@@ -1553,7 +1576,8 @@ gfx_prime_set(Win, Ls) =>
     put(Win, prev_buttons, to_int(Ls[3])),
     put(Win, last_wheel, to_int(Ls[4])),
     put(Win, last_keyseq, to_int(Ls[5])),
-    put(Win, last_clickseq, to_int(Ls[7])).
+    put(Win, last_clickseq, to_int(Ls[7])),
+    put(Win, evprimed, 1).
 
 % the first eight fields of the /gfx_events snapshot, as integers.  The
 % snapshot has GROWN since gfx_apply was written (clickX clickY were
@@ -1871,13 +1895,92 @@ gfx_3d_text(Win) = Txt =>
           ++ to_string(Win.get(near3, d3_near())) ++ " "
           ++ to_string(Win.get(far3, d3_far())),
     Pts = Win.get(points3d, []),
-    Txt = gfx_join([Cam | [gfx_pt_line(P) : P in Pts]], "\n").
+    Lns = [Cam] ++ [gfx_pt_line(P) : P in Pts] ++ gfx_3d_item_lines(Win),
+    Txt = gfx_join(Lns, "\n").
 
 gfx_pt_line(P) = L =>
     L = "pt " ++ to_string(P[1]) ++ " " ++ to_string(P[2]) ++ " "
         ++ to_string(P[3]) ++ " " ++ to_string(P[4]) ++ " "
         ++ to_string(P[5]) ++ " " ++ to_string(P[6]) ++ " "
         ++ to_string(P[7]).
+
+% ---------- items in the 3D scene ----------
+%
+% The world-space lines the scene's items stand for on the /gfx_3d
+% channel: a sphere (or a disc -- the same silhouette) is one pt line
+% (the page's instanced lit sphere, radius = the mesh size x the item
+% scale), a wire cube is its 12 edges as ln lines; any other mesh kind
+% has no 3D representation here (the 2D top view has one) and is
+% skipped.  The transform matches the 2D path and the native gl3d
+% translation: scale by the item's s, turn by its a about the z axis,
+% move to (x, y, z) -- the field the item map carries and gl3d reads.
+
+gfx_3d_item_lines(Win) = Ls =>
+    Ls = gfx_3d_item_lines1(Win, reverse(Win.get(scene))).
+
+gfx_3d_item_lines1(_, []) = [].
+
+gfx_3d_item_lines1(Win, [P | Prims]) =
+    gfx_append(gfx_3d_item_lines_one(Win, P),
+               gfx_3d_item_lines1(Win, Prims)).
+
+gfx_3d_item_lines_one(Win, P) = Ls =>
+    ( P.get(kind) == 'item' ->
+          [Kind, Size, R, G, B] = gfx_mesh_of(Win, P.get(id)),
+          % the else-if chain, not a disjunction in the condition: the
+          % latter misparses and leaves Ls unbound (gfx_item_lines
+          % above spells disc/sphere out the same way).  The scale
+          % arithmetic lives INSIDE the branches on purpose: a 'poly'
+          % mesh's Size is its unit-space vertex LIST, so evaluating
+          % Size * s for it is a type_error -- the three kinds below
+          % are exactly the ones whose Size is a number
+          ( Kind == 'sphere' ->
+                Ls = [gfx_pt_line([P.get(x) * 1.0, P.get(y) * 1.0,
+                                   P.get(z) * 1.0, R, G, B,
+                                   Size * P.get(s, 1.0) * 1.0])]
+          ; Kind == 'disc' ->
+                Ls = [gfx_pt_line([P.get(x) * 1.0, P.get(y) * 1.0,
+                                   P.get(z) * 1.0, R, G, B,
+                                   Size * P.get(s, 1.0) * 1.0])]
+          ; Kind == 'wire_cube' ->
+                Ls = gfx_cube3d_lines(P.get(x) * 1.0, P.get(y) * 1.0,
+                                      P.get(z) * 1.0,
+                                      Size * P.get(s, 1.0) * 1.0,
+                                      P.get(a, 0.0) * 1.0, R, G, B)
+          ;
+                % 'poly' (Size is a vertex list) and the rest have no
+                % 3D representation here (the 2D top view has one)
+                Ls = []
+          )
+    ; Ls = [] ).
+
+% the 12 edges of a wire cube of half-size H centred at (X, Y, Z),
+% turned by A degrees about the z axis: the 8 corners (the bottom
+% square at z = -H walked around, then the top square at z = +H under
+% it), the 4 + 4 square edges and the 4 verticals joining them
+gfx_cube3d_lines(X, Y, Z, H, A, R, G, B) = Ls =>
+    Th = A * math.pi / 180.0,
+    Ca = cos(Th),
+    Sa = sin(Th),
+    C = [ gfx_cube_corner(X, Y, Z, H, Ca, Sa, V) :
+          V in [[-1, -1, -1], [1, -1, -1], [1, 1, -1], [-1, 1, -1],
+                [-1, -1, 1], [1, -1, 1], [1, 1, 1], [-1, 1, 1]] ],
+    Ls = [ gfx_ln_line(C[I], C[J], R, G, B) :
+           [I, J] in [[1, 2], [2, 3], [3, 4], [4, 1],
+                      [5, 6], [6, 7], [7, 8], [8, 5],
+                      [1, 5], [2, 6], [3, 7], [4, 8]] ].
+
+gfx_cube_corner(X, Y, Z, H, Ca, Sa, V) = P =>
+    P = [X + H * (V[1] * Ca - V[2] * Sa),
+         Y + H * (V[1] * Sa + V[2] * Ca),
+         Z + H * V[3]].
+
+% one world-space line segment: "ln X1 Y1 Z1 X2 Y2 Z2 R G B"
+gfx_ln_line(P1, P2, R, G, B) = L =>
+    L = "ln " ++ to_string(P1[1]) ++ " " ++ to_string(P1[2]) ++ " "
+        ++ to_string(P1[3]) ++ " " ++ to_string(P2[1]) ++ " "
+        ++ to_string(P2[2]) ++ " " ++ to_string(P2[3]) ++ " "
+        ++ to_string(R) ++ " " ++ to_string(G) ++ " " ++ to_string(B).
 
 % ---------- the 3D examination ----------
 %
@@ -1921,7 +2024,14 @@ examination() =>
 % short file is silently ignored
 gfx_poll3d(Win) =>
     catch( ( Ls = read_file_lines("/gfx_events"),
-              ( Ls.length >= 8 ->
+              ( Ls.length >= 8, Win.get(evprimed, 0) == 0 ->
+                    % first read of this run: baseline instead of apply,
+                    % exactly as gfx_poll does (the stale page state
+                    % would otherwise quit the loop on its first poll
+                    % and jump the zoom; flat ( -> ; ) form -- a nested
+                    % if-then-else here is a syntax error)
+                    gfx_prime_set(Win, Ls)
+              ; Ls.length >= 8 ->
                     gfx_apply3d(Win, gfx_ev_fields(Ls))
               ; true ) ),
             _, true ).
@@ -2054,9 +2164,19 @@ winsize(Win) = [W, H] =>
 
 % the frame loop: poll drains the DOM events the page recorded, quit
 % succeeds once the pane asked to end (esc/q), and show/draw publish the
-% scene to the canvas
+% scene to the canvas.  The gesture set poll drains follows the window's
+% camera: an ORBIT window (camera/3,4) takes the 3D set the examination
+% uses (drag orbit, wheel zoom, esc/q quit, right-click reset), every
+% other window the 2D set (pan, zoom, fit, quit)
+gfx_poll_for(Win) =>
+    if Win.get(cam, '') == 'orbit' then
+        gfx_poll3d(Win)
+    else
+        gfx_poll(Win)
+    end.
+
 poll(Win) =>
-    gfx_poll(Win).
+    gfx_poll_for(Win).
 
 quit(Win) =>
     gfx_quit(Win).
@@ -2092,10 +2212,14 @@ camera(Win, Yaw, Pitch, Dist) =>
     gfx_set_camera(Win, Yaw, Pitch, Dist).
 
 % the top view: graphics.pi drops back to the orthographic top camera;
-% here the 2D path IS the top view, so this only clears the fit flag
-% (camera_top/0 above does the same for the registered window)
+% here the 2D path IS the top view, so this clears the fit flag AND the
+% orbit camera (cam='orbit' -- the flag the show()/poll() branch reads:
+% a program that orbited and then asks for the top view is back in the
+% 2D path from here on).  camera_top/0 above does the same for the
+% registered window
 camera_top(Win) =>
-    put(Win, fit, 0).
+    put(Win, fit, 0),
+    put(Win, cam, '').
 
 % ---------- the wait family ----------
 %
@@ -2194,7 +2318,7 @@ fps_report(Win, Name) =>
 poll() =>
     Win = winexists(),
     if Win != 0 then
-        gfx_poll(Win)
+        gfx_poll_for(Win)
     end.
 
 quit() =>

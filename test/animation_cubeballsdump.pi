@@ -17,7 +17,6 @@
 module animation_cubeballsdump.
 
 import graphics.
-import so.
 import util.
 import timex.
 
@@ -62,7 +61,7 @@ run(N, W, H, Yaw, Pitch) =>
 
     % the RNG seeded DETERMINISTICALLY (a fixed seed, so the dumped
     % frame and its pixel check are the same every run; the live
-    % example seeds from the wall clock + pid, see balls.pi)
+    % example seeds from the wall clock, see balls.pi)
     _ = random(20261130),
 
     Balls = new_array(N),
@@ -104,7 +103,7 @@ update_balls(Balls, S) =>
         B = Balls[I],
         bounce(B, 'x', 'vx', S),
         bounce(B, 'y', 'vy', S),
-        bounce(B, 'z3', 'vz', S)
+        bounce(B, 'z', 'vz', S)
     end.
 
 % bounce one axis: clamp to [-(S-R), S-R] and flip the velocity on a

@@ -2143,6 +2143,204 @@ def main():
                   "document.getElementById('gfxbtn')"
                   ".classList.contains('gfx-pulse')"))
 
+        print("plot3ddemo:")
+        # exs/animation/plot3d_demo.pi: the Lorenz attractor in two
+        # views -- the z-height ramp, then the step index as an explicit
+        # colour scale -- each plot3d call ending in the interactive 3D
+        # examination (interactive defaults to 1, and plot3d_loop raises
+        # the pane through bp.gfx_show right before examination arms).
+        # It is the last animation example to run end to end.  The
+        # example prints nothing, so there is no prompt line to wait
+        # for: the scenario synchronises on the pane itself (hidden at
+        # the start -- its appearance IS the first examination arming),
+        # gives that examination a real drag first (the orbit camera
+        # must move), then walks the TWO stages with repeated 'q': a 'q'
+        # that lands before an examination baselines its events
+        # (gfx_prime) is swallowed, so the repeats can never wedge the
+        # run, and the press count itself proves both stages ran (one
+        # press would mean the run ended after the first examination --
+        # the second plot3d never examined).
+        plot3ddemo = (Path(__file__).resolve().parents[2]
+                      / "exs/animation/plot3d_demo.pi").read_text()
+        page.click("#mode-src")
+        page.fill("#argsbox", "")
+        page.fill("#editor", plot3ddemo)
+        page.fill("#argsbox", "")
+        page.evaluate("window.gfxShow(false)")   # a hidden pane is the signal
+        page.click("#run")
+        # the pane's appearance arms examination 1; the terminal-***
+        # alternative fails fast on a load/run error instead of waiting
+        # out the timeout
+        page.wait_for_function(
+            "document.getElementById('gfx-overlay').hidden === false || "
+            "(document.getElementById('terminal').textContent || '')"
+            ".includes('***')",
+            timeout=90000)
+        page.wait_for_timeout(400)   # examination primes its events
+
+        def cam3d():
+            return page.evaluate(
+                "(function () { try { return M.FS.readFile('/gfx_3d',"
+                "{encoding: 'utf8'}).split('\\n')[0]; } "
+                "catch (e) { return ''; } })()")
+
+        box = page.evaluate(
+            """() => { var r = document.getElementById('gfx-stage')
+                   .getBoundingClientRect();
+               return [r.x, r.y, r.width, r.height]; }""")
+        cx = box[0] + box[2] / 2
+        cy = box[1] + box[3] / 2
+        c0 = cam3d()
+        page.mouse.move(cx, cy)
+        page.mouse.down()
+        page.wait_for_timeout(120)
+        page.mouse.move(cx + 90, cy + 40)
+        page.wait_for_timeout(160)
+        page.mouse.up()
+        page.wait_for_timeout(250)
+        c1 = cam3d()
+        check("the drag orbited the camera during the first examination",
+              c0 != "" and c0 != c1, c0 + " -> " + c1)
+        # the WebGL renderer drew the attractor (the finished frame is
+        # readable back: preserveDrawingBuffer, as in gfxplot3d)
+        lit = page.evaluate(
+            """() => {
+                var cv = document.getElementById('gfx-canvas3d');
+                var gl = cv.getContext('webgl2') || cv.getContext('webgl');
+                if (!gl) return -1;
+                var px = new Uint8Array(cv.width * cv.height * 4);
+                gl.readPixels(0, 0, cv.width, cv.height,
+                              gl.RGBA, gl.UNSIGNED_BYTE, px);
+                var n = 0;
+                for (var i = 0; i < px.length; i += 4)
+                  if (px[i] > 10 || px[i + 1] > 10 || px[i + 2] > 10) n++;
+                return n;
+            }""")
+        check("the WebGL renderer drew the Lorenz cloud (lit spheres)",
+              lit > 200, str(lit))
+        # walk the two examination stages with repeated 'q'
+        done = False
+        presses = 0
+        for _ in range(20):
+            page.keyboard.press("q")
+            presses += 1
+            page.wait_for_timeout(450)
+            done = page.evaluate(
+                "document.getElementById('state').textContent"
+                ".includes('idle — last run ok')")
+            if done:
+                break
+        check("the unmodified plot3d_demo ran to completion",
+              done, "did not finish in 20 keypresses")
+        check("both examination stages ran (the run needed at least two "
+              "'q' presses)", presses >= 2, str(presses))
+        # the cloud itself: /gfx_3d carries the camera + the 3000 points
+        # of the Lorenz samples (Skip = 300, N = 3000)
+        cloud = page.evaluate(
+            "(function () { try { return M.FS.readFile('/gfx_3d',"
+            " {encoding: 'utf8'}); } catch (e) { return null; } })()")
+        npts = cloud.count("\npt ") if cloud else -1
+        check("/gfx_3d carries the Lorenz cloud (cam + 3000 points)",
+              cloud is not None and cloud.startswith("cam ") and npts == 3000,
+              "pts=" + str(npts))
+        page.evaluate("window.gfxShow(false)")
+
+        print("cubeballsdemo:")
+        # exs/animation/cubeballs.pi: balls bouncing inside a wireframe
+        # cube -- the example that was blocked on `import so` (the
+        # native-only dlopen FFI it seeded the RNG through).  It now
+        # seeds from timex's now_ms and runs on the browser 3D path:
+        # camera(Win,...) puts cam='orbit' on the window, show() branches
+        # to /gfx_3d (the balls as instanced-sphere pt lines, the cube as
+        # its 12 ln edges) and poll() drains the 3D gesture set, so a
+        # drag orbits the camera.  The scenario runs the frame loop,
+        # checks the channel carries the whole scene, that the balls MOVE
+        # (the physics), that the WebGL canvas draws them, that the drag
+        # orbits, and that 'q' ends the loop with the library's fps
+        # report naming the example.
+        cubeballs = (Path(__file__).resolve().parents[2]
+                     / "exs/animation/cubeballs.pi").read_text()
+        page.click("#mode-src")
+        page.fill("#argsbox", "")
+        page.fill("#editor", cubeballs)
+        page.fill("#argsbox", "")
+        page.click("#run")
+        # the loop emits /gfx_3d on its first show(): wait for the camera
+        # + at least one ball + one cube edge
+        page.wait_for_function(
+            "(function () { try { var s = M.FS.readFile('/gfx_3d',"
+            "{encoding: 'utf8'}); return s.indexOf('cam ') === 0 && "
+            "s.indexOf('pt ') >= 0 && s.indexOf('ln ') >= 0; } "
+            "catch (e) { return false; } })()",
+            timeout=120000)
+        check("the frame loop put the orbit scene on /gfx_3d", True)
+        # the whole scene: 30 balls as pt lines, the cube as 12 ln edges
+        def gfx3d_lines(prefix):
+            t = page.evaluate(
+                "(function () { try { return M.FS.readFile('/gfx_3d',"
+                " {encoding: 'utf8'}); } catch (e) { return ''; } })()")
+            return [l for l in t.split("\n") if l.startswith(prefix)]
+        pts1 = gfx3d_lines("pt ")
+        lns = gfx3d_lines("ln ")
+        check("the scene carries the 30 ball spheres and the cube's "
+              "12 edges", len(pts1) == 30 and len(lns) == 12,
+              f"pts={len(pts1)} ln={len(lns)}")
+        # the balls move: the physics runs between the two reads
+        page.wait_for_timeout(600)
+        pts2 = gfx3d_lines("pt ")
+        check("the balls move (the frame loop runs the physics)",
+              len(pts2) == 30 and pts2 != pts1,
+              f"same={pts2 == pts1}")
+        # the pane up: the WebGL canvas draws the scene (the spheres are
+        # small at this camera distance -- the cube's edges carry most of
+        # the lit pixels, as in the native dump check)
+        page.evaluate("window.gfxShow(true)")
+        page.wait_for_timeout(400)
+        lit = page.evaluate(
+            """() => {
+                var cv = document.getElementById('gfx-canvas3d');
+                var gl = cv.getContext('webgl2') || cv.getContext('webgl');
+                if (!gl) return -1;
+                var px = new Uint8Array(cv.width * cv.height * 4);
+                gl.readPixels(0, 0, cv.width, cv.height,
+                              gl.RGBA, gl.UNSIGNED_BYTE, px);
+                var n = 0;
+                for (var i = 0; i < px.length; i += 4)
+                  if (px[i] > 10 || px[i + 1] > 10 || px[i + 2] > 10) n++;
+                return n;
+            }""")
+        check("the WebGL renderer drew the balls and the cube",
+              lit > 500, str(lit))
+        # the drag orbits the camera: poll() drains the 3D gesture set
+        # for an orbit window (the gfx_poll_for branch)
+        box = page.evaluate(
+            """() => { var r = document.getElementById('gfx-stage')
+                   .getBoundingClientRect();
+               return [r.x, r.y, r.width, r.height]; }""")
+        cx = box[0] + box[2] / 2
+        cy = box[1] + box[3] / 2
+        c0 = gfx3d_lines("cam ")[0] if gfx3d_lines("cam ") else ""
+        page.mouse.move(cx, cy)
+        page.mouse.down()
+        page.wait_for_timeout(120)
+        page.mouse.move(cx + 90, cy + 40)
+        page.wait_for_timeout(160)
+        page.mouse.up()
+        page.wait_for_timeout(250)
+        c1lines = gfx3d_lines("cam ")
+        c1 = c1lines[0] if c1lines else ""
+        check("the drag orbited the camera (poll's orbit branch)",
+              c0 != "" and c0 != c1, c0 + " -> " + c1)
+        # 'q' ends the loop; the library's fps report names the example
+        page.keyboard.press("q")
+        page.wait_for_function(
+            "document.getElementById('state').textContent"
+            ".includes('idle — last run ok')", timeout=90000)
+        term = page.text_content("#terminal")
+        check("'q' ended the loop and the fps report printed",
+              "cubeballs:" in term, term[-200:])
+        page.evaluate("window.gfxShow(false)")
+
         check("no page errors", not errors, str(errors[:3]))
         browser.close()
 
@@ -2156,7 +2354,7 @@ def main():
           "open/tabcomp/keys/nopol/gfxrender/gfxpane/gfxweb/gfxexamine/"
           "gfxplot3d/gfxplot3dc/gfxmesh/gfxloop/gxfdmp/gfxclick/gfxmatrix/"
           "gfxstrip/gfxmods/knight/balls/chirp/watch/matshow/tour/modcomp/"
-          "methodcomp/runswitch/viewtabs)")
+          "methodcomp/runswitch/viewtabs/plot3ddemo/cubeballsdemo)")
 
 
 if __name__ == "__main__":

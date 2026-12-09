@@ -12,11 +12,14 @@
 # over its own range, an RGB spec passes through, any other term is a
 # category taking the stable symbol palette), the /gfx_3d
 # command-stream serialization, the dispatch between the two plot3d/4
-# forms (the map(Opts) guard), and the 3D examination gestures (the drag
-# orbit, the wheel distance zoom, the right-click camera reset).  The
-# end-to-end 3D rendering -- the page's WebGL instanced-sphere renderer
-# drawing the cloud -- is covered by the webasm/headless/test_page.py 3D
-# scenarios.
+# forms (the map(Opts) guard), the 3D examination gestures (the drag
+# orbit, the wheel distance zoom, the right-click camera reset), and the
+# scene's ITEMS in the 3D channel (camera/4's cam='orbit' flag that the
+# show()/poll() branch reads; a sphere as one instanced-sphere pt line,
+# a wire cube as its 12 ln edges, kinds with no 3D representation
+# skipped).  The end-to-end 3D rendering -- the page's WebGL
+# instanced-sphere renderer drawing the cloud and the wire cube -- is
+# covered by the webasm/headless/test_page.py 3D scenarios.
 #
 # Usage: bash test/gfx_plot3d_check.sh   (PICAT=... to pick the interpreter)
 set -e
@@ -116,7 +119,42 @@ main =>
     catch(plot3d(X5, Y5, Z5, new_map([interactive = 0])), _E2, true),
     W6 = winexists(),
     Pts6 = W6.get(points3d, []),
-    println(["dispatch_o_rgb=" ++ to_string([P[4] : P in Pts6])]).
+    println(["dispatch_o_rgb=" ++ to_string([P[4] : P in Pts6])]),
+    % --- items in the 3D channel: camera/3,4 puts cam='orbit' on the
+    %     window (the flag the show()/poll() branch reads); a sphere
+    %     item becomes one pt line (the page's instanced sphere, radius
+    %     = the mesh size x the item scale), a wire cube its 12 ln
+    %     edges, and a 'square' has no 3D representation here (the 2D
+    %     top view has one) and is skipped
+    W7 = window(300, 200),
+    camera(W7, 0.0, 0.0, 22.0),
+    println(["camflag=" ++ to_string(W7.get(cam))]),
+    color(W7, [70, 120, 180]),
+    Sph = mesh(W7, 'sphere', 0.5),
+    _ = item(W7, Sph, 1.0, 2.0, 3.0),
+    color(W7, [110, 110, 110]),
+    Cube = mesh(W7, 'wire_cube', 2.0),
+    _ = item(W7, Cube, 0.0, 0.0, 0.0),
+    color(W7, [200, 30, 90]),
+    Sq = mesh(W7, 'square', 1.0),
+    _ = item(W7, Sq, 9.0, 9.0, 9.0),
+    % a 'poly' item: its Size is the unit-space vertex LIST, so any
+    % Size arithmetic on it is a type_error -- the 3D walk must skip
+    % it without touching Size (this is how graphics_tour chapter 8
+    % crashed the first browser port of the item path)
+    color(W7, [30, 200, 250]),
+    Pl = mesh(W7, 'poly', [[-0.8, -0.7], [0.8, -0.7], [0.0, 0.9]]),
+    _ = item(W7, Pl, 5.0, 5.0, 5.0),
+    Itl = gfx_3d_item_lines(W7),
+    println(["item_n=" ++ to_string(Itl.length)]),
+    println(["item_ln_n=" ++ to_string(length([1 : L in Itl, L[1] == 'l']))]),
+    println(["item_sphere=" ++ to_string(Itl[1])]),
+    println(gfx_3d_text(W7)),
+    % camera_top drops back to the top view: it clears the orbit flag
+    % (the show()/poll() branch reads it), so a program that orbited
+    % and then asks for the top view is back in the 2D path
+    camera_top(W7),
+    println(["camflag_top=[" ++ to_string(W7.get(cam)) ++ "]"]).
 EOF
 
 echo "gfx_plot3d_check:"
@@ -163,6 +201,13 @@ chk "pt 4.0 4.0 4.0 9 250 9 0.45"      "the explicit-colour cloud: the RGB point
 chk "dispatch_c_n=3"             "plot3d/4-C builds a cloud (the map(Opts) form did not swallow it)"
 chk "dispatch_c_rgb=[231,52,46]" "plot3d/4-C colors by category, not by z"
 chk "dispatch_o_rgb=[30,40,210]" "plot3d/4-Opts still colors by z (the guard holds)"
+chk "camflag=orbit"              "camera/4 puts cam='orbit' on the window (the show/poll branch)"
+chk "item_n=13"                 "items serialize: 1 pt + 12 ln; the square and the poly (a vertex-list Size) skipped"
+chk "item_ln_n=12"              "the wire cube stands for its 12 edges"
+chk "item_sphere=pt 1.0 2.0 3.0 70 120 180 0.5" "the sphere item: position, color, radius = mesh size x scale"
+chk "ln -2.0 -2.0 -2.0 2.0 -2.0 -2.0 110 110 110" "the wire cube's first edge (half-size 2, the registered color)"
+chk "cam 0.0 0.0 22.0"          "gfx_3d_text carries the camera line together with the items"
+chk "camflag_top=[]"            "camera_top clears the orbit flag (back to the 2D/top-view path)"
 
 # the run itself must be clean: no Picat warning, lint note or error may
 # slip past the substring checks above

@@ -6,7 +6,7 @@
 %% pointers appear here).
 %%
 %% The scene: N balls (a 6-color palette cycling after 6, four radii),
-%% random clock+pid-seeded start positions, directions and speeds,
+%% wall-clock-seeded start positions, directions and speeds,
 %% bouncing off the six walls of a centered cube of half-size 5.  The
 %% camera orbits the cube: a mouse DRAG (yaw/pitch), and a mouse CLICK
 %% kicks ball 0 in a random direction.  esc or q in the window quits,
@@ -34,7 +34,6 @@
 module cubeballs.
 
 import graphics.
-import so.
 import util.
 import timex.
 
@@ -75,18 +74,13 @@ serve(N, W, H) =>
     CubeId = mesh(Win, 'wire_cube', gl_s()),
     _ = item(Win, CubeId, 0.0, 0.0, 0.0),
 
-    % seed the RNG from the wall clock + pid (libc time(0)/getpid
-    % through the FFI; math.random(Seed) seeds the generator) so
-    % every launch starts a different scene
-    so_open("libc.so.6", Libc),
-    so_sym(Libc, "time", FTime),
-    so_sym(Libc, "getpid", FGetpid),
-    so_call(int, FTime, [$p(0)], TSec),
-    so_call(int, FGetpid, [], Pid),
-    _ = random(TSec * 1000 + Pid mod 1000),
+    % seed the RNG from the wall clock (timex's now_ms; math.random(Seed)
+    % seeds the generator) so every launch starts a different scene
+    now_ms(SeedMs),
+    _ = random(SeedMs),
 
     % one mutable instance per ball: the item map holds the position
-    % (x/y/z3, read by the render) plus the ball's own physics state
+    % (x/y/z, read by the render) plus the ball's own physics state
     Balls = new_array(N),
     foreach (I in 1..N)
         Ri = (I - 1) mod 4,
@@ -141,7 +135,7 @@ update_balls(Balls, S) =>
         B = Balls[I],
         bounce(B, 'x', 'vx', S),
         bounce(B, 'y', 'vy', S),
-        bounce(B, 'z3', 'vz', S)
+        bounce(B, 'z', 'vz', S)
     end.
 
 % bounce one axis: clamp to [-(S-R), S-R] and flip the velocity on a

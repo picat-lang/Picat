@@ -2167,7 +2167,8 @@ window.gfxShow = gfxShow;            /* the test and a running program use it */
    WebGL2's built-in vertexAttribDivisor, falling back to the WebGL1
    ANGLE_instanced_arrays extension. */
 var gl3d = null, gl3dReady = false, gl3dInst = null,
-    gl3dProg = null, gl3dLoc = {}, gl3dBuf = {}, gl3dGeom = null;
+    gl3dProg = null, gl3dLoc = {}, gl3dLineProg = null,
+    gl3dLineLoc = {}, gl3dBuf = {}, gl3dGeom = null;
 var GFX3D_D2R = Math.PI / 180;
 
 function gfx3dShader(gl, type, src) {
@@ -2234,6 +2235,30 @@ var GFX3D_FS = [
   '}'
 ].join('\n');
 
+/* the wire segments (the /gfx_3d 'ln' lines -- the wireframe cube):
+   flat-coloured, depth-tested against the spheres like everything else
+   in the scene, drawn as one GL_LINES pass.  interleaved pos+col,
+   stride 24 bytes */
+var GFX3D_LINE_VS = [
+  'attribute vec3 aPos;      // the segment endpoint (scene units)',
+  'attribute vec3 aCol;      // the endpoint colour (0..1)',
+  'uniform mat4 uProj;',
+  'uniform mat4 uMV;         // the orbit model-view',
+  'varying vec3 vCol;',
+  'void main() {',
+  '  gl_Position = uProj * (uMV * vec4(aPos, 1.0));',
+  '  vCol = aCol;',
+  '}'
+].join('\n');
+
+var GFX3D_LINE_FS = [
+  'precision mediump float;',
+  'varying vec3 vCol;',
+  'void main() {',
+  '  gl_FragColor = vec4(vCol, 1.0);',
+  '}'
+].join('\n');
+
 function gfx3dInit() {
   if (gl3dReady) return true;
   /* preserveDrawingBuffer so the headless page test can readPixels the
@@ -2292,6 +2317,21 @@ function gfx3dInit() {
   gl3dBuf.iPos = gl.createBuffer();
   gl3dBuf.iCol = gl.createBuffer();
   gl3dBuf.iSize = gl.createBuffer();
+  /* the wire-line program (the /gfx_3d 'ln' segments: the wireframe
+     cube), flat-coloured, sharing the sphere pass's proj/mv */
+  var lprog = gl.createProgram();
+  gl.attachShader(lprog, gfx3dShader(gl, gl.VERTEX_SHADER, GFX3D_LINE_VS));
+  gl.attachShader(lprog, gfx3dShader(gl, gl.FRAGMENT_SHADER, GFX3D_LINE_FS));
+  gl.linkProgram(lprog);
+  if (!gl.getProgramParameter(lprog, gl.LINK_STATUS)) {
+    throw new Error('gfx3d line link: ' + gl.getProgramInfoLog(lprog));
+  }
+  gl3dLineProg = lprog;
+  gl3dLineLoc.proj = gl.getUniformLocation(lprog, 'uProj');
+  gl3dLineLoc.mv = gl.getUniformLocation(lprog, 'uMV');
+  gl3dLineLoc.aPos = gl.getAttribLocation(lprog, 'aPos');
+  gl3dLineLoc.aCol = gl.getAttribLocation(lprog, 'aCol');
+  gl3dBuf.line = gl.createBuffer();
   gl3dReady = true;
   return true;
 }
@@ -2338,9 +2378,10 @@ function gfx3dOrbit(yawDeg, pitchDeg, dist) {
                            gfx3dRotY(yawDeg * GFX3D_D2R)));
 }
 
-/* parse the /gfx_3d stream: the camera line then the point lines */
+/* parse the /gfx_3d stream: the camera line, then the point lines
+   (instanced spheres) and the wire-segment lines */
 function gfx3dParse(t) {
-  var lines = String(t).split('\n'), cam = null, pts = [], i, f;
+  var lines = String(t).split('\n'), cam = null, pts = [], segs = [], i, f;
   for (i = 0; i < lines.length; i++) {
     var ln = lines[i].trim();
     if (!ln) continue;
@@ -2352,9 +2393,13 @@ function gfx3dParse(t) {
       pts.push({ x: +f[1], y: +f[2], z: +f[3],
                  r: +f[4] / 255, g: +f[5] / 255, b: +f[6] / 255,
                  s: +f[7] });
+    } else if (f[0] === 'ln') {
+      segs.push({ x1: +f[1], y1: +f[2], z1: +f[3],
+                  x2: +f[4], y2: +f[5], z2: +f[6],
+                  r: +f[7] / 255, g: +f[8] / 255, b: +f[9] / 255 });
     }
   }
-  return { cam: cam, pts: pts };
+  return { cam: cam, pts: pts, segs: segs };
 }
 
 /* draw one /gfx_3d frame as instanced lit spheres; returns false when
@@ -2373,10 +2418,10 @@ function gfxRender3d() {
   gl.clearColor(0, 0, 0, 1);
   gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
   gl.useProgram(gl3dProg);
-  gl.uniformMatrix4fv(gl3dLoc.proj, false,
-                      gfx3dPersp(cam.fovf, cam.near, cam.far, W / H));
-  gl.uniformMatrix4fv(gl3dLoc.mv, false,
-                      gfx3dOrbit(cam.yaw, cam.pitch, cam.dist));
+  var proj = gfx3dPersp(cam.fovf, cam.near, cam.far, W / H);
+  var mv = gfx3dOrbit(cam.yaw, cam.pitch, cam.dist);
+  gl.uniformMatrix4fv(gl3dLoc.proj, false, proj);
+  gl.uniformMatrix4fv(gl3dLoc.mv, false, mv);
   gl.uniform3f(gl3dLoc.light, 0.25, 0.35, 1.0);
   /* the shared sphere geometry: position + smooth normal, divisor 0 */
   gl.bindBuffer(gl.ARRAY_BUFFER, gl3dBuf.pos);
@@ -2414,6 +2459,38 @@ function gfxRender3d() {
   gl.vertexAttribPointer(gl3dLoc.iSize, 1, gl.FLOAT, false, 0, 0);
   gl3dInst.div(gl3dLoc.iSize, 1);
   gl3dInst.draw(gl.TRIANGLES, 0, gl3dGeom.count, n);
+  /* the wire segments (the 'ln' lines): GL_LINES with their own
+     flat-colour program, sharing this frame's proj/mv.  The sphere
+     program's attribute arrays are disabled first -- WebGL validates
+     every ENABLED array against the draw call, and the line program
+     has its two attributes of its own at different locations */
+  var segs = scene.segs;
+  if (segs && segs.length) {
+    var sp = [gl3dLoc.aPos, gl3dLoc.aNrm, gl3dLoc.iPos,
+              gl3dLoc.iCol, gl3dLoc.iSize], j;
+    for (j = 0; j < sp.length; j++)
+      if (sp[j] >= 0) gl.disableVertexAttribArray(sp[j]);
+    gl.useProgram(gl3dLineProg);
+    gl.uniformMatrix4fv(gl3dLineLoc.proj, false, proj);
+    gl.uniformMatrix4fv(gl3dLineLoc.mv, false, mv);
+    var lv = new Float32Array(segs.length * 12), q, o;
+    for (j = 0; j < segs.length; j++) {
+      q = segs[j]; o = j * 12;
+      lv[o] = q.x1; lv[o + 1] = q.y1; lv[o + 2] = q.z1;
+      lv[o + 3] = q.r; lv[o + 4] = q.g; lv[o + 5] = q.b;
+      lv[o + 6] = q.x2; lv[o + 7] = q.y2; lv[o + 8] = q.z2;
+      lv[o + 9] = q.r; lv[o + 10] = q.g; lv[o + 11] = q.b;
+    }
+    gl.bindBuffer(gl.ARRAY_BUFFER, gl3dBuf.line);
+    gl.bufferData(gl.ARRAY_BUFFER, lv, gl.DYNAMIC_DRAW);
+    gl.enableVertexAttribArray(gl3dLineLoc.aPos);
+    gl.vertexAttribPointer(gl3dLineLoc.aPos, 3, gl.FLOAT, false, 24, 0);
+    gl.enableVertexAttribArray(gl3dLineLoc.aCol);
+    gl.vertexAttribPointer(gl3dLineLoc.aCol, 3, gl.FLOAT, false, 24, 12);
+    gl.drawArrays(gl.LINES, 0, segs.length * 2);
+    gl.disableVertexAttribArray(gl3dLineLoc.aCol);
+    gl.disableVertexAttribArray(gl3dLineLoc.aPos);
+  }
   return true;
 }
 
