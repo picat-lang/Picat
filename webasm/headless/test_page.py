@@ -673,6 +673,114 @@ def main():
               "examine ended" in term, term[-200:])
         page.evaluate("window.gfxShow(false)")
 
+        print("gfxplot3d:")
+        # the 3D point plot, end to end in the wasm runtime: a user's
+        # program writing  import graphics.  calls plot3d/4 -- the
+        # one-call 3D point cloud.  plot3d serializes the cloud + the
+        # orbit camera to /gfx_3d, raises the pane and enters the
+        # interactive examination (the blocking loop).  The page's WebGL
+        # renderer reads /gfx_3d, builds the perspective frustum + the
+        # orbit model-view and draws the points as instanced lit
+        # spheres on the 3D canvas (#gfx-canvas3d), which /gfx_mode
+        # selects over the 2D canvas.  This drives the orbit (a drag),
+        # the zoom (the wheel) and esc (the quit), proving the whole 3D
+        # chain -- Picat -> /gfx_3d -> the WebGL canvas -- works under
+        # webasm for unmodified user code.
+        page.click("#mode-src")
+        page.fill("#argsbox", "")
+        page.fill("#editor",
+                  "import graphics.\n"
+                  "main =>\n"
+                  "    Pts = [ [I - 3.0, J - 3.0, (I + J) / 4.0 - 1.5]"
+                  " : I in 1..7, J in 1..7 ],\n"
+                  "    X = [ P[1] : P in Pts ],\n"
+                  "    Y = [ P[2] : P in Pts ],\n"
+                  "    Z = [ P[3] : P in Pts ],\n"
+                  "    plot3d(X, Y, Z, new_map()),\n"
+                  "    println(\"plot3d ended\").\n")
+        page.click("#run")
+        # plot3d raises the pane itself (bp.gfx_show); wait for it
+        page.wait_for_function(
+            "document.getElementById('gfx-overlay').hidden === false",
+            timeout=60000)
+        check("plot3d raised the graphics pane (bp.gfx_show)", True)
+        # wait for the 3D scene on /gfx_3d (a cam line + at least one pt)
+        page.wait_for_function(
+            "(function () { try { var s = M.FS.readFile('/gfx_3d',"
+            "{encoding: 'utf8'}); return s.indexOf('cam ') === 0 && "
+            "s.indexOf('pt ') >= 0; } catch (e) { return false; } })()",
+            timeout=60000)
+        # the mode signal selected the 3D canvas over the 2D one
+        mode = page.evaluate(
+            "(function () { try { return M.FS.readFile('/gfx_mode',"
+            "{encoding: 'utf8'}).trim(); } catch (e) { return ''; } })()")
+        check("the library signalled the 3D mode (/gfx_mode = 3d)",
+              mode == "3d", mode)
+        check("the page selected the WebGL canvas for the 3D scene",
+              page.evaluate(
+                  "document.getElementById('gfx-canvas3d').hidden === false"))
+        page.wait_for_timeout(400)
+        # the WebGL renderer drew the cloud: count the lit (non-black)
+        # pixels on the 3D canvas (readPixels; preserveDrawingBuffer
+        # keeps the finished frame readable back)
+        lit = page.evaluate(
+            """() => {
+                var cv = document.getElementById('gfx-canvas3d');
+                var gl = cv.getContext('webgl2') || cv.getContext('webgl');
+                if (!gl) return -1;
+                var px = new Uint8Array(cv.width * cv.height * 4);
+                gl.readPixels(0, 0, cv.width, cv.height,
+                              gl.RGBA, gl.UNSIGNED_BYTE, px);
+                var n = 0;
+                for (var i = 0; i < px.length; i += 4)
+                  if (px[i] > 10 || px[i + 1] > 10 || px[i + 2] > 10) n++;
+                return n;
+            }""")
+        check("the WebGL renderer drew the point cloud (lit spheres)",
+              lit > 200, str(lit))
+
+        def read_gfx_3d_cam():
+            return page.evaluate(
+                "(function () { try { return M.FS.readFile('/gfx_3d',"
+                "{encoding: 'utf8'}).split('\\n')[0]; } "
+                "catch (e) { return ''; } })()")
+
+        box = page.evaluate(
+            """() => { var r = document.getElementById('gfx-stage')
+                   .getBoundingClientRect();
+                   return [r.x, r.y, r.width, r.height]; }""")
+        cx = box[0] + box[2] / 2
+        cy = box[1] + box[3] / 2
+        # the drag orbits the camera (the yaw/pitch in the cam line move)
+        c0 = read_gfx_3d_cam()
+        page.mouse.move(cx, cy)
+        page.mouse.down()
+        page.wait_for_timeout(120)
+        page.mouse.move(cx + 90, cy + 40)
+        page.wait_for_timeout(160)
+        page.mouse.up()
+        page.wait_for_timeout(250)
+        c1 = read_gfx_3d_cam()
+        check("the drag orbited the camera (the /gfx_3d cam changed)",
+              c0 != c1, c0 + " -> " + c1)
+        # the wheel zooms the orbit distance (the cam's dist changes);
+        # gfx_prime baselined the wheel at examination start, so this
+        # scroll is a clean delta despite the earlier scenario's wheel
+        page.mouse.wheel(0, -400)
+        page.wait_for_timeout(300)
+        c2 = read_gfx_3d_cam()
+        check("the wheel zoom changed the orbit distance (the cam changed)",
+              c1 != c2, c1 + " -> " + c2)
+        # esc ends the examination and the run
+        page.keyboard.press("Escape")
+        page.wait_for_function(
+            "document.getElementById('state').textContent"
+            ".includes('idle — last run ok')", timeout=60000)
+        term = page.text_content("#terminal")
+        check("esc ended the 3D examination and the run reported its end",
+              "plot3d ended" in term, term[-200:])
+        page.evaluate("window.gfxShow(false)")
+
         print("modcomp:")
         page.fill("#editor", "import c")
         page.evaluate(
@@ -835,7 +943,8 @@ def main():
               + ", ".join(failures) + ")")
         sys.exit(1)
     print("PASS: page test (boot/autosave/input editor/input file/"
-          "open/tabcomp/keys/nopol/gfxrender/gfxpane/gfxweb/modcomp/methodcomp/runswitch)")
+          "open/tabcomp/keys/nopol/gfxrender/gfxpane/gfxweb/gfxexamine/"
+          "gfxplot3d/modcomp/methodcomp/runswitch)")
 
 
 if __name__ == "__main__":

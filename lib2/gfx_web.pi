@@ -475,7 +475,8 @@ show() =>
 % gfx_emit_to/2 lets a test point it elsewhere)
 gfx_emit(Win) =>
     gfx_emit_to(Win, "/gfx_frame"),
-    gfx_emit_size(Win).
+    gfx_emit_size(Win),
+    gfx_set_mode("2d").
 
 % the window size -- the scene's coordinate space -- the page maps onto
 % the canvas with (the scene is in window pixels; the canvas is the
@@ -487,6 +488,18 @@ gfx_emit_size(Win) =>
     Txt = to_string(W) ++ " " ++ to_string(H),
     Fd = open("/gfx_size", write),
     write_byte(Fd, [ord(C) : C in Txt]),
+    close(Fd).
+
+% the 2D/3D mode signal for the page's frame loop: the page reads
+% /gfx_mode to decide whether to draw the /gfx_frame scene on the 2D
+% canvas or the /gfx_3d point cloud on the WebGL canvas.  The frame
+% emitters write it -- the 2D ones "2d", the 3D one "3d" -- so the mode
+% tracks whichever scene the running program is emitting.  Browser-only
+% (like gfx_emit_size it writes to /); the native tests use the _to
+% variants and never reach it
+gfx_set_mode(Mode) =>
+    Fd = open("/gfx_mode", write),
+    write_byte(Fd, [ord(C) : C in Mode]),
     close(Fd).
 
 gfx_emit_to(Win, Path) =>
@@ -692,7 +705,8 @@ gfx_render_view(Win) =>
     Cy = (Y1 + Y2) / 2.0 + Win.get(pany, 0.0),
     put(Win, basew, Bw),
     gfx_emit_to(Win, "/gfx_frame"),
-    gfx_emit_view(2.0 * Hw, 2.0 * Hh, Cx - Hw, Cy - Hh).
+    gfx_emit_view(2.0 * Hw, 2.0 * Hh, Cx - Hw, Cy - Hh),
+    gfx_set_mode("2d").
 
 % the view region as /gfx_size: the size then the origin (the region's
 % lower-left corner in scene coordinates).  A plain show() writes "W H"
@@ -955,9 +969,11 @@ plot3d_ramp(T) = RGB =>
 % plot3d(X, Y, Z, Opts): the z-height coloring -- the points collected
 % as a cloud (the normalized position, the ramp color by z, the sphere
 % radius), then plot3d_loop shows one frame + the interactive
-% examination.  The map(Opts) guard keeps this form apart from the
-% explicit-color form (plot3d/5) below
-plot3d(X, Y, Z, Opts), map(Opts) =>
+% examination.  graphics.pi guards this form with map(Opts) to keep it
+% apart from an explicit-colour plot3d/4, but map/1 is not a predicate
+% in this Picat and this backend defines no second plot3d/4 form, so
+% the guard is dropped; Opts is read as a map throughout via get/3
+plot3d(X, Y, Z, Opts) =>
     Win = window(get(Opts, title, "picat graphics")),
     [Xc, Yc, Zc, F, N] = plot3d_open(Win, X, Y, Z),
     Size = plot3d_size(N, Opts),
@@ -1004,7 +1020,8 @@ plot3d_loop(Win, Opts) =>
 %   pt  PX PY PZ  R G B  SIZE
 
 gfx_emit_3d(Win) =>
-    gfx_emit_3d_to(Win, "/gfx_3d").
+    gfx_emit_3d_to(Win, "/gfx_3d"),
+    gfx_set_mode("3d").
 
 % the 3D scene to an explicit path (a test points it under scratch/; the
 % native interpreter cannot write to /, and the webasm page reads /gfx_3d)

@@ -270,13 +270,25 @@
     cursor: pointer;
   }
   #gfx-close:hover { color: var(--text); }
-  #gfx-canvas {
+  #gfx-stage {
     flex: 1 1 auto;
+    position: relative;
+    min-height: 0;
+    overflow: hidden;
+  }
+  #gfx-canvas, #gfx-canvas3d {
+    position: absolute;
+    inset: 0;
     width: 100%;
     height: 100%;
     display: block;
     background: #000;
   }
+  /* the 3D canvas stacks over the 2D one; pointer-events off so the
+     drag/wheel/keyboard gestures reach the stage and the 2D canvas
+     beneath, which is where the /gfx_events capture lives */
+  #gfx-canvas3d { pointer-events: none; }
+  #gfx-canvas3d[hidden] { display: none; }
   .fsbtn { color: var(--dim); font-size: 14px; line-height: 1; }
   .fsbtn:hover { color: var(--text); }
   .pane-title {
@@ -530,7 +542,10 @@
     <span class="gfx-size" id="gfx-size"></span>
     <button type="button" id="gfx-close" title="close the graphics view">&#10005;</button>
   </div>
-  <canvas id="gfx-canvas" width="640" height="480"></canvas>
+  <div id="gfx-stage">
+    <canvas id="gfx-canvas" width="640" height="480"></canvas>
+    <canvas id="gfx-canvas3d" width="640" height="480" hidden></canvas>
+  </div>
 </div>
 
 <footer>
@@ -1785,20 +1800,40 @@ window.gfxParseFrame = gfxParseFrame;
    button hides it.  The canvas backing store is kept matched to its
    display size so the stream's pixel coordinates map one-to-one. */
 var gfxOverlay = $('gfx-overlay'), gfxCanvas = $('gfx-canvas'),
-    gfxSizeEl = $('gfx-size'), gfxRAF = 0, gfxLastFrame = null;
+    gfxCanvas3d = $('gfx-canvas3d'), gfxStage = $('gfx-stage'),
+    gfxSizeEl = $('gfx-size'), gfxRAF = 0, gfxLastFrame = null,
+    gfxLast3d = null;
 
 function gfxSizeCanvas() {
-  var r = gfxCanvas.getBoundingClientRect();
+  var r = gfxStage.getBoundingClientRect();
   var w = Math.max(1, Math.round(r.width)), h = Math.max(1, Math.round(r.height));
   if (gfxCanvas.width !== w || gfxCanvas.height !== h) {
     gfxCanvas.width = w; gfxCanvas.height = h;
     gfxLastFrame = null;            /* force a redraw at the new size */
   }
+  if (gfxCanvas3d.width !== w || gfxCanvas3d.height !== h) {
+    gfxCanvas3d.width = w; gfxCanvas3d.height = h;
+    gfxLast3d = null;               /* force a 3D redraw at the new size */
+  }
   gfxSizeEl.textContent = w + ' x ' + h;
   gfxWriteCanvas();                 /* publish the canvas size to the library */
 }
 
+/* the frame loop's draw dispatch: /gfx_mode (written by the library's
+   frame emitters) says which scene is live -- "3d" draws the point
+   cloud on the WebGL canvas, anything else (the default, including no
+   /gfx_mode yet) draws the 2D command stream on the 2D canvas.  Only
+   one canvas is shown at a time; the other is hidden. */
 function gfxRender() {
+  if (gfxReadMode() === '3d') {
+    gfxCanvas3d.hidden = false;
+    return gfxRender3d();
+  }
+  gfxCanvas3d.hidden = true;
+  return gfxRender2d();
+}
+
+function gfxRender2d() {
   var f = fsReadSource('/gfx_frame');
   if (f === null) return false;
   if (f === gfxLastFrame) return false;   /* unchanged: nothing to draw */
@@ -1840,6 +1875,280 @@ function gfxShow(on) {
   }
 }
 window.gfxShow = gfxShow;            /* the test and a running program use it */
+
+/* ---- the 3D WebGL renderer (increment 4 step 3) ----------------------
+   The library's 3D scene (plot3d's point cloud + the orbit camera)
+   reaches the page on /gfx_3d -- a camera line then one point line per
+   cloud point:
+       cam YAW PITCH DIST FOV_F NEAR FAR
+       pt  PX PY PZ  R G B  SIZE          (R G B are 0..255)
+   It is drawn with WebGL: each point an instanced lit unit sphere (the
+   same UV sphere gl3d compiles, 16 segments x 12 bands, smooth
+   normals), the perspective frustum + the orbit model-view
+   T(0,0,-dist)*RotX(pitch)*RotY(yaw) built from the camera the library
+   sends.  A canvas is 2D OR WebGL, never both, so the 3D scene has its
+   own canvas (#gfx-canvas3d) stacked over the 2D one and /gfx_mode
+   (written by the library's frame emitters) says which to draw; the 2D
+   scene, examine2d and text stay on the 2D canvas.  Instancing uses
+   WebGL2's built-in vertexAttribDivisor, falling back to the WebGL1
+   ANGLE_instanced_arrays extension. */
+var gl3d = null, gl3dReady = false, gl3dInst = null,
+    gl3dProg = null, gl3dLoc = {}, gl3dBuf = {}, gl3dGeom = null;
+var GFX3D_D2R = Math.PI / 180;
+
+function gfx3dShader(gl, type, src) {
+  var s = gl.createShader(type);
+  gl.shaderSource(s, src);
+  gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
+    throw new Error('gfx3d shader: ' + gl.getShaderInfoLog(s));
+  }
+  return s;
+}
+
+/* the unit UV sphere: `bands` rings of `segs` segments, smooth normals
+   (= the vertex direction on the unit sphere).  Built once, shared by
+   every instance; the instance attributes place, colour and scale it */
+function gfx3dSphere(bands, segs) {
+  var pos = [], nrm = [], idx = [], i, j;
+  for (i = 0; i <= bands; i++) {
+    var theta = i * Math.PI / bands, st = Math.sin(theta), ct = Math.cos(theta);
+    for (j = 0; j <= segs; j++) {
+      var phi = j * 2 * Math.PI / segs;
+      var x = st * Math.cos(phi), y = ct, z = st * Math.sin(phi);
+      pos.push(x, y, z); nrm.push(x, y, z);
+    }
+  }
+  for (i = 0; i < bands; i++) {
+    for (j = 0; j < segs; j++) {
+      var a = i * (segs + 1) + j, b = a + segs + 1;
+      idx.push(a, b, a + 1, b, b + 1, a + 1);
+    }
+  }
+  return { pos: new Float32Array(pos), nrm: new Float32Array(nrm),
+           idx: new Uint16Array(idx), count: idx.length };
+}
+
+var GFX3D_VS = [
+  'attribute vec3 aPos;      // the unit-sphere vertex',
+  'attribute vec3 aNrm;      // the unit-sphere normal',
+  'attribute vec3 iPos;      // the instance position (scene units)',
+  'attribute vec3 iCol;      // the instance colour (0..1)',
+  'attribute float iSize;    // the instance radius (scene units)',
+  'uniform mat4 uProj;',
+  'uniform mat4 uMV;         // the orbit model-view',
+  'uniform vec3 uLight;      // the eye-space light direction',
+  'varying vec3 vCol;',
+  'varying float vLit;',
+  'void main() {',
+  '  vec3 world = aPos * iSize + iPos;',
+  '  vec4 eye = uMV * vec4(world, 1.0);',
+  '  gl_Position = uProj * eye;',
+  '  vec3 n = normalize((uMV * vec4(aNrm, 0.0)).xyz);',
+  '  vLit = max(dot(n, normalize(uLight)), 0.0);',
+  '  vCol = iCol;',
+  '}'
+].join('\n');
+
+var GFX3D_FS = [
+  'precision mediump float;',
+  'varying vec3 vCol;',
+  'varying float vLit;',
+  'void main() {',
+  '  float lit = 0.28 + 0.72 * vLit;   /* ambient + directional diffuse */',
+  '  gl_FragColor = vec4(vCol * lit, 1.0);',
+  '}'
+].join('\n');
+
+function gfx3dInit() {
+  if (gl3dReady) return true;
+  /* preserveDrawingBuffer so the headless page test can readPixels the
+     finished frame back (a visualisation pane, not a high-FPS app, so
+     the keep-buffer cost is immaterial) */
+  var gl = gfxCanvas3d.getContext('webgl2',
+            { antialias: true, preserveDrawingBuffer: true })
+        || gfxCanvas3d.getContext('webgl',
+            { antialias: true, preserveDrawingBuffer: true });
+  if (!gl) return false;
+  gl3d = gl;
+  /* instancing: WebGL2 built-in, else the WebGL1 ANGLE extension */
+  if (typeof WebGL2RenderingContext !== 'undefined' &&
+      gl instanceof WebGL2RenderingContext) {
+    gl3dInst = {
+      div: function (i, d) { gl.vertexAttribDivisor(i, d); },
+      draw: function (m, f, c, n) { gl.drawArraysInstanced(m, f, c, n); },
+      ext: null };
+  } else {
+    var ext = gl.getExtension('ANGLE_instanced_arrays');
+    if (!ext) return false;
+    gl3dInst = {
+      div: function (i, d) { ext.vertexAttribDivisorANGLE(i, d); },
+      draw: function (m, f, c, n) { ext.drawArraysInstancedANGLE(m, f, c, n); },
+      ext: ext };
+  }
+  var prog = gl.createProgram();
+  gl.attachShader(prog, gfx3dShader(gl, gl.VERTEX_SHADER, GFX3D_VS));
+  gl.attachShader(prog, gfx3dShader(gl, gl.FRAGMENT_SHADER, GFX3D_FS));
+  gl.linkProgram(prog);
+  if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+    throw new Error('gfx3d link: ' + gl.getProgramInfoLog(prog));
+  }
+  gl3dProg = prog;
+  gl.useProgram(prog);
+  gl3dLoc.proj = gl.getUniformLocation(prog, 'uProj');
+  gl3dLoc.mv = gl.getUniformLocation(prog, 'uMV');
+  gl3dLoc.light = gl.getUniformLocation(prog, 'uLight');
+  gl3dLoc.aPos = gl.getAttribLocation(prog, 'aPos');
+  gl3dLoc.aNrm = gl.getAttribLocation(prog, 'aNrm');
+  gl3dLoc.iPos = gl.getAttribLocation(prog, 'iPos');
+  gl3dLoc.iCol = gl.getAttribLocation(prog, 'iCol');
+  gl3dLoc.iSize = gl.getAttribLocation(prog, 'iSize');
+  /* the shared sphere geometry */
+  gl3dGeom = gfx3dSphere(12, 16);
+  gl3dBuf.pos = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, gl3dBuf.pos);
+  gl.bufferData(gl.ARRAY_BUFFER, gl3dGeom.pos, gl.STATIC_DRAW);
+  gl3dBuf.nrm = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, gl3dBuf.nrm);
+  gl.bufferData(gl.ARRAY_BUFFER, gl3dGeom.nrm, gl.STATIC_DRAW);
+  gl3dBuf.idx = gl.createBuffer();
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl3dBuf.idx);
+  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, gl3dGeom.idx, gl.STATIC_DRAW);
+  /* the per-instance buffers (rewritten when the cloud changes) */
+  gl3dBuf.iPos = gl.createBuffer();
+  gl3dBuf.iCol = gl.createBuffer();
+  gl3dBuf.iSize = gl.createBuffer();
+  gl3dReady = true;
+  return true;
+}
+
+/* column-major 4x4 helpers (WebGL's layout): m[col*4 + row] */
+function gfx3dMul(a, b) {                       /* a * b */
+  var o = new Float32Array(16), r, c, k;
+  for (c = 0; c < 4; c++) for (r = 0; r < 4; r++) {
+    var s = 0;
+    for (k = 0; k < 4; k++) s += a[k * 4 + r] * b[c * 4 + k];
+    o[c * 4 + r] = s;
+  }
+  return o;
+}
+function gfx3dPersp(fovf, near, far, aspect) {  /* vertical-fov perspective */
+  var m = new Float32Array(16);
+  m[0] = fovf / aspect;
+  m[5] = fovf;
+  m[10] = (far + near) / (near - far);
+  m[11] = -1;
+  m[14] = (2 * far * near) / (near - far);
+  return m;
+}
+function gfx3dRotX(a) {
+  var c = Math.cos(a), s = Math.sin(a), m = new Float32Array(16);
+  m[0] = 1; m[5] = c; m[6] = s; m[9] = -s; m[10] = c; m[15] = 1;
+  return m;
+}
+function gfx3dRotY(a) {
+  var c = Math.cos(a), s = Math.sin(a), m = new Float32Array(16);
+  m[0] = c; m[2] = -s; m[5] = 1; m[8] = s; m[10] = c; m[15] = 1;
+  return m;
+}
+function gfx3dTrans(z) {
+  var m = new Float32Array(16);
+  m[0] = 1; m[5] = 1; m[10] = 1; m[15] = 1; m[14] = z;
+  return m;
+}
+/* the orbit model-view: T(0,0,-dist) * RotX(pitch) * RotY(yaw), the
+   same as gl3d's orbit_bytes (degrees in, radians to the matrices) */
+function gfx3dOrbit(yawDeg, pitchDeg, dist) {
+  return gfx3dMul(gfx3dTrans(0 - dist),
+                  gfx3dMul(gfx3dRotX(pitchDeg * GFX3D_D2R),
+                           gfx3dRotY(yawDeg * GFX3D_D2R)));
+}
+
+/* parse the /gfx_3d stream: the camera line then the point lines */
+function gfx3dParse(t) {
+  var lines = String(t).split('\n'), cam = null, pts = [], i, f;
+  for (i = 0; i < lines.length; i++) {
+    var ln = lines[i].trim();
+    if (!ln) continue;
+    f = ln.split(/\s+/);
+    if (f[0] === 'cam') {
+      cam = { yaw: +f[1], pitch: +f[2], dist: +f[3],
+              fovf: +f[4], near: +f[5], far: +f[6] };
+    } else if (f[0] === 'pt') {
+      pts.push({ x: +f[1], y: +f[2], z: +f[3],
+                 r: +f[4] / 255, g: +f[5] / 255, b: +f[6] / 255,
+                 s: +f[7] });
+    }
+  }
+  return { cam: cam, pts: pts };
+}
+
+/* draw one /gfx_3d frame as instanced lit spheres; returns false when
+   there is nothing new or no GL context (the caller keeps the last) */
+function gfxRender3d() {
+  var t = fsReadSource('/gfx_3d');
+  if (t === null) return false;
+  if (t === gfxLast3d) return false;          /* unchanged: nothing to draw */
+  gfxLast3d = t;
+  if (!gfx3dInit()) return false;
+  var gl = gl3d, scene = gfx3dParse(t), cam = scene.cam, pts = scene.pts;
+  if (!cam) return false;
+  var W = gfxCanvas3d.width, H = gfxCanvas3d.height;
+  gl.viewport(0, 0, W, H);
+  gl.enable(gl.DEPTH_TEST);
+  gl.clearColor(0, 0, 0, 1);
+  gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+  gl.useProgram(gl3dProg);
+  gl.uniformMatrix4fv(gl3dLoc.proj, false,
+                      gfx3dPersp(cam.fovf, cam.near, cam.far, W / H));
+  gl.uniformMatrix4fv(gl3dLoc.mv, false,
+                      gfx3dOrbit(cam.yaw, cam.pitch, cam.dist));
+  gl.uniform3f(gl3dLoc.light, 0.25, 0.35, 1.0);
+  /* the shared sphere geometry: position + smooth normal, divisor 0 */
+  gl.bindBuffer(gl.ARRAY_BUFFER, gl3dBuf.pos);
+  gl.enableVertexAttribArray(gl3dLoc.aPos);
+  gl.vertexAttribPointer(gl3dLoc.aPos, 3, gl.FLOAT, false, 0, 0);
+  gl3dInst.div(gl3dLoc.aPos, 0);
+  gl.bindBuffer(gl.ARRAY_BUFFER, gl3dBuf.nrm);
+  gl.enableVertexAttribArray(gl3dLoc.aNrm);
+  gl.vertexAttribPointer(gl3dLoc.aNrm, 3, gl.FLOAT, false, 0, 0);
+  gl3dInst.div(gl3dLoc.aNrm, 0);
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl3dBuf.idx);
+  /* the per-instance attributes: position, colour, radius; divisor 1 */
+  var n = pts.length, i, p;
+  var ip = new Float32Array(n * 3), ic = new Float32Array(n * 3),
+      isz = new Float32Array(n);
+  for (i = 0; i < n; i++) {
+    p = pts[i];
+    ip[i * 3] = p.x; ip[i * 3 + 1] = p.y; ip[i * 3 + 2] = p.z;
+    ic[i * 3] = p.r; ic[i * 3 + 1] = p.g; ic[i * 3 + 2] = p.b;
+    isz[i] = p.s;
+  }
+  gl.bindBuffer(gl.ARRAY_BUFFER, gl3dBuf.iPos);
+  gl.bufferData(gl.ARRAY_BUFFER, ip, gl.DYNAMIC_DRAW);
+  gl.enableVertexAttribArray(gl3dLoc.iPos);
+  gl.vertexAttribPointer(gl3dLoc.iPos, 3, gl.FLOAT, false, 0, 0);
+  gl3dInst.div(gl3dLoc.iPos, 1);
+  gl.bindBuffer(gl.ARRAY_BUFFER, gl3dBuf.iCol);
+  gl.bufferData(gl.ARRAY_BUFFER, ic, gl.DYNAMIC_DRAW);
+  gl.enableVertexAttribArray(gl3dLoc.iCol);
+  gl.vertexAttribPointer(gl3dLoc.iCol, 3, gl.FLOAT, false, 0, 0);
+  gl3dInst.div(gl3dLoc.iCol, 1);
+  gl.bindBuffer(gl.ARRAY_BUFFER, gl3dBuf.iSize);
+  gl.bufferData(gl.ARRAY_BUFFER, isz, gl.DYNAMIC_DRAW);
+  gl.enableVertexAttribArray(gl3dLoc.iSize);
+  gl.vertexAttribPointer(gl3dLoc.iSize, 1, gl.FLOAT, false, 0, 0);
+  gl3dInst.div(gl3dLoc.iSize, 1);
+  gl3dInst.draw(gl.TRIANGLES, 0, gl3dGeom.count, n);
+  return true;
+}
+
+/* the live scene's mode: /gfx_mode ("2d" or "3d"), written by the
+   library's frame emitters; absent (no frame yet) -> "2d" */
+function gfxReadMode() {
+  var m = fsReadSource('/gfx_mode');
+  return (m === null) ? '2d' : m.trim();
+}
 
 /* ---- the graphics pane input: the canvas event capture ---------------
  *
