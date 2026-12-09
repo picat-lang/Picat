@@ -1226,6 +1226,67 @@ def main():
               + " canvas=" + canv + " /gfx_events=" + str(ev))
         page.evaluate("window.gfxShow(false)")
 
+        print("gfxmods:")
+        # the library modules the animation examples import alongside
+        # graphics: util and timex.  Neither was in the webasm FS, so an
+        # `import util.` or `import timex.` failed at load and NO
+        # animation could run no matter how complete the graphics backend
+        # was -- balls, chirp, cubeballs, graphics_tour, knight_tour,
+        # matshow_demo and watch all import at least one of them.
+        # timex is four one-line wrappers over bp.c_now_ms /
+        # bp.c_mono_ms / bp.c_sleep_us, which live in generic.c and are
+        # not part of the wasm build; browser_stub.c re-registers all
+        # three on top of the emscripten clock and sleep, so this
+        # scenario checks the whole chain: the import resolves, the
+        # predicates run, and sleep_ms really yields (the elapsed time is
+        # measured, not assumed).
+        page.click("#mode-src")
+        page.fill("#argsbox", "")
+        page.fill("#editor",
+                  "import graphics.\n"
+                  "import util.\n"
+                  "import timex.\n"
+                  "main =>\n"
+                  "    now_ms(A),\n"
+                  "    mono_ms(B),\n"
+                  "    sleep_ms(30),\n"
+                  "    mono_ms(C),\n"
+                  "    println([\"timex=\" ++ to_string([cond(A > 0, 1, 0),"
+                  " cond(C >= B, 1, 0), cond(C - B >= 20, 1, 0)])]),\n"
+                  "    println([\"util=\" ++ to_string(transpose([[1, 2],"
+                  " [3, 4]]))]),\n"
+                  "    _ = window(200, 100),\n"
+                  "    color(40, 40, 50),\n"
+                  "    rect(100, 50, 60, 30),\n"
+                  "    show(),\n"
+                  "    println(\"mods ok\").\n")
+        page.click("#run")
+        page.wait_for_function(
+            "document.getElementById('state').textContent"
+            ".includes('idle — last run ok')", timeout=180000)
+        term = page.text_content("#terminal")
+        check("import util. and import timex. resolve in the webasm runtime",
+              "mods ok" in term, term[-300:])
+        check("timex's clock and sleep work (sleep_ms really yielded)",
+              "timex=[1,1,1]" in term, term[-300:])
+        check("util's pure-Picat helpers run",
+              "util=[[1,3],[2,4]]" in term, term[-300:])
+        page.evaluate("window.gfxShow(true)")
+        page.wait_for_timeout(300)
+        drew = page.evaluate(
+            """() => {
+                var cv = document.getElementById('gfx-canvas');
+                var d = cv.getContext('2d')
+                        .getImageData(0, 0, cv.width, cv.height).data;
+                var n = 0;
+                for (var i = 0; i < d.length; i += 4)
+                  if (d[i] + d[i + 1] + d[i + 2] < 300) n++;
+                return n;
+            }""")
+        check("the graphics call after the imports still draws",
+              drew > 500, str(drew))
+        page.evaluate("window.gfxShow(false)")
+
         print("modcomp:")
         page.fill("#editor", "import c")
         page.evaluate(
@@ -1389,7 +1450,7 @@ def main():
         sys.exit(1)
     print("PASS: page test (boot/autosave/input editor/input file/"
           "open/tabcomp/keys/nopol/gfxrender/gfxpane/gfxweb/gfxexamine/"
-          "gfxplot3d/gfxplot3dc/gfxmesh/gfxloop/gxfdmp/gfxclick/modcomp/methodcomp/runswitch)")
+          "gfxplot3d/gfxplot3dc/gfxmesh/gfxloop/gxfdmp/gfxclick/gfxmods/modcomp/methodcomp/runswitch)")
 
 
 if __name__ == "__main__":

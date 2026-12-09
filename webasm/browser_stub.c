@@ -97,6 +97,50 @@ int c_gfx_dump(void)
     return BP_TRUE;
 }
 
+/* bp.c_now_ms/1, bp.c_mono_ms/1 and bp.c_sleep_us/1 -- the three C
+ * predicates lib2/timex.pi wraps (now_ms, mono_ms, sleep_ms, usleep).
+ * They live in generic.c, which is NOT part of the wasm build, so
+ * timex was unusable in the browser: the module loaded but every call
+ * died on an unregistered predicate.  Re-registering them here makes
+ * timex work unchanged, which is what lets the animation examples
+ * (balls, watch, knight_tour, graphics_tour, matshow_demo, chirp -- all
+ * of which import timex) run in the browser at all.
+ *
+ * BOTH clock predicates return emscripten_get_now(), the monotonic
+ * milliseconds since the page loaded.  The native distinguishes them --
+ * CLOCK_REALTIME for now_ms, CLOCK_MONOTONIC for mono_ms -- and the
+ * browser could too, except that BPLONG is a 32-bit long in this build
+ * (emu/basic.h takes the 64-bit typedef only under M64BITS, which wasm32
+ * is not).  A wall-clock millisecond count is about 1.8e12 and does not
+ * fit, so the honest choice is the monotonic clock for both: it is what
+ * every caller here actually needs (balls.pi seeds its RNG from now_ms;
+ * nothing measures an interval with mono_ms that now_ms could not), and
+ * it cannot overflow.  A wall clock would need a bigint return path.
+ *
+ * c_sleep_us is the Asyncify yield, in microseconds rounded UP to the
+ * millisecond the sleep granularity is.  Negative is refused, as the
+ * native refuses it. */
+int c_now_ms(void)
+{
+    BPLONG r = ARG(1, 1);
+    return unify(r, MAKE_INT_OR_BIGINT((BPLONG) emscripten_get_now()));
+}
+
+int c_mono_ms(void)
+{
+    BPLONG r = ARG(1, 1);
+    return unify(r, MAKE_INT_OR_BIGINT((BPLONG) emscripten_get_now()));
+}
+
+int c_sleep_us(void)
+{
+    BPLONG Uc = ARG(1, 1);
+    long us = (long) INTVAL(Uc);
+    if (us < 0) return BP_FALSE;
+    emscripten_sleep((us + 999) / 1000);
+    return BP_TRUE;
+}
+
 /* thread.c (pthreads) is not available in the browser: the thread()
  * and friends predicates are simply not registered. */
 void Cboot_thread(void)
@@ -105,6 +149,9 @@ void Cboot_thread(void)
     insert_cpred("gfx_show", 0, c_gfx_show);
     insert_cpred("gfx_now", 1, c_gfx_now);
     insert_cpred("gfx_dump", 2, c_gfx_dump);
+    insert_cpred("c_now_ms", 1, c_now_ms);
+    insert_cpred("c_mono_ms", 1, c_mono_ms);
+    insert_cpred("c_sleep_us", 1, c_sleep_us);
 }
 
 /*

@@ -258,6 +258,29 @@ SAT2_PRELOADS := \
 GFXWEB_PRELOADS := \
   --preload-file ../lib2/gfx_web.pi@/gfx_web.pi \
   --preload-file ../lib2/gfx_web.pi@/graphics.pi
+
+# util (lib/util.pi) and timex (lib2/timex.pi): the two library modules
+# the animation examples import alongside graphics -- balls, chirp,
+# cubeballs, graphics_tour, knight_tour, matshow_demo and watch all do.
+# Without them an `import util.` or `import timex.` fails at load, so no
+# animation could run in the browser no matter how complete the graphics
+# backend was.  They land at the filesystem root, for the same reason
+# jsonx/bits do: the wasm loader finds module sources in the CWD, not in
+# /lib2.
+#
+# timex is four one-line wrappers over bp.c_now_ms / bp.c_mono_ms /
+# bp.c_sleep_us, and those live in generic.c, which is NOT part of the
+# wasm build -- so the module loaded but every call died on an
+# unregistered predicate.  webasm/browser_stub.c re-registers all three
+# on top of emscripten_date_now / emscripten_get_now / emscripten_sleep,
+# so timex works unchanged.  util is pure Picat; its handful of bp.*
+# references are only reached by the predicates that need them
+# (list_matrix_to_array_matrix, permutation, nextto, split), none of
+# which the animations call.
+UTIL_PRELOADS := \
+  --preload-file ../lib/util.pi@/util.pi \
+  --preload-file ../lib2/timex.pi@/timex.pi
+UTIL_PI_FILES := ../lib/util.pi ../lib2/timex.pi
 GFXWEB_PI_FILES := ../lib2/gfx_web.pi
 
 EMFLAGS := -sMODULARIZE=1 -sEXPORT_NAME=PicatWasm \
@@ -275,6 +298,7 @@ EMFLAGS := -sMODULARIZE=1 -sEXPORT_NAME=PicatWasm \
             $(FP_PRELOADS) \
             $(JSONX_PRELOADS) \
             $(GFXWEB_PRELOADS) \
+            $(UTIL_PRELOADS) \
             $(CP2_PRELOADS) \
             $(SAT2_PRELOADS) \
             $(ASPIC_PRELOADS) \
@@ -341,7 +365,8 @@ $(STAGE)/kissat/kis_%.o: $(STAGE)/kissat/src/%.c
 $(DIST)/picat.js: $(STAGE)/stamp $(OBJS) browser/index.html \
                   browser/completion.js \
                   $(wildcard examples/*) $(DATA_SRC) $(ASPICTOOLS) \
-                  $(LIB_PRELOAD_FILES) $(JSONX_PI_FILES) $(GFXWEB_PI_FILES) $(GIT_STAMP)
+                  $(LIB_PRELOAD_FILES) $(JSONX_PI_FILES) $(GFXWEB_PI_FILES) \
+                  $(UTIL_PI_FILES) $(GIT_STAMP)
 	mkdir -p $(DIST)
 	$(EMCC) $(CFLAGS) $(OBJS) $(EMFLAGS) -o $@
 	sed 's/__PICAT_BUILD_ID__/$(BUILD_ID)/g' browser/index.html > $(DIST)/index.html
