@@ -999,12 +999,12 @@ function freshInterpreter(cont) {
    A fresh interpreter also re-creates the FS from the preload image,
    so the stage-1 outputs are carried over explicitly.  Reports via
    finishRun (no return). */
-function runAspStages(code, args) {
+async function runAspStages(code, args) {
   var t0 = performance.now();
   aspRun = true;
   M.FS.writeFile('/user_code_raw.pi', code);
   /* stage 1 is the fixed aspic_prep wrapper: it takes no arguments */
-  var r1 = doRun(ASPISTAGE1, '');
+  var r1 = await doRun(ASPISTAGE1, '');
   if (r1.failed || r1.rc !== 1) {
     appendOut('\n[asp pre-translation failed]');
     finishRun(r1);
@@ -1016,9 +1016,9 @@ function runAspStages(code, args) {
   try { runtime = M.FS.readFile('/aspic_runtime.pi', {encoding: 'utf8'}); }
   catch (e) {}
   setState('compiled the ASP program — running…');
-  freshInterpreter(function () {
+  freshInterpreter(async function () {
     if (runtime) M.FS.writeFile('/aspic_runtime.pi', runtime);
-    var r2 = doRun(fin, args);   /* the user's args apply to the final run */
+    var r2 = await doRun(fin, args);   /* the user's args apply to the final run */
     r2.ms = Math.round(performance.now() - t0);
     finishRun(r2);
   });
@@ -1038,7 +1038,7 @@ function flushRunOutput() {
   } catch (e) { /* best effort only */ }
 }
 
-function doRun(code, args) {
+async function doRun(code, args) {
   var t0 = performance.now();
   M.FS.writeFile('/user_code.pi', code);
   /* the input editor's content is the file an argument names (e.g.
@@ -1060,8 +1060,14 @@ function doRun(code, args) {
     }
     /* args is the native command line after the fixed file name
        (-g Goal, positionals, ...); browser_rerun tokenizes it and
-       re-scans the command line before running */
-    rc = M.ccall('browser_rerun', 'number', ['string'], [args || '']);
+       re-scans the command line before running.  Under Asyncify a
+       program that yields (e.g. examine2d's event loop, via
+       bp.gfx_sleep) makes this ccall return a Promise that resolves
+       when the program finishes, so we await it: a synchronous
+       program resolves the await immediately (the ccall returns the
+       rc directly), a yielding one waits for the run to complete
+       before the lint + the finish reporting below. */
+    rc = await M.ccall('browser_rerun', 'number', ['string'], [args || '']);
     flushRunOutput();
   } catch (e) {
     /* picat calls exit(1) on uncaught errors; with NO_EXIT_RUNTIME the
@@ -1384,12 +1390,17 @@ function run() {
      the editor is currently showing the source) */
   runInputContent = inputText;
   runInputName = inputFileName(args);
-  /* doRun runs synchronously in wasm and blocks the main thread for
-     the whole program: the browser cannot repaint while it is
+  /* A normal program runs synchronously in wasm and blocks the main
+     thread for the whole run: the browser cannot repaint while it is
      running, so an immediately-started run would grey the button and
      say "running…" in the status bar only in the instant of its end.
      Deferring to after the next painted frame (double rAF) makes the
-     running state actually visible for the duration of the run. */
+     running state actually visible for the duration of the run.  A
+     program that yields to the browser instead (examine2d's event
+     loop, via bp.gfx_sleep under Asyncify) repaints throughout: its
+     browser_rerun ccall returns a Promise that doRun awaits, so the
+     run finishes -- and the button re-enables -- only when the
+     program does. */
   requestAnimationFrame(function () {
     requestAnimationFrame(function () {
       setTimeout(function () { startRun(code, args); }, 0);
@@ -1408,13 +1419,13 @@ function startRun(code, args) {
    freshInterpreter(function () { startRunFresh(code, args); });
 }
 
-function startRunFresh(code, args) {
+async function startRunFresh(code, args) {
   try {
     if (hasAspBlock(code)) {
-      runAspStages(code, args);   // reports itself
+      runAspStages(code, args);   // reports itself (async, fire-and-forget)
       return;
     }
-    finishRun(doRun(code, args));
+    finishRun(await doRun(code, args));
   } catch (e) {
     /* e.g. a failed FS write: never leave the button stuck disabled */
     appendOut('\ninternal error: ' + e);
