@@ -8,11 +8,63 @@
 #include "extern_decl.h"
 #include <emscripten.h>
 
+#include <setjmp.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <sys/types.h>
+
+/* ---- stopping a running program from the page -------------------------
+ *
+ * The page's Run button doubles as the STOP button while a program
+ * runs (red, "Stop"): clicking it sets the page global
+ * window.__picatStop = true.  This file provides the mechanism that
+ * turns the flag into an ended run:
+ *
+ *   browser_rerun arms br_stop_armed and setjmp's br_stop_jmp around
+ *   bp_call_term, and the two Asyncify yield points below (c_gfx_sleep
+ *   and c_sleep_us -- the ONLY emscripten_sleep callers in the whole
+ *   wasm build; nothing in emu/ sleeps) check the flag through
+ *   br_check_stop before and after every sleep.  When the flag is up,
+ *   br_check_stop longjmps back into browser_rerun, which returns
+ *   BR_STOP_RC (130, the 128+SIGINT convention) to the page's ccall
+ *   like any normal return -- the await in doRun settles and the run
+ *   is reported as stopped.
+ *
+ * Why a longjmp out of the middle of the run is safe HERE: the page
+ * builds a FRESH interpreter for every Run (freshInterpreter drops the
+ * module and rebuilds it), so an abandoned VM is never reused -- the
+ * stopped module is simply discarded by the next Run.  browser_rerun
+ * itself returns through its normal epilogue, so the Asyncify/ccall
+ * machinery sees the call complete and resolves the page's promise.
+ *
+ * LIMITATION (inherent to single-threaded wasm): the flag is only
+ * read at yield points, so a program that never suspends -- one long
+ * synchronous computation with no sleep -- blocks the main thread and
+ * cannot be interrupted at all (the click cannot even be processed
+ * until the run ends).  Anything that yields to the browser (a frame
+ * loop, an examination, a sleep_ms loop -- i.e. every animation
+ * example) stops within one sleep of the click. */
+
+#define BR_STOP_RC 130   /* the page (finishRun) recognises this rc */
+
+static jmp_buf br_stop_jmp;
+static int br_stop_armed = 0;
+
+/* Called at the yield points: if a run is armed and the page has asked
+ * to stop, longjmp back into browser_rerun.  The EM_ASM reads the page
+ * global directly (no export needed); under a non-browser host there
+ * is no window and the flag is simply never up. */
+static void br_check_stop(void)
+{
+    if (!br_stop_armed) return;
+    int stopped = EM_ASM_INT({
+        return (typeof window !== 'undefined' &&
+                window.__picatStop === true) ? 1 : 0;
+    });
+    if (stopped) longjmp(br_stop_jmp, 1);
+}
 
 /* bp.gfx_sleep/1 -- the yield the Picat graphics examination loop
  * (lib2/gfx_web.pi examine2d) calls to hand control back to the browser.
@@ -29,7 +81,9 @@ int c_gfx_sleep(void)
     BPLONG Ms = ARG(1, 1);
     long ms = (long) INTVAL(Ms);
     if (ms < 0) ms = 0;
+    br_check_stop();
     emscripten_sleep((int) ms);
+    br_check_stop();
     return BP_TRUE;
 }
 
@@ -137,7 +191,9 @@ int c_sleep_us(void)
     BPLONG Uc = ARG(1, 1);
     long us = (long) INTVAL(Uc);
     if (us < 0) return BP_FALSE;
+    br_check_stop();
     emscripten_sleep((us + 999) / 1000);
+    br_check_stop();
     return BP_TRUE;
 }
 
@@ -296,7 +352,16 @@ int browser_rerun(const char *args)
     }
 
     use_gl_getline = 0;
-    rc = bp_call_term(ADDTAG(insert_sym("$bp_first_call", 14, 0), ATM));
+    /* the stop mechanism (see the top of this file): arm the yield-point
+       checks and set the landing point.  A longjmp from a yield point
+       returns here with rc = BR_STOP_RC; the abandoned VM is discarded
+       by the next Run (the page builds a fresh interpreter every time). */
+    br_stop_armed = 1;
+    if (setjmp(br_stop_jmp) == 0)
+        rc = bp_call_term(ADDTAG(insert_sym("$bp_first_call", 14, 0), ATM));
+    else
+        rc = BR_STOP_RC;
+    br_stop_armed = 0;
     /* layer 1 (of 2) of output: push the C stdio FILE buffer down to
        fd 1.  The emscripten tty buffer below fd 1 is drained from the
        JS side (see flushRunOutput in browser/index.html). */

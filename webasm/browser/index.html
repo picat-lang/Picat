@@ -15,6 +15,7 @@
     --accent:  #4fc3f7;
     --ok:      #7ee787;
     --err:     #ff7b72;
+    --warn:    #ffd479;
     --mono:    ui-monospace, "Cascadia Code", "JetBrains Mono", Menlo,
                Consolas, monospace;
   }
@@ -76,6 +77,14 @@
     padding: 6px 18px;
   }
   button.run:hover:not(:disabled) { background: #23734a; }
+  /* while a program runs the Run buttons ARE the stop button: red,
+     still clickable -- a click requests the stop (run()/requestStop) */
+  button.run.stopmode {
+    background: #7c2626;
+    border-color: #e05252;
+    color: #ffecec;
+  }
+  button.run.stopmode:hover:not(:disabled) { background: #943030; }
 
   /* ---- file dropdown menu ------------------------------------------ */
   .toolbar {
@@ -514,6 +523,7 @@
   }
   footer .ok  { color: var(--ok); }
   footer .err { color: var(--err); }
+  footer .warn { color: var(--warn); }
 
   /* ---- small screens (phones) ----------------------------------------- */
   /* the two panes stack instead of sitting side by side, the toolbar
@@ -669,6 +679,17 @@
 var M = null;
 var booted = false;
 var running = false;
+/* stop support (the Run buttons become the red STOP buttons while a
+   program runs): window.__picatStop is the flag the wasm build reads
+   at its two Asyncify yield points (browser_stub.c's br_check_stop,
+   in c_gfx_sleep / c_sleep_us -- the only emscripten_sleep callers in
+   the build); a raised flag longjmps browser_rerun out of the run,
+   which returns rc 130 (BR_STOP_RC) and the run reports as stopped.
+   runStartTs/runEndTs bracket the last run on the performance.now()
+   clock so run() can recognise a click that landed DURING a
+   synchronous run -- queued while the main thread was blocked in wasm
+   and only processed after it -- and not mistake it for a new Run. */
+var runStartTs = 0, runEndTs = 0;
 /* the input file the current Run writes into the wasm FS (set by
    run(), consumed by doRun) */
 var runInputName = null, runInputContent = '';
@@ -1116,6 +1137,7 @@ async function runAspStages(code, args) {
   M.FS.writeFile('/user_code_raw.pi', code);
   /* stage 1 is the fixed aspic_prep wrapper: it takes no arguments */
   var r1 = await doRun(ASPISTAGE1, '');
+  if (r1.stopped) { finishRun(r1); return; }  /* the user stopped the pre-translation */
   if (r1.failed || r1.rc !== 1) {
     appendOut('\n[asp pre-translation failed]');
     finishRun(r1);
@@ -1215,7 +1237,13 @@ async function doRun(code, args) {
     M.ccall('browser_lint', 'null');
     flushRunOutput();
   } catch (e2) { /* best effort: a lint failure must not kill the run */ }
-  return { rc: rc, failed: failed, ms: Math.round(performance.now() - t0) };
+  /* rc 130 = the page's Stop button: browser_rerun was longjmp'd out
+     of the run at its next yield point (browser_stub.c, BR_STOP_RC).
+     The lint above still runs and is still meaningful: it is text-level
+     (it reads the source file, not the abandoned VM). */
+  var stopped = (rc === 130);
+  return { rc: rc, failed: failed, ms: Math.round(performance.now() - t0),
+           stopped: stopped };
 }
 
 function finishRun(res) {
@@ -1228,11 +1256,18 @@ function finishRun(res) {
      input file. */
   if (aspRun || editMode === 'input') clearLint(); else renderLintMarks();
   aspRun = false;
-  appendOut('\n[finished in ' + res.ms + ' ms, status ' + res.rc + ']');
+  /* close the run window the queued-click guard in run() checks against */
+  runEndTs = performance.now();
+  if (res.stopped) {
+    appendOut('\n[stopped after ' + res.ms + ' ms]');
+    setState('idle — stopped', 'warn');
+  } else {
+    appendOut('\n[finished in ' + res.ms + ' ms, status ' + res.rc + ']');
+    var ok = res.rc === 1 && !res.failed;
+    setState(ok ? 'idle — last run ok' : 'idle — last run failed',
+             ok ? 'ok' : 'err');
+  }
   lastrun.textContent = 'last run: ' + res.ms + ' ms';
-  var ok = res.rc === 1 && !res.failed;
-  setState(ok ? 'idle — last run ok' : 'idle — last run failed',
-           ok ? 'ok' : 'err');
   running = false;
   runBtns(false);
 }
@@ -1321,11 +1356,28 @@ function setPaneMode(mode) {
 }
 
 /* the two Run buttons (the editor toolbar, and the terminal title bar
-   in the term-full mode) share their state and label */
+   in the term-full mode) share their state and label.  While a program
+   runs they ARE the stop button: red ("stopmode"), labelled "Stop",
+   still enabled -- clicking one requests the stop of the running
+   program instead of starting a run (run() routes to requestStop). */
 function runBtns(running) {
-  var html = running ? '&#9654; Running&hellip;' : '&#9654; Run';
-  $('run').disabled = running;     $('run').innerHTML = html;
-  $('runterm').disabled = running; $('runterm').innerHTML = html;
+  var html = running ? '&#9632; Stop' : '&#9654; Run';
+  $('run').disabled = false;      $('run').innerHTML = html;
+  $('runterm').disabled = false;  $('runterm').innerHTML = html;
+  $('run').classList.toggle('stopmode', running);
+  $('runterm').classList.toggle('stopmode', running);
+}
+/* the Stop click: raise the flag the wasm build reads at its yield
+   points.  A run that yields to the browser (a frame loop, an
+   examination, a sleep_ms loop -- every animation example) ends within
+   one sleep of the click; a program that never yields again (one long
+   synchronous computation) cannot be interrupted -- nothing in a
+   single-threaded wasm can be, and the click cannot even be processed
+   until the run ends (run()'s timeStamp guard then keeps the queued
+   click from restarting the program). */
+function requestStop() {
+  window.__picatStop = true;
+  setState('stopping…');
 }
 $('runterm').addEventListener('click', run);
 $('editfull').addEventListener('click', function () {
@@ -1547,9 +1599,21 @@ editor.addEventListener('input', function () {
   clearLint();
 });
 
-function run() {
-  if (!M || running) return;
+function run(ev) {
+  if (!M) return;
+  /* the button is the stop button while a run is up */
+  if (running) { requestStop(); return; }
+  /* a click that landed during the previous run but could only be
+     processed after it (a synchronous run blocks the main thread, so
+     its click events queue) was a Stop click on the red button: the
+     run it belongs to is over -- ignore it instead of starting the
+     program again.  The event's timeStamp is when the user clicked;
+     the run window [runStartTs, runEndTs] is on the same clock. */
+  var ts = (ev && ev.timeStamp) || performance.now();
+  if (runEndTs && ts >= runStartTs && ts <= runEndTs) return;
+  window.__picatStop = false;   /* clear a stop request left over */
   running = true;
+  runStartTs = performance.now();
   /* in the maximized editor view the terminal pane is hidden, so a
      Run's output would be invisible: a Run pressed in edit-full
      switches to the full-screen terminal right away (the toolbar's
@@ -1576,14 +1640,14 @@ function run() {
   runInputName = inputFileName(args);
   /* A normal program runs synchronously in wasm and blocks the main
      thread for the whole run: the browser cannot repaint while it is
-     running, so an immediately-started run would grey the button and
-     say "running…" in the status bar only in the instant of its end.
+     running, so an immediately-started run would show the red Stop
+     button and the "running…" status only in the instant of its end.
      Deferring to after the next painted frame (double rAF) makes the
      running state actually visible for the duration of the run.  A
      program that yields to the browser instead (examine2d's event
      loop, via bp.gfx_sleep under Asyncify) repaints throughout: its
      browser_rerun ccall returns a Promise that doRun awaits, so the
-     run finishes -- and the button re-enables -- only when the
+     run finishes -- and the button reverts to Run -- only when the
      program does. */
   requestAnimationFrame(function () {
     requestAnimationFrame(function () {

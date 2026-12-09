@@ -235,11 +235,28 @@ since picat requires it to match the file name. The page never
 *adds* a module line: that is not merely unnecessary, for the planner
 library it is harmful (`plan`/`plan_unbounded` resolve `final//action/`
 in the global module, so a program with a module name breaks).
-The run itself is a synchronous wasm call that blocks the main thread,
-so it is started on the frame after the click: the Run button greys
-out and reads "Running…" and the status bar shows `running…` for the
-whole duration (with no repaint possible in between, an immediately
-started run would only show its starting state in its last instant).
+The run itself is a wasm call: a program that never yields to the
+browser runs synchronously and blocks the main thread for its whole
+duration, so the run is started on the frame after the click (with no
+repaint possible in between, an immediately started run would only
+show its starting state in its last instant).  A program that yields
+(a frame loop or an examination, via `bp.gfx_sleep` under Asyncify)
+keeps the page responsive throughout.  While a run is up the two Run
+buttons ARE the stop buttons: red, reading "■ Stop" (the status bar
+shows `running…`, then `stopping…` once a stop is asked for).  The
+click raises a flag the wasm build reads at its two Asyncify yield
+points -- the sleeps in `webasm/browser_stub.c` (`bp.gfx_sleep` and
+`bp.c_sleep_us`, the only ones in the build) -- where the run is
+longjmp'd out of `browser_rerun`, which returns 130 like any normal
+completion; the terminal reports `[stopped after N ms]` and the status
+bar `idle — stopped`.  The next Run takes a fresh interpreter as usual
+(the abandoned VM is never reused).  A yielding program stops within
+one sleep of the click (a frame loop: ~16 ms); a program that never
+yields again -- one long synchronous computation -- cannot be
+interrupted (nothing in a single-threaded wasm can be; its queued
+clicks cannot even be processed until the run ends, and a timeStamp
+guard in `run()` then keeps such a Stop click from restarting the
+program).
 
 ### Embedded ASP (aspic) programs
 

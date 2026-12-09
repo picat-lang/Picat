@@ -44,10 +44,16 @@ Scenarios:
                 io, sys per the Picat docs); a buffer that does not
                 import cp/sat/util never sees their names, an explicit
                 import brings them in
-  keys         ctrl-/ toggles % line comments (the current line or a
+   keys         ctrl-/ toggles % line comments (the current line or a
                 selection, the marker at the indent, blank lines
                 skipped), ctrl-S saves what is showing as a download
                 (the source or the input file)
+   stoprun      the Run buttons double as the STOP buttons while a
+                program runs (red, "Stop"): the click ends a yielding
+                run at its next sleep (rc 130, "[stopped ...]", the
+                state 'idle -- stopped'), the next Run works as usual,
+                and a Stop click queued during a synchronous run does
+                not restart the program
 
 Usage:  python3 webasm/headless/test_page.py [--headless]
 Requires: playwright (pip install playwright), the prior `make` in
@@ -2341,6 +2347,123 @@ def main():
               "cubeballs:" in term, term[-200:])
         page.evaluate("window.gfxShow(false)")
 
+        print("stoprun:")
+        # The Run buttons double as the STOP buttons while a program
+        # runs (red, "Stop"): the click raises window.__picatStop, which
+        # the wasm build reads at its two Asyncify yield points
+        # (browser_stub.c's c_gfx_sleep / c_sleep_us -- the only
+        # emscripten_sleep callers in the build).  There the run is
+        # longjmp'd out of browser_rerun, which returns rc 130; doRun
+        # reports stopped, finishRun prints "[stopped after ... ms]" and
+        # the state goes 'idle -- stopped'.  A program that yields to the
+        # browser (a frame loop, an examination, a sleep loop -- every
+        # animation example) stops within one sleep of the click; a
+        # program that never yields again (one long synchronous
+        # computation) cannot be interrupted -- nothing in a
+        # single-threaded wasm can be -- and run()'s timeStamp guard
+        # then keeps the Stop click that queued during the run from
+        # restarting the program.
+        page.click("#mode-src")
+        page.fill("#argsbox", "")
+        page.fill("#editor",
+                  "import timex.\n"
+                  "main =>\n"
+                  "    loop(0).\n"
+                  "loop(N) =>\n"
+                  "    N1 = N + 1,\n"
+                  "    sleep_ms(10),\n"
+                  "    ((N1 mod 10) == 0 -> println(N1) ; true),\n"
+                  "    loop(N1).\n")
+        page.click("#run")
+        page.wait_for_function(
+            "document.getElementById('state').textContent"
+            ".includes('running')", timeout=60000)
+        # while the program runs, the button IS the stop button
+        label = page.text_content("#run").strip()
+        cls = page.get_attribute("#run", "class") or ""
+        check("the Run button becomes a red Stop while the program runs",
+              "Stop" in label and "stopmode" in cls
+              and not page.is_disabled("#run"),
+              label + " / " + cls)
+        # the loop is running: it prints its counter every 10 sleeps
+        page.wait_for_function(
+            "document.getElementById('terminal').textContent"
+            ".includes('10')", timeout=60000)
+        # the Stop click: the run ends within one sleep (10 ms)
+        page.click("#run")
+        page.wait_for_function(
+            "document.getElementById('state').textContent"
+            ".includes('idle — stopped')", timeout=60000)
+        term = page.text_content("#terminal")
+        check("the stop ended the run and reported it",
+              "[stopped after" in term, term[-160:])
+        label = page.text_content("#run").strip()
+        cls = page.get_attribute("#run", "class") or ""
+        check("the button reverts to Run after the stop",
+              "Run" in label and "Stop" not in label
+              and "stopmode" not in cls, label + " / " + cls)
+        # the next Run takes a fresh interpreter as usual (the stop
+        # abandoned the old VM mid-run; run() cleared the flag)
+        page.fill("#editor", 'main => println("after the stop").\n')
+        page.click("#run")
+        page.wait_for_function(
+            "document.getElementById('state').textContent"
+            ".includes('idle — last run ok')", timeout=120000)
+        term = page.text_content("#terminal")
+        check("a run after the stop works", "after the stop" in term,
+              term[-120:])
+        # the queued-click guard, logic first: run() must reject a click
+        # whose timeStamp fell inside the finished run's window (the
+        # window the page recorded in runStartTs/runEndTs).  A synthetic
+        # click with a mid-window timeStamp walks the same path a real
+        # queued click takes.
+        st0 = page.evaluate(
+            "document.getElementById('state').textContent")
+        rejected = page.evaluate(
+            "run({ timeStamp: (window.runStartTs + window.runEndTs) / 2 });"
+            "document.getElementById('state').textContent")
+        check("a click from inside the last run's window is rejected "
+              "(no restart)",
+              "idle — last run ok" in st0 and rejected == st0,
+              st0 + " -> " + rejected)
+        # the real thing: a Stop click queued DURING a synchronous run
+        # (the main thread is blocked in wasm; the click waits).  The
+        # run finishes, the queued click is processed -- the guard must
+        # keep it from restarting the program.  The program is a
+        # tail-recursive burn (~2.3 s native for 150M iterations,
+        # several times that in wasm), so the click at +1.6 s lands
+        # mid-run on any realistic machine; if it lands before the burn
+        # starts instead (a very slow fresh-interpreter), it takes the
+        # requestStop path and the run still ends exactly once -- both
+        # paths must not restart.
+        page.fill("#editor",
+                  "main =>\n"
+                  "    burn(150000000, 0),\n"
+                  "    println(\"burned\").\n"
+                  "burn(0, S) => println(S).\n"
+                  "burn(N, S) =>\n"
+                  "    N1 = N - 1,\n"
+                  "    S1 = S + (N mod 7),\n"
+                  "    burn(N1, S1).\n")
+        box = page.evaluate(
+            """() => { var r = document.getElementById('run')
+                   .getBoundingClientRect();
+               return [r.x + r.width / 2, r.y + r.height / 2]; }""")
+        page.click("#run")
+        page.wait_for_timeout(1600)          # the burn is under way
+        page.mouse.click(box[0], box[1])     # queues (the thread is blocked)
+        page.wait_for_function(
+            "document.getElementById('state').textContent"
+            ".includes('idle — last run ok')", timeout=180000)
+        page.wait_for_timeout(800)           # the queued click is processed
+        term = page.text_content("#terminal")
+        st = page.evaluate(
+            "document.getElementById('state').textContent")
+        check("a Stop click queued during a synchronous run does not "
+              "restart it",
+              term.count("[finished in") == 1 and "burned" in term
+              and "running" not in st, st + " / " + term[-120:])
+
         check("no page errors", not errors, str(errors[:3]))
         browser.close()
 
@@ -2354,7 +2477,7 @@ def main():
           "open/tabcomp/keys/nopol/gfxrender/gfxpane/gfxweb/gfxexamine/"
           "gfxplot3d/gfxplot3dc/gfxmesh/gfxloop/gxfdmp/gfxclick/gfxmatrix/"
           "gfxstrip/gfxmods/knight/balls/chirp/watch/matshow/tour/modcomp/"
-          "methodcomp/runswitch/viewtabs/plot3ddemo/cubeballsdemo)")
+          "methodcomp/runswitch/viewtabs/plot3ddemo/cubeballsdemo/stoprun)")
 
 
 if __name__ == "__main__":
