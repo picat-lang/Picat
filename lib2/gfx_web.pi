@@ -179,6 +179,251 @@ text(X, Y, Str, Scale) =>
                            x = X, y = Y, s = Scale, str = Str])),
     put(get_global_map(), gfx_last_win, Win).
 
+% ---------- high-level plotting ----------
+%
+% The plotting layer -- axes/8, the data->pixel transforms, the nice tick
+% computation, the frame, the charts (plot_xy/bar_xy/scatter_xy/
+% histogram), the labels (title/xlabel/ylabel/legend) and subplot -- is
+% ported from lib2/graphics.pi so a native graphics program plots into
+% the browser canvas with its code unchanged.  It is pure Picat on the 2D
+% primitives above + the Win map (no FFI), so it loads in webasm.
+% graphics.pi keeps its own copy for the native X11/OpenGL backend; the
+% two are kept in sync by hand (the documented cost of gfx_web not
+% importing graphics.pi, which cannot load in webasm).
+%
+% An AXES maps a data rectangle onto a plot area of the window:
+%   axes(X0, Y0, Wd, Ht, XMin, XMax, YMin, YMax)
+% the plot area is [X0, X0+Wd] x [Y0, Y0+Ht] (window pixels, x right,
+% y up); the data range [XMin, XMax] x [YMin, YMax] maps onto it.  axes()
+% draws the frame (the grid, the axis lines, the ticks, the labels) and
+% makes it the current axes; the charts then draw into it on top.
+
+% the current axes (a map) + the data->pixel transforms of it
+axes(X0, Y0, Wd, Ht, XMin, XMax, YMin, YMax) =>
+    Win = window(),
+    put(Win, curs, new_map([x0 = X0 * 1.0, y0 = Y0 * 1.0,
+                            w = Wd * 1.0, h = Ht * 1.0,
+                            xmin = XMin * 1.0, xmax = XMax * 1.0,
+                            ymin = YMin * 1.0, ymax = YMax * 1.0])),
+    put(get_global_map(), gfx_last_win, Win),
+    draw_axes_frame(new_map()).
+
+ax_px(Dx) = Px =>
+    A = window().get(curs),
+    Px = A.get(x0) + (Dx - A.get(xmin)) / (A.get(xmax) - A.get(xmin))
+         * A.get(w).
+
+ax_py(Dy) = Py =>
+    A = window().get(curs),
+    Py = A.get(y0) + (Dy - A.get(ymin)) / (A.get(ymax) - A.get(ymin))
+         * A.get(h).
+
+% the "nice" tick step for a range: 1, 2 or 5 times a power of 10
+nice_step(Range) = Step =>
+    if Range =< 0 then
+        Step = 1.0
+    else
+        Rough = Range / 6.0,
+        Mag = pow(10.0, floor(log10(Rough))),
+        Frac = Rough / Mag,
+        Mult = cond(Frac =< 1.0, 1.0, cond(Frac =< 2.0, 2.0,
+                 cond(Frac =< 5.0, 5.0, 10.0))),
+        Step = Mult * Mag
+    end.
+
+% the tick positions in [Lo, Hi]: the multiples of the nice step
+nice_ticks(Lo, Hi) = Ts =>
+    Step = nice_step(Hi - Lo),
+    K0 = ceiling(Lo / Step),
+    K1 = floor(Hi / Step),
+    (K1 >= K0 -> Ts = [(K0 + K) * Step : K in 0..K1 - K0]
+    ;   Ts = []).
+
+% the tick label: an integer for a whole step, a rounded fraction else
+tick_label(T, Step) = S =>
+    if Step >= 1.0 then
+        S = to_string(to_int(T))
+    else
+        Dec = cond(Step >= 0.1, 1, cond(Step >= 0.01, 2, 3)),
+        P = pow(10.0, Dec),
+        S = to_string(round(T * P) / P)
+    end.
+
+% the pixel width of a text string at the glyph scale S (6*S per glyph)
+text_w(Str, S) = Str.length * 6 * S.
+
+% the axes frame: the grid (dim, at z 0, behind the chart), the axis
+% lines, the tick marks and the numeric tick labels (the current axes)
+draw_axes_frame(Opts) =>
+    Win = window(),
+    A = Win.get(curs),
+    X0 = A.get(x0), Y0 = A.get(y0), Wd = A.get(w), Ht = A.get(h),
+    XMin = A.get(xmin), XMax = A.get(xmax),
+    YMin = A.get(ymin), YMax = A.get(ymax),
+    S = get(Opts, tick_scale, 2),
+    Grid = get(Opts, grid, 1),
+    XStep = nice_step(XMax - XMin),
+    YStep = nice_step(YMax - YMin),
+    Xt = nice_ticks(XMin, XMax),
+    Yt = nice_ticks(YMin, YMax),
+    (Grid =:= 1 ->
+        setz(0.0), color('dgray'), width(1),
+        foreach (Tx in Xt)
+            Px = ax_px(Tx),
+            line(Px, Y0, Px, Y0 + Ht)
+        end,
+        foreach (Ty in Yt)
+            Py = ax_py(Ty),
+            line(X0, Py, X0 + Wd, Py)
+        end
+    ; true),
+    setz(0.0), color('lgray'), width(1),
+    line(X0, Y0, X0, Y0 + Ht),
+    line(X0, Y0, X0 + Wd, Y0),
+    foreach (Tx in Xt)
+        Px = ax_px(Tx),
+        line(Px, Y0, Px, Y0 - 4),
+        Lb = tick_label(Tx, XStep),
+        text(Px - text_w(Lb, S) / 2.0, Y0 - 6 - 7 * S, Lb, S)
+    end,
+    foreach (Ty in Yt)
+        Py = ax_py(Ty),
+        line(X0, Py, X0 - 4, Py),
+        Lb = tick_label(Ty, YStep),
+        text(X0 - 6 - text_w(Lb, S), Py - 3.5 * S, Lb, S)
+    end.
+
+% the chart predicates draw at z 1 (on top of the frame at z 0)
+
+% plot_xy(X, Y[, Opts]): a data-coordinate polyline through the points
+% (X[I], Y[I]); Opts: color (default 'steel'), width (default 2)
+plot_xy(X, Y) =>
+    plot_xy(X, Y, new_map()).
+
+plot_xy(X, Y, Opts) =>
+    setz(1.0),
+    color(get(Opts, color, 'steel')),
+    width(get(Opts, width, 2)),
+    N = min(X.length, Y.length),
+    foreach (I in 1..N - 1)
+        line(ax_px(X[I]), ax_py(Y[I]),
+             ax_px(X[I + 1]), ax_py(Y[I + 1]))
+    end.
+
+% bar_xy(X, H[, Opts]): a bar at each X[I] of height H[I], from the
+% baseline (y = 0 when it lies in range, else ymin); Opts: color,
+% width, bars (the bar width fraction of the x spacing, default 0.8)
+bar_xy(X, H) =>
+    bar_xy(X, H, new_map()).
+
+bar_xy(X, H, Opts) =>
+    setz(1.0),
+    color(get(Opts, color, 'steel')),
+    Win = window(),
+    A = Win.get(curs),
+    if A.get(ymin) =< 0.0, A.get(ymax) >= 0.0 then
+        Base = 0.0
+    else
+        Base = A.get(ymin)
+    end,
+    N = min(X.length, H.length),
+    (N >= 2 -> Sp = (A.get(xmax) - A.get(xmin)) / (N + 1)
+    ;   Sp = 1.0),
+    Bw = Sp * get(Opts, bars, 0.8),
+    foreach (I in 1..N)
+        Xc = A.get(xmin) + Sp * (I + 0.5),
+        Hi = H[I],
+        rect(ax_px(Xc), ax_py((Base + Hi) / 2.0),
+             ax_px(Xc + Bw / 2.0) - ax_px(Xc - Bw / 2.0),
+             abs(ax_py(Hi) - ax_py(Base)))
+    end.
+
+% scatter_xy(X, Y[, Opts]): a disc at each point (X[I], Y[I]); Opts:
+% color, marker (the disc radius in pixels, default 4)
+scatter_xy(X, Y) =>
+    scatter_xy(X, Y, new_map()).
+
+scatter_xy(X, Y, Opts) =>
+    setz(1.0),
+    color(get(Opts, color, 'steel')),
+    R = get(Opts, marker, 4) * 1.0,
+    N = min(X.length, Y.length),
+    foreach (I in 1..N)
+        disc(ax_px(X[I]), ax_py(Y[I]), R)
+    end.
+
+% histogram(V, Bins[, Opts]): the bar chart of V binned into Bins
+% equal-width bins over [min(V), max(V)] (the last bin closed); Opts:
+% color, bars
+histogram(V, Bins) =>
+    histogram(V, Bins, new_map()).
+
+histogram(V, Bins, Opts) =>
+    Lo = min(V), Hi = max(V),
+    Wd = (Hi - Lo) / Bins,
+    % the bin index of X: 1..Bins, the last bin closed at Hi
+    Cnt = [length([X : X in V,
+                   min(Bins, floor((X - Lo) / Wd) + 1) =:= K])
+           : K in 1..Bins],
+    bar_xy([Lo + (K - 0.5) * Wd : K in 1..Bins], Cnt, Opts).
+
+% the labels: title (top center), xlabel / ylabel (the axis names),
+% legend(Labels) (a color-key box, top right of the axes; each entry is
+% a map [color = C, label = L])
+title(Str) =>
+    Win = window(),
+    A = Win.get(curs),
+    S = 3,
+    setz(2.0), color('white'),
+    text(A.get(x0) + A.get(w) / 2.0 - text_w(Str, S) / 2.0,
+         A.get(y0) + A.get(h) + 10, Str, S).
+
+xlabel(Str) =>
+    Win = window(),
+    A = Win.get(curs),
+    S = 2,
+    setz(2.0), color('white'),
+    text(A.get(x0) + A.get(w) / 2.0 - text_w(Str, S) / 2.0,
+         A.get(y0) - 24 - 7 * S, Str, S).
+
+ylabel(Str) =>
+    Win = window(),
+    A = Win.get(curs),
+    S = 2,
+    setz(2.0), color('white'),
+    % the y label runs up the left side: drawn horizontally left of the
+    % ticks (the same simplification graphics.pi makes)
+    text(A.get(x0) - 40 - text_w(Str, S),
+         A.get(y0) + A.get(h) / 2.0, Str, S).
+
+legend(Labels) =>
+    Win = window(),
+    A = Win.get(curs),
+    S = 2,
+    Row = 7 * S + 6,
+    Ytop = A.get(y0) + A.get(h) - Row,
+    foreach (I in 1..Labels.length, L in Labels)
+        Y = Ytop - (I - 1) * Row,
+        Lb = get(L, label, ""),
+        Xr = A.get(x0) + A.get(w) - text_w(Lb, S) - 22,
+        setz(2.0), color(get(L, color, 'steel')),
+        rect(Xr - 11, Y + 3.5 * S, 12, 8),
+        color('white'),
+        text(Xr, Y, Lb, S)
+    end.
+
+% subplot(R, C, I, J, XMin, XMax, YMin, YMax): the (I, J) cell of an
+% R x C grid (I from the top, J from the left) with its own data range,
+% laid out with the label margins (left for the y ticks, bottom for the
+% x ticks, top for the title)
+subplot(R, C, I, J, XMin, XMax, YMin, YMax) =>
+    [W, H] = winsize(),
+    Cw = W * 1.0 / C, Ch = H * 1.0 / R,
+    Xl = (J - 1) * Cw, Yt = H - I * Ch,
+    Ml = Cw * 0.14, Mb = Ch * 0.16, Mt = Ch * 0.12, Mr = Cw * 0.04,
+    axes(Xl + Ml, Yt + Mb, Cw - Ml - Mr, Ch - Mb - Mt,
+         XMin, XMax, YMin, YMax).
+
 % ---------- the render: the scene -> /gfx_frame ----------
 
 % show(): serialize the scene to the /gfx_frame command stream and write

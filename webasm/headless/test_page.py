@@ -523,6 +523,53 @@ def main():
               str(corner))
         page.evaluate("window.gfxShow(false)")
 
+        # the high-level plotting layer, end to end in the wasm runtime:
+        # the same unmodified  import graphics.  now drives axes/plot_xy
+        # (the layer ported from graphics.pi into the gfx_web backend),
+        # which serialize to /gfx_frame at the data->pixel coordinates and
+        # draw onto the canvas -- proving the ported plotting layer works
+        # in the browser, not only natively.  The editor/Run come first
+        # (the overlay is hidden again), as above.
+        page.fill("#editor",
+                  "import graphics.\n"
+                  "main =>\n"
+                  "    _ = window(300, 200),\n"
+                  "    axes(40, 30, 220, 140, 0, 10, 0, 100),\n"
+                  "    plot_xy([1, 2, 3, 4], [10, 40, 30, 70]),\n"
+                  "    show(),\n"
+                  "    println(\"plot rendered in webasm\").\n")
+        page.click("#run")
+        page.wait_for_function(
+            "document.getElementById('state').textContent"
+            ".includes('idle — last run ok')", timeout=180000)
+        term = page.text_content("#terminal")
+        check("import graphics. runs axes/plot_xy in the webasm runtime",
+              "plot rendered in webasm" in term, term[-200:])
+        frame = page.evaluate(
+            "(function () { try { return M.FS.readFile('/gfx_frame',"
+            " {encoding: 'utf8'}); } catch (e) { return null; } })()")
+        # axes(40,30,220,140,0,10,0,100):  ax_px(x)=40+22x, ax_py(y)=30+1.4y,
+        # so the first segment (1,10)->(2,40) maps to (62,44)->(84,86)
+        check("the plot serialized to /gfx_frame at the data->pixel coords",
+              frame is not None
+              and "line 62.0 44.0 84.0 86.0 2 70 120 180 1.0" in frame,
+              str(frame)[:160])
+        page.evaluate("window.gfxShow(true)")
+        page.wait_for_timeout(300)
+        drew = page.evaluate(
+            """() => {
+                var cv = document.getElementById('gfx-canvas');
+                var d = cv.getContext('2d')
+                        .getImageData(0, 0, cv.width, cv.height).data;
+                var n = 0;
+                for (var i = 0; i < d.length; i += 4)
+                    if (d[i] < 235 || d[i+1] < 235 || d[i+2] < 235) n++;
+                return n;
+            }""")
+        check("the plot drew onto the canvas (the grid + the polyline)",
+              drew > 50, str(drew))
+        page.evaluate("window.gfxShow(false)")
+
         print("modcomp:")
         page.fill("#editor", "import c")
         page.evaluate(
