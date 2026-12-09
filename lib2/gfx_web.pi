@@ -969,11 +969,11 @@ plot3d_ramp(T) = RGB =>
 % plot3d(X, Y, Z, Opts): the z-height coloring -- the points collected
 % as a cloud (the normalized position, the ramp color by z, the sphere
 % radius), then plot3d_loop shows one frame + the interactive
-% examination.  graphics.pi guards this form with map(Opts) to keep it
-% apart from an explicit-colour plot3d/4, but map/1 is not a predicate
-% in this Picat and this backend defines no second plot3d/4 form, so
-% the guard is dropped; Opts is read as a map throughout via get/3
-plot3d(X, Y, Z, Opts) =>
+% examination.  The map(Opts) guard keeps this opts form apart from an
+% explicit-colour plot3d/4 -- map/1 is the basic-module type check, true
+% when its argument is a map (a goal, not a function: number(1) yes, as
+% the guide shows) -- exactly as graphics.pi does
+plot3d(X, Y, Z, Opts), map(Opts) =>
     Win = window(get(Opts, title, "picat graphics")),
     [Xc, Yc, Zc, F, N] = plot3d_open(Win, X, Y, Z),
     Size = plot3d_size(N, Opts),
