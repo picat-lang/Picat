@@ -723,6 +723,24 @@ def main():
                 "(function () { try { return M.FS.readFile('/gfx_size',"
                 "{encoding: 'utf8'}).trim(); } catch (e) { return ''; } })()")
 
+        # the VISUAL signature of the canvas: the examination's gesture
+        # checks below are FS-level (/gfx_size moves) -- this one proves
+        # the page actually REDRAWS at the moved view (the regression:
+        # a frame-only dirty key never redrew an examination, whose
+        # /gfx_frame stays byte-identical while the view moves via
+        # /gfx_size -- the gestures looked dead on the canvas)
+        def canvas_sig():
+            return page.evaluate(
+                """() => {
+                    var cv = document.getElementById('gfx-canvas');
+                    var d = cv.getContext('2d').getImageData(
+                        0, 0, cv.width, cv.height).data;
+                    var h = 0;
+                    for (var i = 0; i < d.length; i += 97)
+                      h = (h * 31 + d[i]) >>> 0;
+                    return h;
+                }""")
+
         box = page.evaluate(
             """() => { var r = document.getElementById('gfx-canvas')
                    .getBoundingClientRect();
@@ -731,12 +749,16 @@ def main():
         cy = box[1] + box[3] / 2
         # the wheel zoom changes the view region (the zoom factor)
         s0 = read_gfx_size()
+        g0 = canvas_sig()
         page.mouse.move(cx, cy)
         page.mouse.wheel(0, -400)
         page.wait_for_timeout(400)
         s1 = read_gfx_size()
         check("the wheel zoom changed the view region (/gfx_size)",
               s0 != s1, s0 + " -> " + s1)
+        g1 = canvas_sig()
+        check("the wheel zoom is VISIBLE (the canvas redrew at the new "
+              "view)", g0 != g1, str(g0) + " -> " + str(g1))
         # the drag pan changes the view region (the origin)
         page.mouse.down()
         page.wait_for_timeout(120)
@@ -747,6 +769,9 @@ def main():
         s2 = read_gfx_size()
         check("the drag pan changed the view region (/gfx_size)",
               s1 != s2, s1 + " -> " + s2)
+        g2 = canvas_sig()
+        check("the drag pan is VISIBLE (the canvas redrew at the new "
+              "view)", g1 != g2, str(g1) + " -> " + str(g2))
         # esc ends the examination and the run
         page.keyboard.press("Escape")
         page.wait_for_function(

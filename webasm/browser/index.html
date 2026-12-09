@@ -2119,8 +2119,19 @@ function gfxRender() {
 function gfxRender2d() {
   var f = fsReadSource('/gfx_frame');
   if (f === null) return false;
-  if (f === gfxLastFrame) return false;   /* unchanged: nothing to draw */
-  gfxLastFrame = f;
+  /* the dirty key covers the frame AND the view region: during an
+     examination the frame stays byte-identical (the library re-emits
+     the same primitives every loop) while the view MOVES -- the pan /
+     zoom / re-fit publishes a new region to /gfx_size.  A frame-only
+     key never redraws an examination: the gestures moved the view in
+     the library but the canvas kept the old pixels, so panning and
+     zooming looked dead (the "examine2d does not work" report).  The
+     3D stream does not have this split -- its camera rides inside
+     /gfx_3d, so its frame-only key sees every orbit. */
+  var vs = fsReadSource('/gfx_size');
+  var key = f + "\n@@\n" + (vs === null ? "" : vs);
+  if (key === gfxLastFrame) return false;   /* unchanged: nothing to draw */
+  gfxLastFrame = key;
   /* the scene's coordinate space (window pixels), reported by the
      backend in /gfx_size; absent (the synthetic-frame tests, which
      write /gfx_frame directly) -> viewW/viewH stay 0 and the render is
@@ -2128,7 +2139,7 @@ function gfxRender2d() {
      0,0); four ("Vw Vh Vx Vy") are an examination's view region (its
      size and lower-left origin), which gfxRenderFrame maps onto the
      canvas so the scene draws at the examined view */
-  var vw = 0, vh = 0, vx = 0, vy = 0, vs = fsReadSource('/gfx_size');
+  var vw = 0, vh = 0, vx = 0, vy = 0;
   if (vs !== null) {
     var p = vs.trim().split(/[\s,]+/);
     vw = parseFloat(p[0]) || 0;
