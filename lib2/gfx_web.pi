@@ -1,0 +1,248 @@
+% gfx_web.pi -- the webasm graphics backend.
+%
+% A self-contained implementation of the Picat 2D graphics drawing API
+% that renders to the browser canvas through the /gfx_frame command
+% stream instead of the X11/OpenGL FFI.  It is pure Picat + io: it does
+% NOT import so/timex/gl3d (the native-only modules absent from the
+% webasm build), so it loads where lib2/graphics.pi cannot.  graphics.pi
+% delegates to it when running under webasm, so user programs are
+% unchanged (they still write import graphics.).
+%
+% The drawing commands (window/rect/disc/line/text/color/clear/setz/
+% width) build the SAME primitive maps graphics.pi builds (kind, cr/cg/
+% cb, x/y/... , zlayer, ord) and append them to the window's scene; the
+% only difference is the render: show() serializes the scene to the
+% /gfx_frame command stream and writes it to the file the page reads.
+%
+% The /gfx_frame command stream (one command per line, space-separated,
+% the colors 0-255, the z layer last so the page's painter can sort, the
+% text string last because it may contain spaces):
+%
+%   clear R G B                       the background
+%   rect  X Y W H  R G B Z            X,Y is the rectangle's center
+%   disc  X Y RAD R G B Z
+%   line  X1 Y1 X2 Y2 WIDTH R G B Z
+%   text  X Y SCALE R G B Z STRING
+%
+% The page (webasm/browser/index.html) reads /gfx_frame in a
+% requestAnimationFrame loop and draws it to its canvas with
+% gfxRenderFrame; the canvas y axis is flipped there (the library's
+% window pixels are y-up, as on the native X11 window).
+
+import io.
+
+% the default window size + the canvas background (a light gray, so the
+% default drawing color -- green -- reads clearly against it)
+def_w = 640.
+def_h = 480.
+
+% the text palette (the named colors -> rgb); identical to graphics.pi's
+% color_table() so color('red') and friends mean the same in both
+color_table() = T =>
+    T = new_map([
+        'red' = [204,0,0], 'green' = [0,136,0], 'blue' = [0,68,170],
+        'yellow' = [238,204,0], 'cyan' = [0,170,204],
+        'magenta' = [204,0,170], 'white' = [255,255,255],
+        'black' = [0,0,0], 'gray' = [128,128,128],
+        'lgray' = [216,216,216], 'dgray' = [64,64,64],
+        'steel' = [70,120,180], 'orange' = [230,130,30],
+        'purple' = [120,60,160], 'teal' = [0,150,140],
+        'brown' = [150,100,60]]).
+
+% ---------- window and lifecycle ----------
+
+% one window per process, as in graphics.pi: a second window closes the
+% first.  Here the "window" is just a state map (no GLX context), so the
+% Win carries the geometry, the drawing color, the line width, the z
+% layer and the background alongside the scene.
+window(W, H) = Win =>
+    Win = window(W, H, "picat graphics").
+
+window(W, H, Title) = Win =>
+    winclose(),
+    Win = new_map([w = W * 1.0, h = H * 1.0, title = Title,
+                   scene = [], ordn = 0, zcur = 0.0,
+                   colr = 0, colg = 170, colb = 70, lw = 1,
+                   bgr = 245, bgg = 245, bgb = 245]),
+    put(get_global_map(), gfx_last_win, Win),
+    Win = Win.
+
+% reuse the active window or window the default one
+window() = Win =>
+    GM = get_global_map(),
+    Cur = get(GM, gfx_last_win, 0),
+    ( Cur != 0 -> Win = Cur
+    ; Win = window(def_w(), def_h(), "picat graphics") ).
+
+window(Title) = Win =>
+    Win = window(def_w(), def_h(), Title).
+
+% the active window, 0 if none
+winexists() = Win =>
+    Win = get(get_global_map(), gfx_last_win, 0).
+
+winclose() =>
+    put(get_global_map(), gfx_last_win, 0).
+
+% the current pixel size
+winsize() = [W, H] =>
+    Win = window(),
+    [W, H] = [round(Win.get(w)), round(Win.get(h))].
+
+% ---------- the defaults ----------
+
+% the color spec: a list [R,G,B], a tuple {R,G,B}, three ints, or a
+% named kind -- exactly graphics.pi's color/1 forms
+color([R, G, B]) => color_rgb(R, G, B).
+color({R, G, B}) => color_rgb(R, G, B).
+color(Kind) =>
+    T = color_table(),
+    RGB = T.get(Kind, [0, 170, 70]),
+    color_rgb(RGB[1], RGB[2], RGB[3]).
+color(R, G, B) => color_rgb(R, G, B).
+
+color_rgb(R, G, B) =>
+    Win = window(),
+    put(Win, colr, R), put(Win, colg, G), put(Win, colb, B),
+    put(get_global_map(), gfx_last_win, Win).
+
+% the canvas background (the clear color); graphics.pi has no direct
+% equivalent (the GLX clear color is fixed), so this is webasm-only
+set_bg(R, G, B) =>
+    Win = window(),
+    put(Win, bgr, R), put(Win, bgg, G), put(Win, bgb, B),
+    put(get_global_map(), gfx_last_win, Win).
+
+% the line width for subsequent lines
+width(Px) =>
+    Win = window(),
+    put(Win, lw, Px),
+    put(get_global_map(), gfx_last_win, Win).
+
+% the z layer for every subsequent primitive (the painter's depth)
+setz(Z) =>
+    Win = window(),
+    put(Win, zcur, Z * 1.0),
+    put(get_global_map(), gfx_last_win, Win).
+
+% ---------- the scene ----------
+
+% a fresh scene
+clear() =>
+    Win = window(),
+    put(Win, scene, []),
+    put(get_global_map(), gfx_last_win, Win).
+
+% append one primitive (the defaults baked in at append time), as in
+% graphics.pi: the z layer and the insertion order are tagged on, and the
+% primitive is prepended (so reverse(scene) is insertion order)
+add_prim(Win, Prim) =>
+    Ord = Win.get(ordn) + 1,
+    put(Win, ordn, Ord),
+    P = Prim,
+    put(P, zlayer, Win.get(zcur)),
+    put(P, ord, Ord),
+    put(Win, scene, [P | Win.get(scene)]).
+
+% ---------- 2D shapes ----------
+
+disc(X, Y, R) =>
+    Win = window(),
+    add_prim(Win, new_map([kind = 'disc', cr = Win.get(colr),
+                           cg = Win.get(colg), cb = Win.get(colb),
+                           x = X, y = Y, r = R])),
+    put(get_global_map(), gfx_last_win, Win).
+
+rect(X, Y, W, H) =>
+    Win = window(),
+    add_prim(Win, new_map([kind = 'rect', cr = Win.get(colr),
+                           cg = Win.get(colg), cb = Win.get(colb),
+                           x = X, y = Y, w = W, h = H])),
+    put(get_global_map(), gfx_last_win, Win).
+
+line(X1, Y1, X2, Y2) =>
+    Win = window(),
+    add_prim(Win, new_map([kind = 'line', cr = Win.get(colr),
+                           cg = Win.get(colg), cb = Win.get(colb),
+                           x1 = X1, y1 = Y1, x2 = X2, y2 = Y2,
+                           wd = Win.get(lw)])),
+    put(get_global_map(), gfx_last_win, Win).
+
+text(X, Y, Str) =>
+    text(X, Y, Str, 2).
+
+text(X, Y, Str, Scale) =>
+    Win = window(),
+    add_prim(Win, new_map([kind = 'text', cr = Win.get(colr),
+                           cg = Win.get(colg), cb = Win.get(colb),
+                           x = X, y = Y, s = Scale, str = Str])),
+    put(get_global_map(), gfx_last_win, Win).
+
+% ---------- the render: the scene -> /gfx_frame ----------
+
+% show(): serialize the scene to the /gfx_frame command stream and write
+% it.  Unlike the native graphics.show (which renders into the GLX window
+% and waits for events), this only emits the frame -- the page's
+% requestAnimationFrame loop reads /gfx_frame and repaints the canvas.
+show() =>
+    Win = window(),
+    gfx_emit(Win).
+
+% write the scene's command stream to the frame file (the default path;
+% gfx_emit_to/2 lets a test point it elsewhere)
+gfx_emit(Win) =>
+    gfx_emit_to(Win, "/gfx_frame").
+
+gfx_emit_to(Win, Path) =>
+    Txt = gfx_frame_text(Win),
+    Fd = open(Path, write),
+    write_byte(Fd, [ord(C) : C in Txt]),
+    close(Fd).
+
+% the command stream for the scene: a clear (the background) then one
+% line per primitive in insertion order.  The page re-sorts by z layer
+% (the painter), so the emission order only breaks ties within a layer.
+gfx_frame_text(Win) = Txt =>
+    Prims = reverse(Win.get(scene)),
+    Bg = "clear " ++ to_string(Win.get(bgr)) ++ " " ++ to_string(Win.get(bgg))
+         ++ " " ++ to_string(Win.get(bgb)),
+    Txt = gfx_join([Bg | [gfx_prim_line(P) : P in Prims]], "\n").
+
+% the shared color+z tail of a shape command: " R G B Z"
+gfx_tail(P) = T =>
+    T = " " ++ to_string(P.get(cr)) ++ " " ++ to_string(P.get(cg))
+        ++ " " ++ to_string(P.get(cb)) ++ " " ++ to_string(P.get(zlayer)).
+
+% one primitive -> one command line, dispatched on its kind
+gfx_prim_line(P) = L =>
+    L = gfx_kind_line(P.get(kind), P).
+
+gfx_kind_line('rect', P) = L =>
+    L = "rect " ++ to_string(P.get(x)) ++ " " ++ to_string(P.get(y))
+        ++ " " ++ to_string(P.get(w)) ++ " " ++ to_string(P.get(h))
+        ++ gfx_tail(P).
+
+gfx_kind_line('disc', P) = L =>
+    L = "disc " ++ to_string(P.get(x)) ++ " " ++ to_string(P.get(y))
+        ++ " " ++ to_string(P.get(r)) ++ gfx_tail(P).
+
+gfx_kind_line('line', P) = L =>
+    L = "line " ++ to_string(P.get(x1)) ++ " " ++ to_string(P.get(y1))
+        ++ " " ++ to_string(P.get(x2)) ++ " " ++ to_string(P.get(y2))
+        ++ " " ++ to_string(P.get(wd)) ++ gfx_tail(P).
+
+gfx_kind_line('text', P) = L =>
+    L = "text " ++ to_string(P.get(x)) ++ " " ++ to_string(P.get(y))
+        ++ " " ++ to_string(P.get(s)) ++ gfx_tail(P) ++ " " ++ P.get(str).
+
+% join a list of strings with a separator (Picat has no concat/2)
+gfx_join([], _) = "".
+gfx_join([X], _) = X.
+gfx_join([X | Xs], S) = X ++ S ++ gfx_join(Xs, S).
+
+% ---------- input ----------
+% the DOM events (mouse, key, wheel) come back through /gfx_events; the
+% interactive examination that consumes them is increment 4, so for now
+% poll() reports no events and quit() is never set
+poll() = [].
+quit() = false.
