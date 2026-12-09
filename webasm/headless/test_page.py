@@ -33,6 +33,12 @@ Scenarios:
                 the canvas (a synthetic frame, the center + a corner
                 checked at any viewport size), the close button and Esc
                 hide it
+  gfxweb       the end-to-end bridge under webasm: a user's program
+                writing import graphics. (the unmodified form) draws +
+                show()s, the gfx_web backend (preloaded as /graphics.pi)
+                writes /gfx_frame, the page draws it to the canvas -- the
+                whole Picat -> /gfx_frame -> canvas chain for unmodified
+                user code
   nopol        the completion pool holds only names that are in scope
                 without an import (the default modules basic, math,
                 io, sys per the Picat docs); a buffer that does not
@@ -463,6 +469,60 @@ def main():
               page.evaluate(
                   "document.getElementById('gfx-overlay').hidden === true"))
 
+        print("gfxweb:")
+        # the end-to-end bridge, in the wasm runtime: a user's Picat
+        # program writing  import graphics.  (the unmodified form -- it
+        # works natively and, under webasm, against the gfx_web backend
+        # the build preloads as /graphics.pi) opens a window, draws a red
+        # rect, and show()s it.  show() serializes the scene to
+        # /gfx_frame; the page's requestAnimationFrame loop reads it and
+        # draws it to the graphics pane canvas.  This proves the whole
+        # chain  Picat -> /gfx_frame -> the canvas  working under webasm
+        # for unmodified user code.
+        # The editor and the Run come FIRST: the graphics overlay is a
+        # full-screen layer that intercepts pointer events, so the mode
+        # and Run clicks must happen while it is still hidden.  The
+        # program writes /gfx_frame during the run; showing the pane
+        # afterwards starts the loop, which draws the frame already there.
+        page.click("#mode-src")
+        # clear any leftover arguments: the inputfile scenario set the
+        # args box to "input.txt", which makes the run write /input.txt
+        # and call main/1 -- but this program is main/0
+        page.fill("#argsbox", "")
+        page.fill("#editor",
+                  "import graphics.\n"
+                  "main =>\n"
+                  "    _ = window(300, 200),\n"
+                  "    color(255, 0, 0),\n"
+                  "    rect(100, 100, 50, 40),\n"
+                  "    show(),\n"
+                  "    println(\"graphics rendered in webasm\").\n")
+        page.click("#run")
+        page.wait_for_function(
+            "document.getElementById('state').textContent"
+            ".includes('idle — last run ok')", timeout=180000)
+        term = page.text_content("#terminal")
+        check("import graphics. loads and runs in the webasm runtime",
+              "graphics rendered in webasm" in term, term[-200:])
+        frame = page.evaluate(
+            "(function () { try { return M.FS.readFile('/gfx_frame',"
+            " {encoding: 'utf8'}); } catch (e) { return null; } })()")
+        check("the program wrote the /gfx_frame command stream",
+              frame is not None and "rect 100 100 50 40 255 0 0" in frame,
+              str(frame)[:120])
+        page.evaluate("window.gfxShow(true)")   # start the loop, draw the frame
+        page.wait_for_timeout(300)
+        corner = page.evaluate(
+            """() => {
+                var cv = document.getElementById('gfx-canvas');
+                var d = cv.getContext('2d').getImageData(2, 2, 1, 1).data;
+                return [d[0], d[1], d[2]];
+            }""")
+        check("the page drew /gfx_frame to the canvas (the background)",
+              corner[0] > 230 and corner[1] > 230 and corner[2] > 230,
+              str(corner))
+        page.evaluate("window.gfxShow(false)")
+
         print("modcomp:")
         page.fill("#editor", "import c")
         page.evaluate(
@@ -500,27 +560,28 @@ def main():
         check("a FS module's exports come from its own source scan",
               page.input_value("#editor").endswith("jsonx.json_emit"),
               repr(page.input_value("#editor")))
-        # the webasm build ships no graphics: it must not be proposed
-        # for import (global_reif, which IS in the wasm FS, completes
-        # instead), and a buffer that says "import graphics." must not
-        # see graphics's exports
-        page.fill("#editor", "import g")
-        page.evaluate(
-            "var e = document.getElementById('editor');"
-            "e.setSelectionRange(e.value.length, e.value.length);"
-            "e.focus()")
-        page.keyboard.press("Tab")
-        check("graphics is not proposed for import in the webasm",
-              page.input_value("#editor") == "import global_reif",
-              repr(page.input_value("#editor")))
+        # the webasm build preloads the gfx_web backend under BOTH
+        # /gfx_web.pi and /graphics.pi, so  import graphics.  works in
+        # webasm (unmodified user code) and graphics is offered for
+        # import tab completion exactly as it is natively.  Check the
+        # importable list directly.
+        page.fill("#editor", "")
+        mods = page.evaluate("importableModules()")
+        check("graphics is offered for import in the webasm",
+              "graphics" in mods, str(mods))
+        check("the gfx_web backend is importable in the webasm too",
+              "gfx_web" in mods, str(mods))
+        # graphics's exports come from its own source (the gfx_web
+        # backend's predicate heads), so "rec" completes to rect just as
+        # it would natively -- graphics is genuinely available here
         page.fill("#editor", "import graphics.\nmain => rec")
         page.evaluate(
             "var e = document.getElementById('editor');"
             "e.setSelectionRange(e.value.length, e.value.length);"
             "e.focus()")
         page.keyboard.press("Tab")
-        check("an unavailable import's exports are not offered",
-              page.input_value("#editor") == "import graphics.\nmain => rec    ",
+        check("graphics's exports are offered for completion in the webasm",
+              page.input_value("#editor") == "import graphics.\nmain => rect",
               repr(page.input_value("#editor")))
 
         print("methodcomp:")
@@ -624,7 +685,7 @@ def main():
               + ", ".join(failures) + ")")
         sys.exit(1)
     print("PASS: page test (boot/autosave/input editor/input file/"
-          "open/tabcomp/keys/nopol/gfxrender/gfxpane/modcomp/methodcomp/runswitch)")
+          "open/tabcomp/keys/nopol/gfxrender/gfxpane/gfxweb/modcomp/methodcomp/runswitch)")
 
 
 if __name__ == "__main__":

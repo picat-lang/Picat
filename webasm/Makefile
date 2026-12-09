@@ -234,6 +234,32 @@ SAT2_PRELOADS := \
   --preload-file ../lib/global_reif.pi@/global_reif.pi \
   --preload-file ../lib/global_reif_graph.pi@/global_reif_graph.pi
 
+# gfx_web (lib2/gfx_web.pi, the webasm graphics backend): a pure-Picat +
+# builtins implementation of the 2D drawing API (it imports no module --
+# not so/timex/gl3d, not even io -- so open/write_byte/close, to_string,
+# reverse, new_map are all builtins) that renders to the browser canvas
+# through the /gfx_frame command stream.  It loads in the webasm build
+# where lib2/graphics.pi cannot (graphics imports the native-only
+# so/timex/gl3d).
+#
+# It is preloaded under BOTH names:
+#   /gfx_web.pi   the backend's own name (tests and internal use)
+#   /graphics.pi  so a user program's  import graphics.  works UNCHANGED
+#                 in webasm -- the same source runs natively against
+#                 lib2/graphics.pi's X11/GLX backend and here against
+#                 /gfx_frame.  Because the completion engine offers a
+#                 module's exports by scanning that module's own source
+#                 for predicate heads, graphics's exports (window, rect,
+#                 disc, line, text, color, show, ...) are offered for
+#                 tab completion exactly as they are natively.  Like the
+#                 jsonx/bits files it lands at the filesystem root,
+#                 because the wasm loader finds module sources in the
+#                 CWD, not in /lib2.
+GFXWEB_PRELOADS := \
+  --preload-file ../lib2/gfx_web.pi@/gfx_web.pi \
+  --preload-file ../lib2/gfx_web.pi@/graphics.pi
+GFXWEB_PI_FILES := ../lib2/gfx_web.pi
+
 EMFLAGS := -sMODULARIZE=1 -sEXPORT_NAME=PicatWasm \
             -sALLOW_MEMORY_GROWTH=1 -sSTACK_SIZE=16777216 \
             -sINITIAL_MEMORY=67108864 \
@@ -247,6 +273,7 @@ EMFLAGS := -sMODULARIZE=1 -sEXPORT_NAME=PicatWasm \
             $(UDF_PRELOADS) \
             $(FP_PRELOADS) \
             $(JSONX_PRELOADS) \
+            $(GFXWEB_PRELOADS) \
             $(CP2_PRELOADS) \
             $(SAT2_PRELOADS) \
             $(ASPIC_PRELOADS) \
@@ -313,7 +340,7 @@ $(STAGE)/kissat/kis_%.o: $(STAGE)/kissat/src/%.c
 $(DIST)/picat.js: $(STAGE)/stamp $(OBJS) browser/index.html \
                   browser/completion.js \
                   $(wildcard examples/*) $(DATA_SRC) $(ASPICTOOLS) \
-                  $(LIB_PRELOAD_FILES) $(JSONX_PI_FILES) $(GIT_STAMP)
+                  $(LIB_PRELOAD_FILES) $(JSONX_PI_FILES) $(GFXWEB_PI_FILES) $(GIT_STAMP)
 	mkdir -p $(DIST)
 	$(EMCC) $(CFLAGS) $(OBJS) $(EMFLAGS) -o $@
 	sed 's/__PICAT_BUILD_ID__/$(BUILD_ID)/g' browser/index.html > $(DIST)/index.html

@@ -2,11 +2,14 @@
 %
 % A self-contained implementation of the Picat 2D graphics drawing API
 % that renders to the browser canvas through the /gfx_frame command
-% stream instead of the X11/OpenGL FFI.  It is pure Picat + io: it does
-% NOT import so/timex/gl3d (the native-only modules absent from the
-% webasm build), so it loads where lib2/graphics.pi cannot.  graphics.pi
-% delegates to it when running under webasm, so user programs are
-% unchanged (they still write import graphics.).
+% stream instead of the X11/OpenGL FFI.  It uses ONLY Picat builtins
+% (open/write_byte/close for the file, to_string/reverse/new_map/put/
+% get for the scene, round for winsize) -- it does NOT import so/timex/
+% gl3d/io (the native-only or non-preloaded modules absent from the
+% webasm build), so it loads where lib2/graphics.pi cannot, needing only
+% its own preload.  graphics.pi delegates to it when running under
+% webasm, so user programs are unchanged (they still write
+% import graphics.).
 %
 % The drawing commands (window/rect/disc/line/text/color/clear/setz/
 % width) build the SAME primitive maps graphics.pi builds (kind, cr/cg/
@@ -28,8 +31,6 @@
 % requestAnimationFrame loop and draws it to its canvas with
 % gfxRenderFrame; the canvas y axis is flipped there (the library's
 % window pixels are y-up, as on the native X11 window).
-
-import io.
 
 % the default window size + the canvas background (a light gray, so the
 % default drawing color -- green -- reads clearly against it)
