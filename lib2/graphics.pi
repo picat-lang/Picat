@@ -71,6 +71,12 @@
  *                                   (default 1; > 1 draws a quad ribbon,
  *                                   because glLineWidth takes a GLfloat
  *                                   the FFI cannot marshal)
+ *   set_bg(R, G, B)         -- the canvas background: natively a
+ *                                   full-clip-space quad at the far
+ *                                   plane right after the clear (the
+ *                                   FFI cannot pass glClearColor's
+ *                                   four floats), under webasm the
+ *                                   page canvas' clear color
  *
  * 2D shapes (window pixels, x right, y UP, at the current z and color):
  *
@@ -434,6 +440,15 @@ color_rgb(R, G, B) =>
 width(Px) =>
     Win = window(),
     put(Win, lw, Px),
+    put(get_global_map(), graphics_last_win, Win).
+
+% the canvas background: unified with the webasm backend -- gfx_web
+% clears the page's canvas to it, and here gl3d_set_clearcolor carries
+% it to glClearColor before every glClear (the native GL default is
+% black, which is why this used to be webasm-only)
+set_bg(R, G, B) =>
+    Win = window(),
+    put(Win, bgr, R), put(Win, bgg, G), put(Win, bgb, B),
     put(get_global_map(), graphics_last_win, Win).
 
 % ---------- the scene ----------
@@ -1217,6 +1232,15 @@ render(Win) =>
         % glLoadMatrixd copies synchronously: the buffer is reused
         buf_poke(Win.get(matrix), OrbitBytes),
         so_call(void, Win.get(f_matrixmode), [$i(gl_modelview())], _),
+        so_call(void, Win.get(f_loadmatrixd), [$p(Win.get(matrix))], _),
+        Mask = gl_color_buffer_bit() + gl_depth_buffer_bit(),
+        so_call(void, Win.get(f_clear), [$i(Mask)], _),
+        gl3d_bg_quad(Win, true),
+        buf_poke(Win.get(matrix), Bytes),
+        so_call(void, Win.get(f_matrixmode), [$i(gl_projection())], _),
+        so_call(void, Win.get(f_loadmatrixd), [$p(Win.get(matrix))], _),
+        so_call(void, Win.get(f_matrixmode), [$i(gl_modelview())], _),
+        buf_poke(Win.get(matrix), OrbitBytes),
         so_call(void, Win.get(f_loadmatrixd), [$p(Win.get(matrix))], _)
     else
         so_call(void, Win.get(f_disable), [$i(gl_depth_test())], _),
@@ -1251,10 +1275,15 @@ render(Win) =>
         so_call(void, Win.get(f_matrixmode), [$i(gl_modelview())], _),
         ID = identity_bytes(),
         buf_poke(Win.get(matrix), ID),
-        so_call(void, Win.get(f_loadmatrixd), [$p(Win.get(matrix))], _)
+        so_call(void, Win.get(f_loadmatrixd), [$p(Win.get(matrix))], _),
+        Mask = gl_color_buffer_bit() + gl_depth_buffer_bit(),
+        so_call(void, Win.get(f_clear), [$i(Mask)], _),
+        gl3d_bg_quad(Win, false),
+        buf_poke(Win.get(matrix), OB),
+        so_call(void, Win.get(f_matrixmode), [$i(gl_projection())], _),
+        so_call(void, Win.get(f_loadmatrixd), [$p(Win.get(matrix))], _),
+        so_call(void, Win.get(f_matrixmode), [$i(gl_modelview())], _)
     end,
-    Mask = gl_color_buffer_bit() + gl_depth_buffer_bit(),
-    so_call(void, Win.get(f_clear), [$i(Mask)], _),
     % the scene in z order (painter's algorithm): a HIGHER z paints ON
     % TOP; ties keep the insertion order (the ord counter makes the
     % sort deterministic)

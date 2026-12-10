@@ -150,6 +150,7 @@ gl_compile = 0x1300.      gl_modelview = 0x1700.
 gl_projection = 0x1701.   gl_lines = 1.
 gl_depth_test = 0x0B71.   gl_lequal = 0x0203.
 gl_lighting = 0x0B50.     gl_light0 = 0x4000.
+gl_quads = 7.
 gl_normalize = 0x0BA6.    gl_smooth = 0x1D01.
 gl_color_material = 0x0B57.  gl_front_and_back = 0x0408.
 gl_ambient_and_diffuse = 0x1602.  gl_triangles = 4.
@@ -650,6 +651,45 @@ gl3d_pan_2d(Win, Dx, Dy) =>
 
 gl3d_quit(Win) => Win.get(quit) == 1.
 
+% set_bg's background: a full-clip-space quad at the FAR plane, drawn
+% right after the clear with both matrices identity (the caller then
+% restores its own matrices).  CLIP space -- not the scene's -- is what
+% makes it robust: a scene-space quad would not cover a panned or
+% zoomed examination.  The far plane never occludes nearer geometry, so
+% the scene draws on top of it.  Light: the 3D paths light the scene,
+% and a LIT quad would not carry set_bg's exact color, so the caller
+% says whether lighting must be switched off for the quad (Light) and
+% switched back on afterwards.  (glClearColor would be the other way,
+% but it takes four GLclampf -- floats -- and the FFI bridge's all-
+% double path cannot pass floats correctly, hence the quad.)
+gl3d_bg_quad(Win, Light) =>
+    ( Win.get(bgr, -1) < 0 -> true
+    ; ( Light ->
+          so_call(void, Win.get(f_disable), [$i(gl_lighting())], _)
+      ; true
+      ),
+      ID = flatten([dbl_le(D) : D in
+                    [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0,
+                     0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0]]),
+      buf_poke(Win.get(matrix), ID),
+      so_call(void, Win.get(f_matrixmode), [$i(gl_projection())], _),
+      so_call(void, Win.get(f_loadmatrixd), [$p(Win.get(matrix))], _),
+      so_call(void, Win.get(f_matrixmode), [$i(gl_modelview())], _),
+      so_call(void, Win.get(f_loadmatrixd), [$p(Win.get(matrix))], _),
+      so_call(void, Win.get(f_color3ub),
+               [$i(Win.get(bgr)), $i(Win.get(bgg)), $i(Win.get(bgb))], _),
+      so_call(void, Win.get(f_begin), [$i(gl_quads())], _),
+      so_call(void, Win.get(f_vertex3d), [$d(-1.0), $d(-1.0), $d(1.0)], _),
+      so_call(void, Win.get(f_vertex3d), [$d(1.0), $d(-1.0), $d(1.0)], _),
+      so_call(void, Win.get(f_vertex3d), [$d(1.0), $d(1.0), $d(1.0)], _),
+      so_call(void, Win.get(f_vertex3d), [$d(-1.0), $d(1.0), $d(1.0)], _),
+      so_call(void, Win.get(f_end), [], _),
+      ( Light ->
+          so_call(void, Win.get(f_enable), [$i(gl_lighting())], _)
+      ; true
+      )
+    ).
+
 % ---------- render ----------
 
 % build the projection and the model-view, clear, draw every item
@@ -669,6 +709,13 @@ gl3d_draw(Win) =>
     % arithmetic ($i(a + b) would pass the unevaluated term)
     Mask = gl_color_buffer_bit() + gl_depth_buffer_bit(),
     so_call(void, Win.get(f_clear), [$i(Mask)], _),
+    gl3d_bg_quad(Win, true),
+    buf_poke(Win.get(matrix), Bytes),
+    so_call(void, Win.get(f_matrixmode), [$i(gl_projection())], _),
+    so_call(void, Win.get(f_loadmatrixd), [$p(Win.get(matrix))], _),
+    so_call(void, Win.get(f_matrixmode), [$i(gl_modelview())], _),
+    buf_poke(Win.get(matrix), OrbitBytes),
+    so_call(void, Win.get(f_loadmatrixd), [$p(Win.get(matrix))], _),
     foreach (It in Win.get(items))
         so_call(void, Win.get(f_pushmatrix), [], _),
         so_call(void, Win.get(f_translated), [$d(It.get(x)), $d(It.get(y)),
