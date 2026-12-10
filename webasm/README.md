@@ -151,10 +151,12 @@ Prerequisites:
     webasm backend draws to.  A running graphics program RAISES it on
     its first drawn frame, the way the native library opens the window
     on the first `show`; the `gfx` button in the editor toolbar shows
-    or hides it by hand.  In the
-    split view it docks UNDER the terminal: the right column splits in
-    two (terminal above, graphics below) while the editor keeps the
-    full height.  In the single-pane modes (the maximized editor or
+    or hides it by hand.  The ⛶ button on the pane's own head makes it
+    full-screen -- the canvas over the whole window, footer included --
+    with the source/input/output/gfx tab strip in its head to switch
+    back.  In the split view it docks UNDER the terminal: the right
+    column splits in two (terminal above, graphics below) while the
+    editor keeps the full height.  In the single-pane modes (the maximized editor or
     terminal) it is an overlay instead -- but not one covering the
     whole window: the page measures the toolbars and the footer and
     places the pane between them, so the Run/Stop buttons and the mode

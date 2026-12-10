@@ -32,7 +32,10 @@ Scenarios:
                 overlay, the rAF loop reads /gfx_frame and draws it to
                 the canvas (a synthetic frame, the center + a corner
                 checked at any viewport size), the close button and Esc
-                hide it
+                hide it, and the ⛶ button in the pane's head makes it
+                full-screen (both panes away, the canvas over the whole
+                window) with the source/input/output/gfx tab strip in
+                its head to switch back
   gfxweb       the end-to-end bridge under webasm: a user's program
                 writing import graphics. (the unmodified form) draws +
                 show()s, the gfx_web backend (preloaded as /graphics.pi)
@@ -564,6 +567,61 @@ def main():
         check("hiding the pane gives the terminal its full column back",
               geo3["hidden"] and abs(geo3["tm"][3] - geo3["ed"][3]) < 5,
               str(geo3))
+
+        # the graphics pane's own full-screen mode: the ⛶ button in its
+        # head -- both panes away, the canvas over the whole window
+        # (footer included), the source/input/output/gfx tab strip in
+        # the head to switch back
+        page.click("#gfxbtn")
+        page.wait_for_timeout(150)
+        page.click("#gfxfull")
+        page.wait_for_timeout(150)
+        geo4 = page.evaluate(
+            """() => {
+                var vis = function (id) {
+                    return getComputedStyle(
+                        document.getElementById(id)).display !== 'none';
+                };
+                var b = document.getElementById('gfx-overlay')
+                          .getBoundingClientRect();
+                return { x: b.x, y: b.y, w: b.width, h: b.height,
+                         W: window.innerWidth, H: window.innerHeight,
+                         ed: vis('editpane'), tm: vis('termpane'),
+                         tabs: vis('tabs-gfx'),
+                         full: document.body.classList
+                                   .contains('gfx-full') };
+            }""")
+        check("the ⛶ button makes the graphics pane full-screen (both "
+              "panes away, the canvas over the whole window)",
+              geo4["full"] and not geo4["ed"] and not geo4["tm"]
+              and geo4["x"] == 0 and geo4["y"] == 0
+              and abs(geo4["w"] - geo4["W"]) < 2
+              and abs(geo4["h"] - geo4["H"]) < 2, str(geo4))
+        check("the full-screen graphics view carries the source/input/"
+              "output/gfx tab strip",
+              geo4["tabs"])
+        page.click("#tabs-gfx [data-view=output]")
+        page.wait_for_timeout(150)
+        check("the output tab leaves the full-screen graphics view (the "
+              "terminal full-screen, the mode cleared)",
+              "term-full" in (page.get_attribute("body", "class") or "")
+              and not page.evaluate(
+                  "document.body.classList.contains('gfx-full')"))
+        page.click("#termfull")   # back to the split (the pane stays up)
+        page.wait_for_timeout(150)
+        page.click("#gfxfull")
+        page.wait_for_timeout(150)
+        page.click("#gfxfull")    # and back out through the same button
+        page.wait_for_timeout(150)
+        check("the ⛶ button toggles back to the split view with the pane "
+              "docked",
+              not page.evaluate(
+                  "document.body.classList.contains('gfx-full')")
+              and "gfx-dock" in (page.get_attribute("body", "class") or "")
+              and not page.evaluate(
+                  "document.getElementById('gfx-overlay').hidden"),
+              str(page.get_attribute("body", "class")))
+        page.click("#gfx-close")
 
         print("gfxweb:")
         # the end-to-end bridge, in the wasm runtime: a user's Picat

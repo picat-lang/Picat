@@ -167,6 +167,7 @@
   .viewtabs { display: none; }
   body.edit-full #tabs-edit { display: flex; }
   body.term-full #tabs-term { display: flex; }
+  body.gfx-full #tabs-gfx { display: flex; }
   @keyframes gfx-pulse {
     0%, 100% { background-color: rgba(79,195,247,0.06); }
     50%      { background-color: rgba(79,195,247,0.30); }
@@ -258,14 +259,18 @@
      term-full hides the editor.  The editor toolbar (with Run) stays
      visible in edit-full mode, so a program can be run there and its
      output shown full screen with one button, without leaving the mode */
-  body.edit-full main, body.term-full main { grid-template-columns: 1fr; }
+  body.edit-full main, body.term-full main,
+  body.gfx-full main { grid-template-columns: 1fr; }
   body.edit-full #termpane { display: none; }
   body.term-full #editpane { display: none; }
+  body.gfx-full #editpane, body.gfx-full #termpane { display: none; }
   body.term-full #termpane { grid-area: 1 / 1; }
   /* the single-pane modes hide the header (the brand and the example
      selector) as well as the build stamp: the pane takes the space */
   body.edit-full header, body.term-full header,
-  body.edit-full #buildid, body.term-full #buildid { display: none; }
+  body.gfx-full header,
+  body.edit-full #buildid, body.term-full #buildid,
+  body.gfx-full #buildid { display: none; }
   #runterm { display: none; }   /* visible only in the term-full mode */
   body.term-full #runterm { display: inline-block; }
   /* the single-view tabs replace the scattered switchers in the
@@ -313,7 +318,8 @@
      status bar stay visible and clickable while the pane is up (the
      report: the controls had to stay accessible at any window size) */
   body.edit-full #gfx-overlay,
-  body.term-full #gfx-overlay {
+  body.term-full #gfx-overlay,
+  body.gfx-full #gfx-overlay {
     position: fixed;
     top: var(--gfx-top, 0px);
     bottom: var(--gfx-bottom, 0px);
@@ -562,7 +568,8 @@
        a no-op on a grid container, so the stacking is grid rows now */
     main { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr;
            padding: 8px; gap: 8px; }
-    body.edit-full main, body.term-full main { grid-template-rows: 1fr; }
+    body.edit-full main, body.term-full main,
+    body.gfx-full main { grid-template-rows: 1fr; }
     body.gfx-dock:not(.edit-full):not(.term-full) main {
       grid-template-rows: 1fr 1fr 1fr; }
     #editpane { grid-area: 1 / 1; }
@@ -604,7 +611,8 @@
       border: 0;
       border-radius: 0;
     }
-    body.edit-full main, body.term-full main {
+    body.edit-full main, body.term-full main,
+    body.gfx-full main {
       grid-template-rows: minmax(150px, auto); }
   }
 </style>
@@ -701,7 +709,20 @@
   <div id="gfx-overlay" hidden>
     <div class="gfx-head">
       <span class="gfx-title">graphics</span>
+      <div class="modes viewtabs" id="tabs-gfx"
+           title="the single-view tabs: the four views of the page">
+        <button type="button" class="vtab" data-view="source"
+                title="the program source, full screen">source</button>
+        <button type="button" class="vtab" data-view="input"
+                title="the input file, full screen">input</button>
+        <button type="button" class="vtab" data-view="output"
+                title="the terminal output, full screen">output</button>
+        <button type="button" class="vtab gfxtab" data-view="gfx"
+                title="the graphics pane, full screen">gfx</button>
+      </div>
       <span class="gfx-size" id="gfx-size"></span>
+      <button type="button" class="fsbtn" id="gfxfull"
+              title="full-screen graphics (click again to go back to the split)">&#x26F6;</button>
       <button type="button" id="gfx-close" title="close the graphics view">&#10005;</button>
     </div>
     <div id="gfx-stage">
@@ -1398,6 +1419,7 @@ var lintgutter = $('lintgutter'), lintmarks = $('lintmarks'), lintrows = $('lint
 function setPaneMode(mode) {
   document.body.classList.toggle('edit-full', mode === 'edit');
   document.body.classList.toggle('term-full', mode === 'term');
+  document.body.classList.toggle('gfx-full', mode === 'gfx');
   /* the pane's dimensions changed: re-flow the colored text overlay in
      step with the textarea and re-place the lint artifacts (their rows
      depend on the wrap) */
@@ -1477,6 +1499,9 @@ function updateGfxTop() {
       }
     }
   }
+  /* the full-screen graphics mode covers the whole window, footer
+     included: there is nothing to measure clear of */
+  if (document.body.classList.contains('gfx-full')) { top = 0; bottom = 0; }
   gfxOverlay.style.setProperty('--gfx-top', top + 'px');
   gfxOverlay.style.setProperty('--gfx-bottom', bottom + 'px');
 }
@@ -1511,6 +1536,13 @@ $('editfull').addEventListener('click', function () {
 });
 $('termfull').addEventListener('click', function () {
   setPaneMode(document.body.classList.contains('term-full') ? '' : 'term');
+});
+/* the graphics pane's own full-screen button: the third single-pane
+   mode -- both panes away, the canvas over the whole window (footer
+   included), the four-view tab strip in the pane's head to switch
+   back to source/input/output (or the button again for the split) */
+$('gfxfull').addEventListener('click', function () {
+  setPaneMode(document.body.classList.contains('gfx-full') ? '' : 'gfx');
 });
 
 /* ---- the single-view tabs and the gfx pulse ----------------------------
@@ -2340,6 +2372,10 @@ window.gfxDump = gfxDump;          /* reached from bp.gfx_dump/2 */
 function gfxShow(on) {
   gfxOverlay.hidden = !on;
   document.body.classList.toggle('gfx-dock', !!on);
+  /* closing the pane ends the full-screen graphics mode with it (an
+     empty full-screen window would be nonsense): Esc and the ✕ land
+     here, and so does toggling the gfx view tab off */
+  if (!on) document.body.classList.remove('gfx-full');
   updateViewTabs();                 /* the gfx tab's active state */
   updateGfxPulse();                 /* and the pulse, immediately */
   updateGfxTop();                   /* and the overlay's clear of the
