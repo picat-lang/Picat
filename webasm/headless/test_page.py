@@ -70,6 +70,13 @@ Scenarios:
                 events): the drag pans, the two-finger pinch zooms, a
                 tap is a click -- the pointer-event capture the report
                 asked for ("touch did not work, only the mouse")
+   gfbare       the BARE-form frame loop (clear/rect/show without
+                holding Win): it must be paced, not spun -- the global
+                map hands out deep copies, so the gfx_tick stamp only
+                survives if the show path puts the window back; the
+                capped loop takes seconds (a spun one finishes in
+                milliseconds), an uncapped one keeps the page
+                responsive, and a bare poll/quit loop ends on 'q'
 
 Usage:  python3 webasm/headless/test_page.py [--headless]
 Requires: playwright (pip install playwright), the prior `make` in
@@ -84,6 +91,7 @@ import socketserver
 import sys
 import tempfile
 import threading
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent   # webasm/
@@ -879,6 +887,69 @@ def main():
         page.wait_for_function(
             "document.getElementById('state').textContent"
             ".includes('idle — last run ok')", timeout=60000)
+
+        print("gfbare:")
+        # the BARE-form frame loop -- clear()/rect()/show() with no Win
+        # held -- which used to freeze the page: the global map hands out
+        # deep copies, so the gfx_tick pacing stamp died with the copy
+        # every frame (each frame looked like the first, no gfx_yield,
+        # the run spun inside one wasm call and never returned to the
+        # page's event loop).  The show path now puts the window back
+        # (gfx_store), so the bare loop paces like the Win form.
+        page.click("#mode-src")
+        page.fill("#argsbox", "")
+        page.fill("#editor",
+                  "import graphics.\n"
+                  "main =>\n"
+                  "    _ = window(300, 200),\n"
+                  "    loop(0).\n"
+                  "loop(N) =>\n"
+                  "    N >= 300 ->\n"
+                  "        println(\"300 bare frames done\")\n"
+                  "    ;\n"
+                  "        N1 = N + 1,\n"
+                  "        clear(),\n"
+                  "        rect(50 + (N1 mod 200), 100, 30, 30),\n"
+                  "        show(),\n"
+                  "        loop(N1).\n")
+        page.click("#run")
+        t_bare = time.time()
+        page.wait_for_function(
+            "document.getElementById('state').textContent"
+            ".includes('idle')", timeout=60000)
+        dt_bare = time.time() - t_bare
+        term = page.text_content("#terminal")
+        check("the capped bare-form loop is PACED, not spun (300 frames"
+              " take seconds, not milliseconds)",
+              "300 bare frames done" in term and dt_bare > 1.5,
+              "%.2f s" % dt_bare)
+        # an uncapped bare loop: the page must stay responsive mid-run
+        page.fill("#editor",
+                  "import graphics.\n"
+                  "main =>\n"
+                  "    _ = window(300, 200),\n"
+                  "    hold().\n"
+                  "hold() =>\n"
+                  "    clear(),\n"
+                  "    rect(100, 100, 60, 60),\n"
+                  "    show(),\n"
+                  "    poll(),\n"
+                  "    ( quit() -> true ; hold() ).\n")
+        page.click("#run")
+        page.wait_for_timeout(1500)
+        check("an uncapped bare-form loop keeps the page responsive (the"
+              " run yields every frame)", page.evaluate("1 + 1") == 2, "")
+        page.evaluate("window.gfxShow(true)")
+        page.wait_for_timeout(300)
+        page.keyboard.press("q")
+        page.wait_for_function(
+            "document.getElementById('state').textContent"
+            ".includes('idle — last run ok')", timeout=60000)
+        term = page.text_content("#terminal")
+        check("the bare poll/quit loop ends on a real 'q' (the quit flag"
+              " survives poll())", "error" not in term.lower(),
+              term[-200:])
+        page.evaluate("window.gfxShow(false)")
 
         print("gfxplot3d:")
         # the 3D point plot, end to end in the wasm runtime: a user's
@@ -2743,7 +2814,7 @@ def main():
           "gfxplot3d/gfxplot3dc/gfx3dsphere/gfxmesh/gfxloop/gxfdmp/gfxclick/"
           "gfxmatrix/gfxstrip/gfxmods/knight/balls/chirp/watch/matshow/tour/"
           "modcomp/methodcomp/runswitch/viewtabs/plot3ddemo/cubeballsdemo/"
-          "stoprun/gfxexamples/gftouch)")
+          "stoprun/gfxexamples/gftouch/gfbare)")
 
 
 if __name__ == "__main__":

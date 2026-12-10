@@ -167,6 +167,18 @@ winexists() = Win =>
 winclose() =>
     put(get_global_map(), gfx_last_win, 0).
 
+% Put the window back into the global map.  The map hands out deep copies
+% (snapshots), so a mutation only survives if the mutated window is put
+% back; the bare primitives that append to the scene do this inline, and
+% the entry points that mutate the window WITHOUT appending (the show
+% path, poll, wait, fps, take_events) do it here.  Without it the
+% gfx_tick pacing stamp of a bare-form frame loop dies with the copy:
+% every frame looks like the first (no gfx_yield), the run never returns
+% to the page's event loop and the page freezes.  examine2d/
+% examination() already re-store their loop's handle the same way
+gfx_store(Win) =>
+    put(get_global_map(), gfx_last_win, Win).
+
 % the current pixel size
 winsize() = [W, H] =>
     Win = window(),
@@ -736,7 +748,8 @@ gfx_emit(Win) =>
         gfx_emit_to(Win, "/gfx_frame"),
         gfx_emit_size(Win),
         gfx_set_mode("2d")
-    end.
+    end,
+    gfx_store(Win).
 
 % ---------- the clock, the frame pace and the fps ----------
 %
@@ -2235,7 +2248,8 @@ camera_top(Win) =>
 % esc/q ends it
 wait(Ms) =>
     Win = window(),
-    gfx_wait_loop(Win, cond(Ms < 0, 999999999999, Ms * 1.0)).
+    gfx_wait_loop(Win, cond(Ms < 0, 999999999999, Ms * 1.0)),
+    gfx_store(Win).
 
 gfx_wait_loop(Win, Limit) =>
     T0 = gfx_now(),
@@ -2260,7 +2274,8 @@ wait_key() =>
 
 wait_key(Ms) =>
     Win = window(),
-    gfx_wait_key(Win, cond(Ms < 0, 999999999999, Ms * 1.0)).
+    gfx_wait_key(Win, cond(Ms < 0, 999999999999, Ms * 1.0)),
+    gfx_store(Win).
 
 gfx_wait_key(Win, Limit) =>
     T0 = gfx_now(),
@@ -2286,7 +2301,8 @@ gfx_wait_key(Win, Limit) =>
 
 fps() = Fps =>
     Win = window(),
-    Fps = gfx_fps(Win).
+    Fps = gfx_fps(Win),
+    gfx_store(Win).
 
 fps_report() =>
     fps_report("fps").
@@ -2318,7 +2334,8 @@ fps_report(Win, Name) =>
 poll() =>
     Win = winexists(),
     if Win != 0 then
-        gfx_poll_for(Win)
+        gfx_poll_for(Win),
+        gfx_store(Win)
     end.
 
 quit() =>
@@ -2369,7 +2386,7 @@ gfx_take_at(Win, Ls) = Es =>
 
 take_events() = Es =>
     Win = winexists(),
-    ( Win == 0 -> Es = [] ; Es = take_events(Win) ).
+    ( Win == 0 -> Es = [] ; Es = take_events(Win), gfx_store(Win) ).
 
 % ---------- the scene dump ----------
 
