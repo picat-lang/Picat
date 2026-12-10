@@ -2561,6 +2561,28 @@ def main():
             "catch (e) { return false; } })()",
             timeout=120000)
         check("the frame loop put the orbit scene on /gfx_3d", True)
+        # a running graphics program RAISES the pane on its first drawn
+        # frame (docked under the terminal in the split view), and while
+        # the loop keeps drawing the pulse follows the 3D channel: hide
+        # the pane and the gfx button pulses on /gfx_3d alone
+        check("a running graphics program raises the pane by itself "
+              "(docked under the terminal)",
+              page.evaluate(
+                  "document.getElementById('gfx-overlay').hidden === false")
+              and "gfx-dock" in (page.get_attribute("body", "class") or ""))
+        page.evaluate("window.gfxShow(false)")
+        page.wait_for_timeout(900)
+        check("hiding the pane while the 3D loop draws pulses the gfx "
+              "button (/gfx_3d counts as active)",
+              page.evaluate(
+                  "document.getElementById('gfxbtn').classList"
+                  ".contains('gfx-pulse')"))
+        page.evaluate("window.gfxShow(true)")
+        page.wait_for_timeout(900)
+        check("showing the pane again stops the pulse",
+              not page.evaluate(
+                  "document.getElementById('gfxbtn').classList"
+                  ".contains('gfx-pulse')"))
         # the whole scene: 30 balls as pt lines, the cube as 12 ln edges
         def gfx3d_lines(prefix):
             t = page.evaluate(

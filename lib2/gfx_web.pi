@@ -179,6 +179,19 @@ winclose() =>
 gfx_store(Win) =>
     put(get_global_map(), gfx_last_win, Win).
 
+% Raise the graphics pane on a run's first frame: natively show() opens
+% the window on the first draw, so a running graphics program puts its
+% window on screen without being asked; the browser pane behaves the
+% same (docked under the terminal in the split view, the offset overlay
+% in the single-pane modes).  The global map is fresh per run, so the
+% flag resets with the interpreter; examine2d/examination()/plot3d
+% raise the pane earlier (before their loops), which is harmless
+gfx_raise =>
+    ( get(get_global_map(), gfx_raised, 0) == 1 -> true
+    ; bp.gfx_show,
+      put(get_global_map(), gfx_raised, 1)
+    ).
+
 % the current pixel size
 winsize() = [W, H] =>
     Win = window(),
@@ -742,6 +755,7 @@ show() =>
 % the projection the camera line carries
 gfx_emit(Win) =>
     gfx_tick(Win),
+    gfx_raise,
     if Win.get(cam, '') == 'orbit' then
         gfx_emit_3d(Win)
     else

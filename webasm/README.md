@@ -147,9 +147,11 @@ Prerequisites:
   and it is decoded locally — useful when a link is too long for the
   server to accept as a request.
   * the **terminal** (right) shows the program's stdout/stderr.
-  * the **graphics pane** — the `gfx` button in the editor toolbar, or
-    any running graphics program — shows the canvas the Picat graphics
-    library's webasm backend draws to (hidden by default).  In the
+  * the **graphics pane** — the canvas the Picat graphics library's
+    webasm backend draws to.  A running graphics program RAISES it on
+    its first drawn frame, the way the native library opens the window
+    on the first `show`; the `gfx` button in the editor toolbar shows
+    or hides it by hand.  In the
     split view it docks UNDER the terminal: the right column splits in
     two (terminal above, graphics below) while the editor keeps the
     full height.  In the single-pane modes (the maximized editor or
@@ -164,8 +166,9 @@ Prerequisites:
     one-to-one.  The pane's input is captured as POINTER events, so the
     examination gestures work with mouse, touch and pen alike: drag to
     pan / orbit, wheel -- or a two-finger PINCH -- to zoom, right-click
-    to re-fit, esc/q to quit; a tap is a click for `take_events`.  When graphics are active (a program has drawn) but the
-    pane is hidden, the gfx control **pulses** in the accent colour —
+    to re-fit, esc/q to quit; a tap is a click for `    take_events`.  When graphics are active (a program has drawn, on
+    the 2D or the 3D channel) but the pane is hidden, the gfx control
+    **pulses** in the accent colour —
     the same cue on the toolbar button and on both tab strips — so
     "there is something to look at" reads the same everywhere.
   * the **full-screen buttons**: the `⛶` button in the editor toolbar

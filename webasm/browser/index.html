@@ -159,9 +159,9 @@
      same segmented-control look as the source/input switch, the same
      four tabs in both panes' chrome, the active view highlighted.  The
      gfx tab -- and the split view's gfx button -- pulse in the UI accent
-     when graphics are ACTIVE but the pane is HIDDEN (a /gfx_frame
-     exists: a program has drawn), so "there is something to look at"
-     reads the same everywhere.  The pulse breathes the BACKGROUND (not a
+     when graphics are ACTIVE but the pane is HIDDEN (a /gfx_frame or a
+     /gfx_3d exists: a program has drawn, in 2D or 3D), so "there is
+     something to look at" reads the same everywhere.  The pulse breathes the BACKGROUND (not a
      box-shadow ring, which the segmented control's overflow:hidden
      would clip) plus the accent text colour. */
   .viewtabs { display: none; }
@@ -1521,11 +1521,12 @@ $('termfull').addEventListener('click', function () {
    "editor" button in term-full; the old Show output and editor buttons
    are gone -- the output and the source/input tabs are them).  The gfx
    tab -- and the split view's gfx button -- pulse in the UI accent when
-   graphics are ACTIVE but the pane is HIDDEN (a /gfx_frame exists: a
-   program has drawn), so "there is something to look at" reads the same
-   everywhere.  The frame file is the state: freshInterpreter recreates
-   the FS on every Run, so the pulse clears itself when a new run starts
-   and comes back when the program draws again. */
+   graphics are ACTIVE but the pane is HIDDEN (a /gfx_frame or a /gfx_3d
+   exists: a program has drawn, in 2D or 3D), so "there is something to
+   look at" reads the same everywhere.  The frame files are the state:
+   freshInterpreter recreates the FS on every Run, so the pulse clears
+   itself when a new run starts and comes back when the program draws
+   again. */
 function setView(v) {
   if (v === 'source') { setPaneMode('edit'); setEditMode('src'); }
   else if (v === 'input') { setPaneMode('edit'); setEditMode('input'); }
@@ -1549,7 +1550,7 @@ function updateViewTabs() {
 }
 function updateGfxPulse() {
   var active = !!(gfxOverlay && gfxOverlay.hidden &&
-                  fsReadSource('/gfx_frame'));
+                  (fsReadSource('/gfx_frame') || fsReadSource('/gfx_3d')));
   var els = document.querySelectorAll('#gfxbtn, .gfxtab');
   for (var i = 0; i < els.length; i++)
     els[i].classList.toggle('gfx-pulse', active);
