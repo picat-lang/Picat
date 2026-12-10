@@ -684,10 +684,15 @@ facet sweep); the spec keys and the run commands are in
 examples and validates the rendered PPMs.
 
 The live-animation examples in [exs/animation/](exs/animation) are
-built on three self-contained animation libraries in
-[lib2/](lib2) that own all the OpenGL/GLX/FFI work, so an
-application imports one, fills the scene and runs a `while` loop of
-poll/draw/show with no X11 calls, raw OpenGL, NDC math or C pointers:
+built on the unified graphics library
+([lib2/graphics.pi](lib2/graphics.pi)), so an application fills the
+scene and runs a `while` loop of poll/draw/show with no X11 calls, raw
+OpenGL, NDC math or C pointers.  Natively that library draws through a
+GLX/X11 backend; under webasm the build swaps it for a pure-Picat
+canvas/WebGL backend ([lib2/gfx_web.pi](lib2/gfx_web.pi)), so the same
+files run in a browser tab.  Below the unified library, three
+self-contained animation libraries in [lib2/](lib2) own the
+OpenGL/GLX/FFI work for lower-level programs:
 fixed-function 3D graphics ([gl3d.pi](lib2/gl3d.pi): a GLX window with
 depth-tested lit spheres, a wire-cube mesh, Picat-built frustum and
 camera matrices, mouse-drag orbit), the trivially-easy 2D animation

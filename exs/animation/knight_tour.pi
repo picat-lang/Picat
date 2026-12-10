@@ -53,8 +53,9 @@
 %% are the EXPLICIT-WINDOW forms (draw(Win)/poll(Win)/quit(Win)/...):
 %% they operate on the object they are given, here the fresh copy.
 %%
-%% Run from the repo root with PICATPATH including lib2 (needs an X
-%% display: DISPLAY, or a virtual server via xvfb-run):
+%% Run from the repo root with PICATPATH including lib2 (natively it
+%% needs an X display: DISPLAY, or a virtual server via xvfb-run; in the
+%% browser the same file runs unchanged on the webasm page):
 %%
 %%     PICATPATH=lib2 emu/picat exs/animation/knight_tour.pi [N [Pace]]
 %%

@@ -19,7 +19,7 @@
 %%      take_events, show, draw, dump, wait, wait_key, fps)
 %%  10. the interactive examination (examination, examine2d)
 %%
-%% Run it with a display (native-only, like all graphics):
+%% Run it natively with a display, or unchanged in the webasm page:
 %%   PICATPATH=lib:lib2 emu/picat exs/animation/graphics_tour.pi
 %% Advance with any key; esc/q in a window ends the tour.  The dump
 %% mode (a file argument) draws the 2D chapters into one frame and

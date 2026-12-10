@@ -132,8 +132,11 @@ the webassembly build:
   the exit report, one line: `"Name: N frames in X s (Y fps)"`.  A
   worked frame loop is in
   the module header.  It builds on [so.pi](so.pi) (dlopen of
-  libX11/libGL/libc), so it is native-only.  The 3D animation demo
-  [exs/animation/cubeballs.pi](../exs/animation/cubeballs.pi) is built on it.
+  libX11/libGL/libc), so it is native-only.  The 3D animation demos
+  reach it through the unified [graphics.pi](graphics.pi) frontend
+  (e.g. [exs/animation/cubeballs.pi](../exs/animation/cubeballs.pi)),
+  which the webasm build replaces with a pure-Picat backend -- so the
+  demos also run in a browser tab.
 - [anim2d.pi](anim2d.pi) -- the trivially-easy 2D animation library: an
   application imports `anim2d`, opens a window, fills the scene with
   unit sprites and mutable instance maps and runs a while loop of
@@ -172,7 +175,10 @@ the webassembly build:
   [gl3d.pi](gl3d.pi), so it is native-only.  The 2D animation demos
   [exs/animation/balls.pi](../exs/animation/balls.pi) (bouncing balls) and
   [exs/animation/watch.pi](../exs/animation/watch.pi) (an analog watch, three rotated
-  polygon hands) are built on it, and the dynamic strip chart
+  polygon hands) reach it through the unified
+  [graphics.pi](graphics.pi) frontend -- which the webasm build
+  replaces with a pure-Picat backend, so the demos also run in a
+  browser tab -- and the dynamic strip chart
   [plot2d.pi](plot2d.pi) below builds on its window layer.
 - [plot2d.pi](plot2d.pi) -- a dynamic strip chart for very fast advancing
   time series: an application imports `plot2d`, opens a plot, pushes
@@ -202,7 +208,10 @@ the webassembly build:
   `plot_fps_report(P[, Name])` prints the exit report, one line.  A
   worked frame loop is in
   the module header.  Native-only (it builds on anim2d/gl3d).  The
-  demo [exs/animation/chirp.pi](../exs/animation/chirp.pi) is built on it.
+  demo [exs/animation/chirp.pi](../exs/animation/chirp.pi) reaches it
+  through the unified [graphics.pi](graphics.pi) frontend (which the
+  webasm build replaces with a pure-Picat backend, so the demo also
+  runs in a browser tab).
 
 Each module starts with a header comment that shows its calls and a
 worked example, so `head -20 FILE` shows the calling conventions

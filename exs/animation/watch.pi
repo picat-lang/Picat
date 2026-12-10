@@ -13,8 +13,9 @@
 %% registered copy is a deep copy -- a mutation between commands would
 %% never reach it; see lib2/graphics.pi, the explicit-window section).
 %%
-%% Run from the repo root with PICATPATH including lib:lib2 (needs an X
-%% display: DISPLAY, or a virtual server via xvfb-run):
+%% Run from the repo root with PICATPATH including lib:lib2 (natively it
+%% needs an X display: DISPLAY, or a virtual server via xvfb-run; in the
+%% browser the same file runs unchanged on the webasm page):
 %%
 %%     PICATPATH=lib:lib2 emu/picat exs/animation/watch.pi [W [H]]
 %%

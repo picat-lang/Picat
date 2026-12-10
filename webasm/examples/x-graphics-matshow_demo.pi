@@ -12,7 +12,7 @@
 %% also release the wait.  winclose destroys the window.  Try resizing
 %% the window while it runs: the content rescales.
 %%
-%% Run it with a display (native-only, like all graphics):
+%% Run it natively with a display, or unchanged in the webasm page:
 %%   PICATPATH=lib:lib2 emu/picat exs/animation/matshow_demo.pi
 
 module matshow_demo.

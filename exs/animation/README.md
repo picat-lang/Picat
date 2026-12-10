@@ -1,10 +1,13 @@
-# exs/animation — live GLX animation examples
+# exs/animation — live animation examples (GLX natively, canvas/WebGL in the browser)
 
-Six examples, all built on the unified lib2
+Eight examples, all built on the unified lib2
 [`graphics.pi`](../../lib2/graphics.pi) library — no C code of their
-own. They need an X display: either a real one (`DISPLAY` set) or a
-virtual server via `xvfb-run` (the desktop-GL path does not work in
-the webasm build). Every frame loop is the EXPLICIT-WINDOW form: the
+own. Natively they need an X display: either a real one (`DISPLAY` set)
+or a virtual server via `xvfb-run`.  In the browser the same files run
+unchanged: the webasm build swaps the desktop-GL backend for a
+pure-Picat canvas/WebGL backend ([`gfx_web.pi`](../../lib2/gfx_web.pi))
+preloaded under the name `graphics`, and the page's example dropdown
+ships them.  Every frame loop is the EXPLICIT-WINDOW form: the
 window returned by `window(W, H)` is passed to every command, so the
 `put/3` mutations on the item maps and the events stay on that object
 (the global-map registered copy is a deep copy — a mutation between
@@ -28,6 +31,7 @@ commands would never reach it; see the graphics library section below).
   1 → 20 Hz over a 2 s period, repeating forever, with noise; two
   display modes: the last N samples or the whole history since start,
   the samples pushed O(1) per frame with progressive decimation).
+* **[`plot3d_demo.pi`](plot3d_demo.pi)** — the **one-call 3D point plot**: the Lorenz attractor twice, each call OVERWRITING the same persistent window and entering the interactive examination (the default z-height ramp, then an explicit per-point color so the folding order shows; drag orbits, the wheel zooms, esc/q ends).
 * **[`matshow_demo.pi`](matshow_demo.pi)** — the **one-call matrix shower**: four
   `matrix(M)` shows, each OVERWRITING the same persistent window while
   the program proceeds between them (a symbol matrix, a numeric
@@ -692,9 +696,9 @@ checkerboard, and the orange knight disc present:
 # PASS: knight_tour (mid-solve frame: 11 green + the knight, report line)
 ```
 
-## The graphics library (all seven examples)
+## The graphics library (all eight examples)
 
-All seven examples build on the unified [lib2/graphics.pi](../../lib2/graphics.pi)
+All eight examples build on the unified [lib2/graphics.pi](../../lib2/graphics.pi)
 ("2D is 3D seen from above"): ONE window, ONE retained scene, ONE
 camera.  The default camera is an orthographic TOP view mapping the
 window pixels directly (x right, **y UP**, the origin at the

@@ -23,7 +23,7 @@
 %% between the two views and quits after the last one.  winclose
 %% destroys the window.
 %%
-%% Run it with a display (native-only, like all graphics):
+%% Run it natively with a display, or unchanged in the webasm page:
 %%   PICATPATH=lib:lib2 emu/picat exs/animation/plot3d_demo.pi
 
 module plot3d_demo.

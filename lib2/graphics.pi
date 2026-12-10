@@ -26,7 +26,11 @@
  *     predicate, one sleep-with-events predicate, one dump, one fps
  *     facility -- not one per library.
  *
- * Native only (the .so FFI is not in the webasm build).
+ * Backends: this file is the native one (the GLX/X11 window over the
+ * .so FFI, and its dependencies gl3d/so are native-only); under webasm
+ * the build preloads lib2/gfx_web.pi -- a pure-Picat backend drawing
+ * to the page's 2D canvas and WebGL canvas -- INSTEAD, under this same
+ * module name, so  import graphics.  works unchanged in a browser tab.
  *
  * Window (every command reuses the active window, or opens one):
  *

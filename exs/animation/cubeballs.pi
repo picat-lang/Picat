@@ -22,8 +22,9 @@
 %% projection and the orbit matrices in Picat and loads each with ONE
 %% glLoadMatrixd call -- hidden from this application.
 %%
-%% Run from the repo root with PICATPATH including lib2 (needs an X
-%% display: DISPLAY, or a virtual server via xvfb-run):
+%% Run from the repo root with PICATPATH including lib2 (natively it
+%% needs an X display: DISPLAY, or a virtual server via xvfb-run; in the
+%% browser the same file runs unchanged on the webasm page):
 %%
 %%     PICATPATH=lib2 emu/picat exs/animation/cubeballs.pi [N [W H]]
 %%
