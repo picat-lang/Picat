@@ -153,10 +153,18 @@ Prerequisites:
     split view it docks UNDER the terminal: the right column splits in
     two (terminal above, graphics below) while the editor keeps the
     full height.  In the single-pane modes (the maximized editor or
-    terminal) it is a full-screen overlay instead.  Its ✕ button or
+    terminal) it is an overlay instead -- but not one covering the
+    whole window: the page measures the toolbars and the footer and
+    places the pane between them, so the Run/Stop buttons and the mode
+    controls stay visible and clickable while the pane is up (and in
+    very short windows, where a docked third row would fall below the
+    fold, the same offset overlay replaces the dock).  Its ✕ button or
     **Esc** closes it; the canvas always matches the pane's display
     size, which the page reports to the library so the drawing maps
-    one-to-one.  When graphics are active (a program has drawn) but the
+    one-to-one.  The pane's input is captured as POINTER events, so the
+    examination gestures work with mouse, touch and pen alike: drag to
+    pan / orbit, wheel -- or a two-finger PINCH -- to zoom, right-click
+    to re-fit, esc/q to quit; a tap is a click for `take_events`.  When graphics are active (a program has drawn) but the
     pane is hidden, the gfx control **pulses** in the accent colour —
     the same cue on the toolbar button and on both tab strips — so
     "there is something to look at" reads the same everywhere.

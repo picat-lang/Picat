@@ -66,6 +66,10 @@ Scenarios:
                 this guards against rendered garbage in Chrome and pure
                 black in strict browsers), centred, with an empty GL
                 error queue
+   gftouch      the examination gestures with TOUCH (real CDP touch
+                events): the drag pans, the two-finger pinch zooms, a
+                tap is a click -- the pointer-event capture the report
+                asked for ("touch did not work, only the mouse")
 
 Usage:  python3 webasm/headless/test_page.py [--headless]
 Requires: playwright (pip install playwright), the prior `make` in
@@ -528,11 +532,13 @@ def main():
                         window.innerWidth, window.innerHeight];
             }""")
         check("in the single-pane (term-full) mode the pane is the "
-              "full-screen overlay",
-              geo2[0] == 0 and geo2[1] == 0
-              and abs(geo2[2] - geo2[4]) < 2 and abs(geo2[3] - geo2[5]) < 2,
+              "overlay: fixed, full width, under the toolbar and above "
+              "the footer (the controls stay reachable)",
+              geo2[0] == 0 and geo2[1] > 0
+              and abs(geo2[2] - geo2[4]) < 2
+              and geo2[1] + geo2[3] < geo2[5],
               str(geo2))
-        page.keyboard.press("Escape")   # the overlay covers the toolbar
+        page.keyboard.press("Escape")   # hide the overlay
         page.wait_for_timeout(100)
         page.click("#termfull")         # back to the split view
         page.wait_for_timeout(150)
@@ -781,6 +787,98 @@ def main():
         check("esc ended examine2d and the run reported its end",
               "examine ended" in term, term[-200:])
         page.evaluate("window.gfxShow(false)")
+
+        print("gftouch:")
+        # the examination gestures with TOUCH (the report: "interaction
+        # in examination and examine2d doesn't work with touch, only
+        # with the mouse"): the page listens for POINTER events (mouse,
+        # touch and pen alike) and the canvases carry touch-action:none,
+        # so a touch drag reaches the page as a pan and two fingers
+        # PINCH into the wheel zoom.  Driven with real touch events
+        # (CDP Input.dispatchTouchEvent -> the browser's touch-to-
+        # pointer pipeline), on a fresh examine2d run.
+        page.click("#mode-src")
+        page.fill("#argsbox", "")
+        page.fill("#editor",
+                  "import graphics.\n"
+                  "main =>\n"
+                  "    _ = window(400, 300),\n"
+                  "    color(220, 30, 30), rect(200, 150, 160, 110),\n"
+                  "    color(20, 60, 200), disc(200, 150, 55),\n"
+                  "    autofit(),\n"
+                  "    examine2d(),\n"
+                  "    println(\"touch examine ended\").\n")
+        page.click("#run")
+        page.wait_for_function(
+            "(function () { try { var s = M.FS.readFile('/gfx_size',"
+            "{encoding: 'utf8'}).trim().split(/\\s+/); "
+            "return s.length === 4 && s.every(function (v) { "
+            "return !isNaN(parseFloat(v)); }); } catch (e) { "
+            "return false; } })()", timeout=60000)
+        page.wait_for_timeout(300)
+        box = page.evaluate(
+            """() => { var r = document.getElementById('gfx-canvas')
+                   .getBoundingClientRect();
+               return [r.x + r.width / 2, r.y + r.height / 2]; }""")
+        cx, cy = box
+        client = page.context.new_cdp_session(page)
+
+        def touch(kind, pts):
+            client.send("Input.dispatchTouchEvent",
+                        {"type": kind,
+                         "touchPoints": [{"x": p[0], "y": p[1]}
+                                         for p in pts]})
+
+        def read_size():
+            return page.evaluate(
+                "(function () { try { return M.FS.readFile('/gfx_size',"
+                "{encoding: 'utf8'}).trim(); } catch (e) { "
+                "return ''; } })()")
+
+        def read_clicks():
+            return page.evaluate(
+                "(function () { try { var L = M.FS.readFile('/gfx_events',"
+                "{encoding: 'utf8'}).trim().split('\\n'); "
+                "return L.length >= 7 ? L[6] : '?'; "
+                "} catch (e) { return '?'; } })()")
+
+        # the touch drag pans (the view region moves)
+        s0 = read_size()
+        touch("touchStart", [(cx, cy)])
+        for k in (1, 2, 3, 4):
+            touch("touchMove", [(cx + 15 * k, cy + 8 * k)])
+            page.wait_for_timeout(40)
+        touch("touchEnd", [])
+        page.wait_for_timeout(400)
+        s1 = read_size()
+        check("the touch drag pans the examination (view region moves)",
+              s0 != s1 and s1 != "", s0 + " -> " + s1)
+        # the two-finger pinch zooms (the wheel accumulator moves)
+        touch("touchStart", [(cx - 30, cy), (cx + 30, cy)])
+        for k in (1, 2, 3, 4, 5):
+            touch("touchMove",
+                  [(cx - 30 - 12 * k, cy), (cx + 30 + 12 * k, cy)])
+            page.wait_for_timeout(40)
+        touch("touchEnd", [])
+        page.wait_for_timeout(400)
+        s2 = read_size()
+        check("the two-finger pinch zooms the examination",
+              s1 != s2 and s2 != "", s1 + " -> " + s2)
+        # a tap is a click (the take_events path)
+        c0 = read_clicks()
+        touch("touchStart", [(cx, cy)])
+        page.wait_for_timeout(60)
+        touch("touchEnd", [])
+        page.wait_for_timeout(300)
+        c1 = read_clicks()
+        check("a touch tap is a click (clickSeq moves)",
+              c0 != "?" and c1 != "?" and int(c1) > int(c0),
+              c0 + " -> " + c1)
+        # clean up: esc ends the examination (the keyboard is fine here)
+        page.keyboard.press("Escape")
+        page.wait_for_function(
+            "document.getElementById('state').textContent"
+            ".includes('idle — last run ok')", timeout=60000)
 
         print("gfxplot3d:")
         # the 3D point plot, end to end in the wasm runtime: a user's
@@ -2645,7 +2743,7 @@ def main():
           "gfxplot3d/gfxplot3dc/gfx3dsphere/gfxmesh/gfxloop/gxfdmp/gfxclick/"
           "gfxmatrix/gfxstrip/gfxmods/knight/balls/chirp/watch/matshow/tour/"
           "modcomp/methodcomp/runswitch/viewtabs/plot3ddemo/cubeballsdemo/"
-          "stoprun/gfxexamples)")
+          "stoprun/gfxexamples/gftouch)")
 
 
 if __name__ == "__main__":

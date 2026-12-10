@@ -137,6 +137,11 @@
     border: 1px solid var(--border);
     border-radius: 8px;
     overflow: hidden;
+    /* never shrink: with overflow:hidden the segmented control's
+       automatic minimum size is 0, so a crowded toolbar crushed it to
+       a sliver and its buttons overflowed onto their neighbours (the
+       small-window overlap report); the args box absorbs the squeeze */
+    flex-shrink: 0;
   }
   .modes button {
     border: 0;
@@ -209,7 +214,8 @@
 
   /* ---- arguments box (in front of the Run button) -------------------- */
   #argsbox {
-    width: 240px;
+    flex: 1 1 160px;
+    min-width: 80px;
     font: 12.5px/1.4 var(--mono);
     color: var(--text);
     background: var(--pane);
@@ -300,11 +306,19 @@
   body.gfx-dock:not(.edit-full):not(.term-full) #editpane {
     grid-area: 1 / 1 / -1 / 2;
   }
-  /* single-pane modes: the full-screen overlay (as before) */
+  /* single-pane modes: the full-screen overlay (as before) -- but NOT
+     over the toolbars and the footer: the page measures the visible
+     toolbar's bottom and the footer's top into --gfx-top/--gfx-bottom
+     (updateGfxTop) so the Run/Stop buttons, the mode controls and the
+     status bar stay visible and clickable while the pane is up (the
+     report: the controls had to stay accessible at any window size) */
   body.edit-full #gfx-overlay,
   body.term-full #gfx-overlay {
     position: fixed;
-    inset: 0;
+    top: var(--gfx-top, 0px);
+    bottom: var(--gfx-bottom, 0px);
+    left: 0;
+    right: 0;
     z-index: 60;
     border: 0;
     border-radius: 0;
@@ -359,6 +373,11 @@
      drag/wheel/keyboard gestures reach the stage and the 2D canvas
      beneath, which is where the /gfx_events capture lives */
   #gfx-canvas3d { pointer-events: none; }
+  /* touch-action none on both canvases: the examination gestures are
+     page gestures (pan, orbit, pinch-zoom) -- without this the browser
+     eats a touch drag as a scroll/zoom and the touch examination never
+     sees it (the report: touch did not work, only the mouse) */
+  #gfx-canvas, #gfx-canvas3d { touch-action: none; }
   #gfx-canvas3d[hidden] { display: none; }
   .fsbtn { color: var(--dim); font-size: 14px; line-height: 1; }
   .fsbtn:hover { color: var(--text); }
@@ -376,6 +395,14 @@
     text-overflow: ellipsis;
   }
   #termttl { display: flex; align-items: center; gap: 8px; }
+  /* the toolbars wrap instead of crushing their fixed controls, and
+     the fixed controls never shrink (the args box and the file name
+     absorb the squeeze; the name ellipsizes) */
+  .pane-title, .toolbar { flex-wrap: wrap; row-gap: 6px; }
+  .toolbar .menu, .toolbar .fsbtn, .toolbar button.run,
+  .toolbar #gfxbtn, .toolbar .viewtabs, .pane-title .fsbtn,
+  .pane-title button.run, .pane-title .viewtabs { flex-shrink: 0; }
+  .toolbar .pane-title.grow { flex: 1 1 0; min-width: 0; }
   #buildid {
     margin-left: auto;
     font: 10.5px/1.7 var(--mono);
@@ -548,6 +575,37 @@
     select, button { padding: 8px 12px; }
     button.run { padding: 8px 16px; }
     footer { flex-wrap: wrap; gap: 8px; padding: 6px 12px; }
+  }
+
+  /* ---- very short windows ------------------------------------------------
+     the grid rows get a usable minimum and the main area SCROLLS instead
+     of crushing the panes: at a few hundred pixels of height the wrapped
+     toolbars no longer fit a 1fr row, and crushed rows made the panes'
+     controls overlap each other (the small-window report).  With
+     minmax rows + overflow-y auto every control stays reachable. */
+  @media (max-height: 520px) {
+    main {
+      overflow-y: auto;
+      grid-template-rows: minmax(150px, auto) minmax(150px, auto);
+    }
+    /* the docked pane becomes the offset overlay too: a third short
+       row would push it below the fold, and the overlay -- placed
+       under the toolbar and above the footer (updateGfxTop) -- keeps
+       every control reachable without scrolling */
+    body.gfx-dock:not(.edit-full):not(.term-full) main {
+      grid-template-rows: minmax(150px, auto) minmax(150px, auto); }
+    body.gfx-dock:not(.edit-full):not(.term-full) #gfx-overlay {
+      position: fixed;
+      top: var(--gfx-top, 0px);
+      bottom: var(--gfx-bottom, 0px);
+      left: 0;
+      right: 0;
+      z-index: 60;
+      border: 0;
+      border-radius: 0;
+    }
+    body.edit-full main, body.term-full main {
+      grid-template-rows: minmax(150px, auto); }
   }
 </style>
 </head>
@@ -1353,6 +1411,74 @@ function setPaneMode(mode) {
      an early call harmless */
   if (gfxOverlay && !gfxOverlay.hidden) gfxSizeCanvas();
   updateViewTabs();
+  updateGfxTop();
+}
+
+/* Position the graphics overlay in the SINGLE-PANE modes below the
+   visible toolbar and above the footer: measure their edges into the
+   overlay's --gfx-top/--gfx-bottom (the CSS places the overlay by
+   them), so the Run/Stop buttons, the mode controls and the status bar
+   stay visible and clickable while the pane is up (the report: the
+   controls had to stay accessible at any window size -- the overlay
+   used to cover the whole window).  In the split view the overlay is a
+   grid item (static position) and the variables go unused. */
+function updateGfxTop() {
+  if (!gfxOverlay) return;
+  var top = 0, bottom = 0;
+  var single = document.body.classList.contains('edit-full') ||
+               document.body.classList.contains('term-full');
+  /* the overlay is fixed (and must clear the toolbar/footer) in the
+     single-pane modes AND in the very short windows, where the CSS
+     turns the docked pane into the same offset overlay */
+  var shorty = !!(window.matchMedia &&
+                  window.matchMedia('(max-height: 520px)').matches);
+  var fixedOv = !gfxOverlay.hidden &&
+                (single || (shorty &&
+                 document.body.classList.contains('gfx-dock')));
+  if (fixedOv) {
+    /* below EVERY visible toolbar: in the stacked (narrow) layout the
+       terminal toolbar sits mid-window, and an overlay placed under
+       the editor toolbar alone would cover it (and the term-full
+       button on it) */
+    var tb1 = document.getElementById('editpane');
+    var tb2 = document.getElementById('termpane');
+    var bots = [];
+    if (tb1 && tb1.style.display !== 'none' &&
+        getComputedStyle(tb1).display !== 'none') {
+      var t1 = tb1.querySelector('.toolbar');
+      if (t1) bots.push(t1.getBoundingClientRect().bottom);
+    }
+    if (tb2 && getComputedStyle(tb2).display !== 'none') {
+      var t2 = $('termttl');
+      if (t2) bots.push(t2.getBoundingClientRect().bottom);
+    }
+    if (bots.length) top = Math.ceil(Math.max.apply(null, bots));
+    var ft = document.querySelector('footer');
+    if (ft) {
+      bottom = Math.max(0, Math.ceil(
+        window.innerHeight - ft.getBoundingClientRect().top));
+    }
+    /* tiny windows cannot keep the footer AND both toolbars AND a
+       usable pane: give the pane the space (>= 100px), letting the
+       footer (status text, not a control) go under it, and -- if
+       still short -- the terminal toolbar too (its mode button stays
+       reachable through the pane's own close button; at these sizes
+       the two toolbars plus a usable pane simply do not fit) */
+    if (window.innerHeight - top - bottom < 100) {
+      bottom = 0;
+      if (window.innerHeight - top - bottom < 100) {
+        var keep = document.getElementById('editpane');
+        var kb = keep && getComputedStyle(keep).display !== 'none'
+                 ? keep.querySelector('.toolbar') : null;
+        if (!kb || !kb.getBoundingClientRect().bottom) {
+          kb = $('termttl');
+        }
+        top = kb ? Math.ceil(kb.getBoundingClientRect().bottom) : 0;
+      }
+    }
+  }
+  gfxOverlay.style.setProperty('--gfx-top', top + 'px');
+  gfxOverlay.style.setProperty('--gfx-bottom', bottom + 'px');
 }
 
 /* the two Run buttons (the editor toolbar, and the terminal title bar
@@ -2215,6 +2341,8 @@ function gfxShow(on) {
   document.body.classList.toggle('gfx-dock', !!on);
   updateViewTabs();                 /* the gfx tab's active state */
   updateGfxPulse();                 /* and the pulse, immediately */
+  updateGfxTop();                   /* and the overlay's clear of the
+                                       toolbar/footer (single-pane) */
   if (on) {
     gfxSizeCanvas();
     gfxWriteEvents();               /* /gfx_events exists before any event */
@@ -2646,36 +2774,92 @@ function gfxWriteCanvas() {
   } catch (e) { /* the runtime may not be up yet */ }
 }
 
-gfxCanvas.addEventListener('mousemove', function (e) {
+/* POINTER events, not mouse events: the examination gestures must work
+   with TOUCH as well as with the mouse (the report: "interaction in
+   examination and examine2d doesn't work with touch, only with the
+   mouse").  pointerdown/move/up cover mouse, touch and pen alike; with
+   touch-action:none on the canvas the browser hands the whole gesture
+   to the page instead of eating the drag as a scroll.  Two fingers
+   PINCH: the distance change feeds the wheel accumulator (negative =
+   zoom in, as for the mouse wheel), centred on the two fingers'
+   midpoint, with the held-button mask cleared so a pinch zooms without
+   also panning; one finger (or the mouse) is the drag the library pans
+   and orbits with. */
+var gfxPtrs = {}, gfxPinchD = 0;
+function gfxPtrCount() {
+  var n = 0; for (var k in gfxPtrs) n++; return n;
+}
+gfxCanvas.addEventListener('pointerdown', function (e) {
+  try { gfxCanvas.setPointerCapture(e.pointerId); } catch (err) { }
+  gfxPtrs[e.pointerId] = [e.clientX, e.clientY];
   var p = gfxCanvasPos(e);
   gfxEv.mouseX = Math.round(p[0]); gfxEv.mouseY = Math.round(p[1]);
-  gfxWriteEvents();
-});
-gfxCanvas.addEventListener('mousedown', function (e) {
-  var p = gfxCanvasPos(e);
-  gfxEv.mouseX = Math.round(p[0]); gfxEv.mouseY = Math.round(p[1]);
-  gfxEv.buttons |= (1 << e.button);
-  gfxDown.x = p[0]; gfxDown.y = p[1]; gfxDown.active = true;
+  if (gfxPtrCount() === 1) {
+    gfxEv.buttons |= (1 << e.button);
+    gfxDown.x = p[0]; gfxDown.y = p[1]; gfxDown.active = true;
+  } else if (gfxPtrCount() === 2) {
+    gfxEv.buttons = 0;          /* pinch: zoom, not pan */
+    gfxDown.active = false;     /* ...and not a click either */
+  }
+  gfxPinchD = 0;
   gfxWriteEvents();
   e.preventDefault();
 });
-gfxCanvas.addEventListener('mouseup', function (e) {
-  gfxEv.buttons &= ~(1 << e.button);
-  if (gfxDown.active) {
+gfxCanvas.addEventListener('pointermove', function (e) {
+  if (!gfxPtrs.hasOwnProperty(e.pointerId)) {
+    /* hover (mouse, no button held): still track the pointer -- the
+       library zooms around it */
+    var ph = gfxCanvasPos(e);
+    gfxEv.mouseX = Math.round(ph[0]); gfxEv.mouseY = Math.round(ph[1]);
+    gfxWriteEvents();
+    return;
+  }
+  gfxPtrs[e.pointerId] = [e.clientX, e.clientY];
+  var ids = Object.keys(gfxPtrs), r = gfxCanvas.getBoundingClientRect();
+  if (ids.length >= 2) {
+    var a = gfxPtrs[ids[0]], b = gfxPtrs[ids[1]];
+    var d = Math.sqrt((a[0] - b[0]) * (a[0] - b[0]) +
+                      (a[1] - b[1]) * (a[1] - b[1]));
+    if (gfxPinchD > 0) gfxEv.wheel += (gfxPinchD - d) * 3;
+    gfxPinchD = d;
+    gfxEv.mouseX = Math.round((a[0] + b[0]) / 2 - r.left);
+    gfxEv.mouseY = Math.round((a[1] + b[1]) / 2 - r.top);
+  } else {
     var p = gfxCanvasPos(e);
-    if (Math.abs(p[0] - gfxDown.x) < 5 && Math.abs(p[1] - gfxDown.y) < 5) {
-      gfxEv.clickSeq++;
-      gfxEv.clickBtn = e.button + 1;   /* 1-based: 3 = right */
-      /* where it landed, in canvas pixels: take_events/1 converts this
-         back into window pixels (y up) so an application sees the click
-         in the same coordinates the scene draws in */
-      gfxEv.clickX = Math.round(p[0]);
-      gfxEv.clickY = Math.round(p[1]);
-    }
-    gfxDown.active = false;
+    gfxEv.mouseX = Math.round(p[0]); gfxEv.mouseY = Math.round(p[1]);
   }
   gfxWriteEvents();
 });
+function gfxPtrUp(e, cancelled) {
+  if (!gfxPtrs.hasOwnProperty(e.pointerId)) return;
+  delete gfxPtrs[e.pointerId];
+  if (cancelled) gfxEv.buttons = 0;
+  else gfxEv.buttons &= ~(1 << e.button);
+  if (gfxPtrCount() === 0) {
+    gfxPinchD = 0;
+    if (gfxDown.active) {
+      if (!cancelled) {
+        var p = gfxCanvasPos(e);
+        if (Math.abs(p[0] - gfxDown.x) < 5 &&
+            Math.abs(p[1] - gfxDown.y) < 5) {
+          gfxEv.clickSeq++;
+          gfxEv.clickBtn = e.button + 1;   /* 1-based: 3 = right */
+          /* where it landed, in canvas pixels: take_events/1 converts
+             this back into window pixels (y up) so an application sees
+             the click in the same coordinates the scene draws in */
+          gfxEv.clickX = Math.round(p[0]);
+          gfxEv.clickY = Math.round(p[1]);
+        }
+      }
+      gfxDown.active = false;
+    }
+  }
+  gfxWriteEvents();
+}
+gfxCanvas.addEventListener('pointerup',
+                         function (e) { gfxPtrUp(e, false); });
+gfxCanvas.addEventListener('pointercancel',
+                         function (e) { gfxPtrUp(e, true); });
 gfxCanvas.addEventListener('wheel', function (e) {
   gfxEv.wheel += e.deltaY;
   gfxWriteEvents();
@@ -2700,7 +2884,10 @@ document.addEventListener('keydown', function (e) {
 });
 /* a resize re-matches the backing store; the loop redraws the current
    frame because gfxSizeCanvas cleared the cached frame */
-window.addEventListener('resize', function () { if (!gfxOverlay.hidden) gfxSizeCanvas(); });
+window.addEventListener('resize', function () {
+  if (!gfxOverlay.hidden) gfxSizeCanvas();
+  updateGfxTop();      /* the toolbar wraps differently at other sizes */
+});
 
 </script>
 </body>
