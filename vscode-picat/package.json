@@ -147,6 +147,16 @@
           "items": { "type": "string" },
           "default": [],
           "description": "Arguments after the file name, exactly like the native command line: a run with arguments calls main/1, without them main/0; an argument naming an existing file makes its content available to the program under that name."
+        },
+        "picat.clearOutputOnRun": {
+          "type": "boolean",
+          "default": true,
+          "description": "Clear the Picat output window at the start of every run, so the screen always shows this run's output only; turn it off to keep each run's output appended below the previous ones."
+        },
+        "picat.stackSize": {
+          "type": "number",
+          "default": 1234567890,
+          "description": "Stack size in cells for the native runtime's -s flag (picat's own unit). The extension passes -s only when the reservation (value x 8 bytes) fits in half of the machine's RAM -- otherwise picat's own default stack is used; 0 means picat's own default as well. The webassembly runtime has its own stack and ignores this."
         }
       }
     },

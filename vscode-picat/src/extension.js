@@ -20,7 +20,9 @@ const vscode = require('vscode');
 const path = require('path');
 const fs = require('fs');
 const cp = require('child_process');
+const os = require('os');
 const watches = require('./watches');
+const { stackArgs, gateStack } = require('./picatLaunch');
 const { PicatDebugSession } = require('./picatDebugSession');
 
 let out = null;        /* the "Picat" output channel */
@@ -264,10 +266,31 @@ function cwdFor(file) {
   return path.dirname(file);
 }
 
+/* the output window at the START of a run: cleared by default
+   (picat.clearOutputOnRun), so what is on screen is always this run's
+   output; with the setting off the old behaviour stays -- every run
+   appends below the previous ones */
+function beginRun() {
+  const cfg = vscode.workspace.getConfiguration('picat');
+  if (cfg.get('clearOutputOnRun', true)) out.clear();
+}
+
+/* the -s stack argument for this run: the picat.stackSize setting (in
+   cells, picat's own unit) gated by the machine's RAM -- the reservation
+   is value*8 bytes and is only passed when total RAM is at least twice
+   it; 0 means picat's own default (no flag) */
+function stackArg() {
+  const cfg = vscode.workspace.getConfiguration('picat');
+  return stackArgs(gateStack(cfg.get('stackSize', 1234567890), os.totalmem()));
+}
+
 function runNative(argv) {
+  beginRun();
   const t0 = Date.now();
+  const cwd = cwdFor(argv[0]);
+  argv = stackArg().concat(argv);
   out.appendLine('$ picat ' + argv.map(shellish).join(' '));
-  const p = cp.spawn(runtime.cmd, argv, { cwd: cwdFor(argv[0]) });
+  const p = cp.spawn(runtime.cmd, argv, { cwd: cwd });
   p.stdout.on('data', (d) => out.append(d.toString()));
   p.stderr.on('data', (d) => out.append(d.toString()));
   p.on('error', (e) => out.appendLine('cannot run ' + runtime.cmd + ': ' + e.message));
@@ -373,6 +396,7 @@ function runWasm(file, args) {
       'folder (it copies webasm/dist into vendor/), or set picat.wasmDistPath.');
     return;
   }
+  beginRun();
   const t0 = Date.now();
   const runner = path.join(__dirname, 'runner-wasm.js');
   const env = Object.assign({}, process.env, { ELECTRON_RUN_AS_NODE: '1' });

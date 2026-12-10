@@ -137,6 +137,8 @@ launch.json, F5 opens the debug picker instead of running.
 | `picat.nativePath` | `""` | full path to a native picat binary, overriding the PATH lookup |
 | `picat.wasmDistPath` | `""` | path to a webasm dist directory (picat.js + picat.wasm + picat.data), overriding the bundled copy in `vendor/` |
 | `picat.runArgs` | `[]` | arguments after the file name, exactly like the native command line |
+| `picat.clearOutputOnRun` | `true` | clear the output window at the start of every run; `false` keeps each run's output appended below the previous ones |
+| `picat.stackSize` | `1234567890` | stack size in cells for the native runtime's `-s` flag; passed only when the reservation (value x 8 bytes) fits in half the machine's RAM, else picat's own default; `0` = picat's own default; the wasm runtime ignores it |
 
 ## Install
 

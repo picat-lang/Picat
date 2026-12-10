@@ -20,6 +20,7 @@ test: all
 	node test/runner_test.js
 	node test/watches_test.js
 	node test/launch_test.js
+	node test/output_test.js
 
 # the end-to-end test in a real VS Code: needs a display or xvfb, and
 # the VS Code binary at /usr/share/code/code (or edit the path in

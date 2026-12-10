@@ -3,7 +3,8 @@
    line. */
 'use strict';
 const path = require('path');
-const { resolveLaunch } = require(path.join(__dirname, '..', 'src', 'picatLaunch.js'));
+const { resolveLaunch, gateStack } =
+  require(path.join(__dirname, '..', 'src', 'picatLaunch.js'));
 
 let fails = 0;
 function check(name, cond, extra) {
@@ -96,6 +97,28 @@ r = resolveLaunch({ program: 'x.pi' }, {
 });
 check('the "webasm" alias in the setting forces the wasm runtime',
       r.kind === 'wasm', JSON.stringify(r));
+
+console.log('stack size:');
+r = resolveLaunch({ program: 'x.pi', noDebug: true }, {
+  which: () => '/p/picat',
+  settings: (k) => (k === 'stackSize' ? 1234567890 : 'auto'),
+  dist: () => null, runnerPath: () => 'r'
+});
+check('a numeric stackSize becomes -s before the program',
+      JSON.stringify(r.argv) === JSON.stringify(['-s', '1234567890', 'x.pi']),
+      JSON.stringify(r.argv));
+r = resolveLaunch({ program: 'x.pi', noDebug: true }, {
+  which: () => '/p/picat',
+  settings: (k) => (k === 'stackSize' ? 0 : 'auto'),
+  dist: () => null, runnerPath: () => 'r'
+});
+check("stackSize 0 drops the -s flag (picat's own default)",
+      JSON.stringify(r.argv) === JSON.stringify(['x.pi']),
+      JSON.stringify(r.argv));
+check('the RAM gate keeps a stack fitting in half the RAM and drops a huge one',
+      gateStack(1234567890, 64 * 1024 * 1024 * 1024) === 1234567890 &&
+      gateStack(1234567890, 8 * 1024 * 1024 * 1024) === 0 &&
+      gateStack(0, 1024 * 1024 * 1024 * 1024) === 0);
 
 console.log('config errors:');
 r = resolveLaunch({ args: [] }, HOST_NATIVE);

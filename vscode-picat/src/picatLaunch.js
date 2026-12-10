@@ -27,6 +27,22 @@ function normMode(mode) {
   return mode === 'webasm' ? 'wasm' : mode;
 }
 
+/* the -s stack argument for the native runtime: the picat.stackSize
+   setting value in CELLS (what -s takes); 0 or missing means "picat's
+   own default", i.e. no flag at all */
+function stackArgs(n) {
+  return (typeof n === 'number' && n > 0) ? ['-s', String(n)] : [];
+}
+
+/* "if the RAM allows": -s n makes the engine malloc n CELLS, i.e. n*8
+   bytes of stack reservation, so a huge default stack is only passed
+   when the machine's total RAM is at least twice the reservation (the
+   running system keeps the other half).  Returns 0 -- no -s -- when it
+   does not fit.  The callers feed the gated value to stackArgs. */
+function gateStack(n, totalMem) {
+  return (typeof n === 'number' && n > 0 && totalMem >= 2 * n * 8) ? n : 0;
+}
+
 function resolveLaunch(config, host) {
   config = config || {};
   const mode = normMode(config.runtime || host.settings('runtime') || 'auto');
@@ -57,11 +73,12 @@ function resolveLaunch(config, host) {
   return {
     kind: 'native',
     cmd: cmd,
-    argv: (trace ? ['-d'] : []).concat([program], args),
+    argv: (trace ? ['-d'] : []).concat(stackArgs(host.settings('stackSize')),
+                                        [program], args),
     env: { PICAT_NO_ERRHOOK: '1' },
     trace: trace,
     warn: null
   };
 }
 
-module.exports = { resolveLaunch };
+module.exports = { resolveLaunch, stackArgs, gateStack };

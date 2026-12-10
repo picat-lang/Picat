@@ -24,7 +24,8 @@ const vscode = require('vscode');
 const path = require('path');
 const cp = require('child_process');
 const fs = require('fs');
-const { resolveLaunch } = require('./picatLaunch');
+const { resolveLaunch, gateStack } = require('./picatLaunch');
+const os = require('os');
 
 class PicatDebugSession {
   constructor() {
@@ -87,7 +88,9 @@ class PicatDebugSession {
     const cfg = vscode.workspace.getConfiguration('picat');
     const res = resolveLaunch(config, {
       which: () => whichPicat(),
-      settings: (k) => cfg.get(k),
+      settings: (k) => (k === 'stackSize'
+        ? gateStack(cfg.get('stackSize', 1234567890), os.totalmem())
+        : cfg.get(k)),
       dist: () => wasmDist(),
       runnerPath: () => path.join(__dirname, 'runner-wasm.js')
     });
