@@ -206,3 +206,35 @@ or the comparison tests a stale `dist/`.
   Check each with `PICATPATH=lib2 emu/picat -c test/lint_location_cases/<file>.pi`
   (compile cases) or `PICATPATH=lib2 emu/picat
   test/lint_location_cases/<file>.pi` (run cases).
+- [completion_audit.js](completion_audit.js) — the tab-completion audit over
+  every example.  For every word-like token (letters, dots and numbers,
+  starting with a letter) in every `.pi` file under [exs/](../exs)
+  (recursively) and for every prefix of it with length >= 1 it takes the
+  WHOLE file, truncates only this token to the prefix, puts the caret right
+  after it and asks the completion engine what it offers: the token's
+  segment from the prefix up to the next dot (or the end of the word) must
+  be among the candidates.  Every prefix where that fails is a deviation;
+  all of them are collected into `scratch/completion-audit/<engine>.deviations.txt`
+  (+ a summary and a per-engine comparison).  One forked node process PER
+  FILE (`--jobs` caps the fleet, hard ceilings: 64 processes and a 300 GB
+  RAM budget at 256 MB per worker — the worker branch ends the module, a
+  worker never reaches `main()`; a missing guard once forked 6700+ node
+  orphans, ~320 GB RSS).  Both editor engines are audited, each on its own:
+  the webasm page engine
+  [webasm/browser/completion.js](../webasm/browser/completion.js) and the
+  extension's vendored copy
+  [vscode-picat/vendor/completion.js](../vscode-picat/vendor/completion.js)
+  (when the vendor copy is missing the webasm one is audited instead, with
+  a warning in the report).  A deviation is triaged by where the token sits
+  (code / comment / string): words in comments and strings were never
+  going to be in the completion pool, code words are the interesting kind
+  — today the pool is buffer words + the builtin pools + the exports of
+  the imported modules, so a word whose ONLY occurrence is the truncated
+  one (a local variable, a fresh atom) cannot be completed; that is the
+  bulk of the code deviations.  Usage: `node test/completion_audit.js
+  [--engine webasm|vscode|both] [--jobs N] [--only REGEX] [--max-lines N]
+  [--sample N]`.  Last verified (2026-12-12): 265 files, 110902 tokens,
+  304663 prefixes checked (81 vacuous), 106414 deviations on EACH engine
+  (code 43970, comment 57624, string 4820 — the engines agree exactly),
+  0 module read errors, ~11 s per engine at 64 jobs; one file skipped by
+  the 10000-line cap: `exs/sat/marriage_roman_sat.pi`.
