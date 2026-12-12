@@ -910,7 +910,15 @@ function captureStored() {
   storedArgs = storeGet('picat.args');
 }
 function applyStored() {
-  if (storedSrc != null) { srcText = storedSrc; editor.value = storedSrc; }
+  if (storedSrc != null) {
+    srcText = storedSrc;
+    editor.value = storedSrc;
+    clearLint();  /* the content was replaced: drop the example's lint artifacts */
+    renderHl();   /* programmatic .value fires no input event: the mirror
+                     must show the restored source from the beginning --
+                     without this the example the boot loaded stays in
+                     the highlight until a tab switch re-renders */
+  }
   if (storedInput != null) inputText = storedInput;
   if (storedArgs != null && $('argsbox')) $('argsbox').value = storedArgs;
   setEditorName();
@@ -918,6 +926,7 @@ function applyStored() {
 
 setEditorName();
 editor.addEventListener('input', function () {
+  lastCmdKill = false;   /* typing ends the kill run */
   stashActive();
   saveState();
 });
@@ -1030,8 +1039,62 @@ function completeTab(dir, force) {
 
 /* Tab inserts four spaces instead of leaving the textarea, and
    completes the word under the caret when a candidate exists. */
+
+/* ---- ctrl-K / ctrl-Y: kill and yank, the emacs way ------------------- */
+/* ctrl-K kills from the caret to the end of the line; at the end of a
+   line it kills the newline instead (a second ctrl-K joins the lines,
+   the classic emacs kill-line); a selection is the kill.  Consecutive
+   kills append to ONE ring entry, exactly like emacs' kill ring grows;
+   any other command (typing included) ends the run.  ctrl-Y yanks the
+   most recent kill at the caret, the yanked text selected. */
+var kills = [];            /* the kill ring, newest last */
+var lastCmdKill = false;   /* the previous command was a ctrl-K: the next
+                              one appends to the same ring entry */
+function applyEdit(v, selStart, selEnd) {
+  editor.value = v;
+  editor.selectionStart = selStart;
+  editor.selectionEnd = (selEnd == null) ? selStart : selEnd;
+  stashActive();  /* programmatic .value fires no input event */
+  saveState();
+  clearLint();
+  renderHl();
+}
+function doKill() {
+  var wasKill = lastCmdKill;
+  var s = editor.selectionStart, e = editor.selectionEnd;
+  var text;
+  if (s !== e) {
+    text = editor.value.slice(s, e);   /* a selection is the kill */
+  } else {
+    var lineEnd = editor.value.indexOf('\n', s);
+    if (lineEnd < 0) lineEnd = editor.value.length;  /* the last line */
+    else if (lineEnd === s) lineEnd++;  /* at the line end: the newline */
+    text = editor.value.slice(s, lineEnd);
+    e = lineEnd;
+  }
+  if (!text) return;
+  if (!wasKill) kills.push(text);
+  else if (kills.length) kills[kills.length - 1] += text;
+  else kills.push(text);
+  lastCmdKill = true;
+  applyEdit(editor.value.slice(0, s) + editor.value.slice(e), s);
+}
+function doYank() {
+  if (!kills.length) return;
+  lastCmdKill = false;
+  var s = editor.selectionStart, e = editor.selectionEnd;
+  var yank = kills[kills.length - 1];
+  applyEdit(editor.value.slice(0, s) + yank + editor.value.slice(e),
+            s, s + yank.length);
+}
+
 editor.addEventListener('keydown', function (e) {
+  /* NO reset here: the browser delivers a keydown for the bare modifier
+     first (Control, then k) and it matches no branch -- a reset here
+     would end the kill run between two ctrl-Ks.  Every branch below
+     that CONSUMES the event resets it; the kill branch keeps it. */
   if (e.key === 'Tab') {
+    lastCmdKill = false;
     e.preventDefault();
     if (!completeTab(e.shiftKey ? -1 : 1)) {
       var s = editor.selectionStart, t = editor.selectionEnd;
@@ -1044,20 +1107,34 @@ editor.addEventListener('keydown', function (e) {
     return;
   }
   if ((e.ctrlKey || e.metaKey) && e.key === '/') {
+    lastCmdKill = false;
     e.preventDefault();
     toggleComment();
+    return;
+  }
+  if ((e.ctrlKey || e.metaKey) && (e.key === 'k' || e.key === 'K')) {
+    e.preventDefault();
+    doKill();
+    return;
+  }
+  if ((e.ctrlKey || e.metaKey) && (e.key === 'y' || e.key === 'Y')) {
+    e.preventDefault();
+    doYank();
     return;
   }
   /* ctrl-space completes like Tab, but also with no prefix under the
      caret (the whole pool), and never falls back to the four-space
      insert; an open session cycles either way */
   if ((e.ctrlKey || e.metaKey) && e.code === 'Space') {
+    lastCmdKill = false;
     e.preventDefault();
     completeTab(e.shiftKey ? -1 : 1, true);
     return;
   }
-  if (e.key === 'Escape') clearComp();
-  if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); run(); }
+  if (e.key === 'Escape') { lastCmdKill = false; clearComp(); }
+  if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+    lastCmdKill = false; e.preventDefault(); run();
+  }
 });
 
 /* ---- ctrl-/: toggle % comments ------------------------------------- */
@@ -1129,7 +1206,10 @@ editor.addEventListener('click', clearComp);
 editor.addEventListener('blur', clearComp);
 editor.addEventListener('keyup', function (e) {
   if (['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End',
-       'PageUp','PageDown'].indexOf(e.key) >= 0) clearComp();
+       'PageUp','PageDown'].indexOf(e.key) >= 0) {
+    clearComp();
+    lastCmdKill = false;   /* a caret move ends the kill run */
+  }
 });
 
 /* ---- examples: populates the editor, never runs ------------------- */

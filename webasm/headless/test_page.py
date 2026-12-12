@@ -12,8 +12,14 @@ pass, 1 on fail.
 Scenarios:
   boot         the runtime reaches 'ready' and the first example loads
   autosave     an edit in progress survives a page close + reopen
-               (localStorage), File > New clears the editors and the
-               stored state, so a reopen does not resurrect them
+               (localStorage), the restored source is visible from the
+               beginning (the highlight mirror, no tab switch), File >
+               New clears the editors and the stored state, so a reopen
+               does not resurrect them
+  killyank     ctrl-K kills to the line end (the newline at the line
+               end, so a second ctrl-K joins the lines), consecutive
+               kills join into one ring entry, ctrl-Y yanks the run
+               back and again
   inputeditor  the source/input switch keeps both contents, the pane
                label names the input file the argument names
   inputfile    a program reads the input editor's content as input.txt
@@ -173,6 +179,9 @@ def main():
         wait_ready(page)
         check("the edit in progress came back after a close + reopen",
               "the edit in progress marker" in page.input_value("#editor"))
+        check("the restored source is visible from the beginning "
+              "(the highlight mirror shows it, no tab switch needed)",
+              "the edit in progress marker" in page.text_content("#hl"))
         page.click("#filemenu-btn")
         page.click("#new-file")
         check("New cleared the editor", page.input_value("#editor") == "")
@@ -198,6 +207,35 @@ def main():
         check("the source is still stored while editing the input",
               "main => println(1)." in page.evaluate(
                   "localStorage.getItem('picat.src')"))
+
+        print("killyank:")
+        page.click("#mode-src")
+        page.fill("#editor", "abc def\nsecond line\nthird")
+        page.evaluate("var e = document.getElementById('editor');"
+                      "e.selectionStart = e.selectionEnd = 7;")
+        page.keyboard.press("Control+k")
+        check("ctrl-K at the line end kills the newline (joins the lines)",
+              page.input_value("#editor") == "abc defsecond line\nthird")
+        page.keyboard.press("Control+y")
+        check("ctrl-Y yanks the killed newline back",
+              page.input_value("#editor") == "abc def\nsecond line\nthird")
+        page.evaluate("var e = document.getElementById('editor');"
+                      "e.selectionStart = e.selectionEnd = 14;")
+        page.keyboard.press("Control+k")
+        check("ctrl-K mid-line kills to the line end",
+              page.input_value("#editor") == "abc def\nsecond\nthird")
+        page.keyboard.press("Control+k")
+        check("a second ctrl-K kills the newline and joins the run",
+              page.input_value("#editor") == "abc def\nsecondthird")
+        page.keyboard.press("Control+y")
+        check("ctrl-Y yanks the whole run (the two kills are one entry)",
+              page.input_value("#editor") == "abc def\nsecond line\nthird")
+        page.evaluate("var e = document.getElementById('editor');"
+                      "e.selectionStart = e.selectionEnd = 0;")
+        page.keyboard.press("Control+y")
+        check("ctrl-Y yanks again (the ring keeps the entry)",
+              page.input_value("#editor") ==
+              " line\nabc def\nsecond line\nthird")
 
         print("inputfile:")
         page.click("#mode-src")
@@ -2889,7 +2927,7 @@ def main():
         print(f"FAIL: page test ({len(failures)} failed: "
               + ", ".join(failures) + ")")
         sys.exit(1)
-    print("PASS: page test (boot/autosave/input editor/input file/"
+    print("PASS: page test (boot/autosave/killyank/input editor/input file/"
           "open/tabcomp/keys/nopol/gfxrender/gfxpane/gfxweb/gfxexamine/"
           "gfxplot3d/gfxplot3dc/gfx3dsphere/gfxmesh/gfxloop/gxfdmp/gfxclick/"
           "gfxmatrix/gfxstrip/gfxmods/knight/balls/chirp/watch/matshow/tour/"

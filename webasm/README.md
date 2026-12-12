@@ -58,7 +58,10 @@ Prerequisites:
   the input file and the arguments into the browser's local storage on
   every keystroke, so a page closed and then reopened in the same
   browser brings the edit in progress back (it overrides the default
-  example; a `program` share link overrides it).  **File > New**
+  example; a `program` share link overrides it).  The restored source
+  is visible from the beginning: the syntax-highlight mirror re-renders
+  during the restore, so the reopen does not show the example the boot
+  loaded until a tab switch.  **File > New**
   empties the source editor, the input editor and the arguments, and
   drops the stored copies, so a reopen does not resurrect the cleared
   content.  The storage is best effort: on a `file://` page and in
@@ -116,6 +119,14 @@ Prerequisites:
   line is already commented, comment otherwise; blank lines are left
   alone and the marker goes at the first non-blank position followed
   by one space (`% code`).
+* **kill and yank, the emacs way**: **Ctrl-K** (Cmd-K on a Mac) kills
+  from the caret to the end of the line; at the end of a line it kills
+  the newline instead, so a second **Ctrl-K** joins the lines (the
+  classic emacs `kill-line`), and a selection is the kill.  Consecutive
+  kills append to one ring entry, exactly like emacs' kill ring grows;
+  any other command — typing, a caret move, Tab, a comment toggle —
+  ends the run.  **Ctrl-Y** (Cmd-Y) yanks the most recent kill at the
+  caret, the yanked text selected.
 * **save**: **Ctrl-S** (Cmd-S on a Mac) saves what is showing — the
   program source or the input file — as a download, the same as the
   Save button (the name is the module's `.pi` name or the input
