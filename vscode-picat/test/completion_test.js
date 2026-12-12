@@ -65,6 +65,24 @@ console.log('qualified:');
 c = complete('import cp.\nmain => cp.s');
 check("cp.s completes only from cp's exports",
       c[0] === 'scc', JSON.stringify(c.slice(0, 3)));
+c = complete('main => sat.re');
+check('sat.re offers the C-level reset_store without a sat.pi at hand',
+      c.indexOf('reset_store') >= 0, JSON.stringify(c));
+
+console.log('bridge:');
+c = complete('main => bp.c_wa');
+check('bp.c_wa offers the FFI bridge cpred c_wall_ms',
+      c.indexOf('c_wall_ms') >= 0, JSON.stringify(c));
+c = complete('main => bp.pvm_s');
+check('bp.pvm_s offers pvm_solution from the bridge list',
+      c.indexOf('pvm_solution') >= 0, JSON.stringify(c));
+c = complete('main => X.pi_fa');
+check('an object left side still completes from the method pool only',
+      c.length === 0, JSON.stringify(c));
+c = complete('main => "abc".le');
+check('a string object still completes from the dot-callable pool',
+      c.indexOf('len') >= 0 && c.indexOf('length') >= 0,
+      JSON.stringify(c));
 
 console.log('graphics:');
 c = complete('import graphics.\nmain => re', { fs: ['graphics.pi'] });

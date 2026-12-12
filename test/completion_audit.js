@@ -2,9 +2,10 @@
 /* completion_audit.js -- can tab completion have completed every
  * word-like token of every example, from every prefix of it?
  *
- * THE QUESTION.  For every word-like token (a sequence of letters,
- * dots and numbers that STARTS WITH A LETTER: the regex is
- * [A-Za-z][A-Za-z0-9.]* ) in every example under exs/ (recursively),
+ * THE QUESTION.  For every word-like token (a Picat identifier: letters,
+ * digits, underscores and dots that START WITH A LETTER -- the regex is
+ * [A-Za-z_][A-Za-z0-9_.]*, letter-initial tokens only) in every example
+ * under exs/ (recursively),
  * and for every prefix P of
  * the token with |P| >= 1: take the WHOLE file, truncate only this
  * token to P, put the caret right after P, and ask the completion
@@ -16,11 +17,24 @@
  *
  * Reading of the rule, spelled out: with token W and prefix P = W[:k],
  * let j be the index of the next '.' at or after k, or the end of W
- * when there is none; the expected completion is W[:j].  When j == k
- * the remainder is empty (the prefix ends at a dot) and nothing has to
- * be completed: that prefix is vacuous and is counted, not checked.
- * A trailing '.' of a sentence ("... the main.") is stripped from the
- * token first -- it is punctuation, not part of the word.
+ * when there is none; the expected completion is the segment from the
+ * last dot before P up to W[:j].  When j == k the prefix already
+ * completes the current dot-segment (the next char is a dot): the
+ * remainder is empty and the engine by design never offers the
+ * already-typed exact word (candidatesFor's `w !== prefix`), so the
+ * check would be unsatisfiable -- that prefix is vacuous and is
+ * counted, not checked.  A trailing '.' of a sentence ("... the main.")
+ * is stripped from the token first -- it is punctuation, not part of
+ * the word.
+ *
+ * WHY THE UNDERSCORES ARE PART OF THE TOKEN.  The engine's wordAtCaret
+ * walks [A-Za-z0-9_], so an identifier like pg_svg is ONE word to it.
+ * The first audit split tokens at underscores ([A-Za-z][A-Za-z0-9.]*),
+ * and truncating the fragment created a chimera word (the pg of
+ * pg_svg -> p_svg, the hole of pigeon_hole -> pigeon_h): the engine
+ * correctly completed the chimera to the real word, but the fragment
+ * expectation (pg, hole) is not a word anywhere and can never be
+ * offered -- 60% of the first run's deviations were that artifact.
  *
  * THE TWO ENGINES.  The completion engine is shared with the webasm
  * playground, and the VS Code extension vendors a copy of it:
@@ -89,14 +103,23 @@ function walk(dir, out) {
   return out;
 }
 
-/* the word-like scanner: a letter first, then letters/dots/numbers.
-   A trailing sentence period is punctuation, not part of the word. */
-const WORD_RE = /[A-Za-z][A-Za-z0-9.]*/g;
+/* the word-like scanner: a Picat identifier -- letters/digits/
+   underscores and dots, STARTING WITH A LETTER (the regex is
+   [A-Za-z_][A-Za-z0-9_.]*, letter-initial tokens kept only).  The
+   underscores are part of the token because the engine's wordAtCaret
+   walks [A-Za-z0-9_], so pg_svg is ONE word to it; a token split at
+   an underscore would truncate into a DIFFERENT real word (the pg of
+   pg_svg -> p_svg, the hole of pigeon_hole -> pigeon_h) that the
+   engine correctly completes, while the fragment expectation (pg,
+   hole) is a word nowhere and can never be offered.  A trailing
+   sentence period is punctuation, not part of the word. */
+const WORD_RE = /[A-Za-z_][A-Za-z0-9_.]*/g;
 function scanTokens(text) {
   const toks = [];
   let m;
   WORD_RE.lastIndex = 0;
   while ((m = WORD_RE.exec(text)) !== null) {
+    if (m[0].startsWith('_')) continue;   /* not letter-initial */
     let w = m[0];
     while (w.endsWith('.')) w = w.slice(0, -1);
     if (w.length) toks.push({ start: m.index, word: w });
@@ -104,8 +127,31 @@ function scanTokens(text) {
   return toks;
 }
 
-/* the engine's module-source reader: a module name resolves through
-   the standard library dirs the way PICATPATH does */
+/* the module universe, the way the VS Code host builds it
+   (refreshPiFiles in extension.js): the workspace .pi files at ANY
+   depth (exs/ is the workspace; capped at 500 like the extension's
+   findFiles) plus the standard-library dirs -- basenames feed the
+   importable-modules completion, full paths the source scan.  The
+   audit's old list had lib2/lib only, so an import of a WORKSPACE
+   module (import pvm. with pvm.pi in exs/parallel/pvm/, import
+   pg_ascii. with pg_ascii.pi in exs/debug/) could never complete,
+   while the real extension completes it. */
+function moduleMap() {
+  const map = new Map();
+  walk(path.join(ROOT, 'exs'), []).sort().slice(0, 500).forEach((f) => {
+    const b = path.basename(f);
+    if (!map.has(b)) map.set(b, f);
+  });
+  for (const d of [path.join(ROOT, 'lib2'), path.join(ROOT, 'lib')]) {
+    let entries = [];
+    try { entries = fs.readdirSync(d); } catch (e) { /* absent */ }
+    for (const f of entries) {
+      if (f.endsWith('.pi') && !map.has(f)) map.set(f, path.join(d, f));
+    }
+  }
+  return map;
+}
+
 /* the module-source reader.  A source that genuinely does not exist is
    memoized as null; a source whose read THREW is not memoized (a
    transient NFS glitch must not knock a module's export scan out of
@@ -113,22 +159,20 @@ function scanTokens(text) {
    missing module changes the candidate sets and made two runs of the
    same engine disagree. */
 function makeReadSource(report) {
-  const dirs = [path.join(ROOT, 'lib2'), path.join(ROOT, 'lib')];
+  const map = moduleMap();
   const cache = new Map();
   return function (p) {
     const base = String(p).replace(/^\/+/, '');
     if (cache.has(base)) return cache.get(base);
-    for (const d of dirs) {
-      const f = path.join(d, base);
-      if (fs.existsSync(f)) {
-        try {
-          const src = fs.readFileSync(f, 'utf8');
-          cache.set(base, src);
-          return src;
-        } catch (e) {
-          if (report) report.push(base + ': ' + (e.message || e));
-          return null;
-        }
+    const f = map.get(base);
+    if (f) {
+      try {
+        const src = fs.readFileSync(f, 'utf8');
+        cache.set(base, src);
+        return src;
+      } catch (e) {
+        if (report) report.push(base + ': ' + (e.message || e));
+        return null;
       }
     }
     cache.set(base, null);
@@ -137,17 +181,10 @@ function makeReadSource(report) {
 }
 
 function moduleFsList() {
-  const names = [];
-  for (const d of [path.join(ROOT, 'lib2'), path.join(ROOT, 'lib')]) {
-    for (const e of fs.readdirSync(d)) {
-      if (e.endsWith('.pi')) names.push(e);
-    }
-  }
-  /* SORTED: readdir order on the NFS mount varied between processes and
-     the engine's candidate set turned out to depend on the module
-     order -- the audit must be reproducible */
-  names.sort();
-  return names;
+  /* SORTED: readdir/walk order on the NFS mount varied between
+     processes and the engine's candidate set turned out to depend on
+     the module order -- the audit must be reproducible */
+  return [...moduleMap().keys()].sort();
 }
 
 /* one engine query, the way both hosts drive it (completion_test.js) */
@@ -197,7 +234,13 @@ function auditFile(file, check) {
       /* the segment at the caret: after the last dot before it */
       const segStart = W.lastIndexOf('.', k - 1) + 1;
       const expected = W.slice(segStart, j);
-      if (!expected) { vacuous++; continue; }   /* nothing to complete */
+      /* j == k: the prefix already completes the current dot-segment
+         (the next char is a dot) -- nothing is left to insert and the
+         engine by design never offers the already-typed exact word
+         (candidatesFor's `w !== prefix`), so checking it would fail
+         every time (the first run's X.length k=1 / expected=X class);
+         counted, not checked.  !expected: a double-dot token, same. */
+      if (j === k || !expected) { vacuous++; continue; }
       prefixes++;
       const trunc = text.slice(0, t.start) + W.slice(0, k) +
                     text.slice(t.start + W.length);

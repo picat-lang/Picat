@@ -233,8 +233,32 @@ or the comparison tests a stale `dist/`.
   one (a local variable, a fresh atom) cannot be completed; that is the
   bulk of the code deviations.  Usage: `node test/completion_audit.js
   [--engine webasm|vscode|both] [--jobs N] [--only REGEX] [--max-lines N]
-  [--sample N]`.  Last verified (2026-12-12): 265 files, 110902 tokens,
-  304663 prefixes checked (81 vacuous), 106414 deviations on EACH engine
-  (code 43970, comment 57624, string 4820 — the engines agree exactly),
-  0 module read errors, ~11 s per engine at 64 jobs; one file skipped by
-  the 10000-line cap: `exs/sat/marriage_roman_sat.pi`.
+  [--sample N]`.  Last verified (2026-12-12, after the scanner fix and
+  the engine fixes): 265 files, 103229 tokens, 319338 prefixes checked
+  (2234 vacuous — prefixes that already complete the current dot-segment),
+  76053 deviations on EACH engine (code 17946, comment 53965, string 4142
+  — the engines agree exactly), 0 module read errors, ~14 s per engine at
+  64 jobs; one file skipped by the 10000-line cap:
+  `exs/sat/marriage_roman_sat.pi`.  The first run's 106414 fell by 30361
+  (28.5%): (a) the audit's scanner split tokens at underscores — the
+  fragment truncations (the pg of pg_svg -> p_svg) made ~27k expectations
+  unsatisfiable while the engine correctly completed the chimera to the
+  real word — fixed by making the token a Picat identifier
+  ([A-Za-z_][A-Za-z0-9_.]*, letter-initial only) and by counting
+  j == k prefixes vacuous; (b) the audit's module list had lib2/lib only,
+  so workspace-module imports (import pvm., import pg_ascii.) could never
+  complete — fixed by mirroring the extension's refreshPiFiles (the
+  workspace .pi files at any depth + the standard-library dirs); (c) the
+  engines gained MODULE_EXPORTS.bp (the FFI bridge's cpreds — c_wall_ms,
+  the pvm_*/pi_fann_*/c_satext_* families — they have no .pi source, so a
+  source scan can never find them; the method context now carries the
+  left atom and merges its curated exports), MODULE_EXPORTS.sat gained
+  reset_store (the C-level store reset, like cp's), and METHOD_POOL gained
+  the io output verbs (printf/println/writeln/write/writef/print/flush/nl/
+  readln) plus read_line, to_binary_string, elements,
+  array_matrix_to_list_matrix, find_first_of, second_of_pair,
+  is_palindromic, factorial and the post_event* builtins.  The remaining
+  deviations are inherent: first-occurrence words (the plain pool is
+  buffer words + the builtin pools + the imported exports — nothing to
+  complete from), map/record fields (data, not symbols) and prose (URLs,
+  filenames, emails in comments and strings).

@@ -64,8 +64,8 @@
     sat: ['acyclic','acyclic_d','all_different','all_different_except_0',
           'all_distinct','alldifferent_except_0','argument','eahc_sat',
           'element','element0','findall','handle_exception','hcp','path',
-          'path_d','scc','scc_d','solve','solve_all','solve_once',
-          'solve_once_aux','tree'],
+          'path_d','reset_store','scc','scc_d','solve','solve_all',
+          'solve_once','solve_once_aux','tree'],
     util: ['array_matrix_to_list','array_matrix_to_list_matrix',
            'chunks_of','columns','diagonal1','diagonal2','drop','drop_aux',
            'find','find_first_of','find_ignore_case','find_last_of',
@@ -81,7 +81,29 @@
          'read_file_codes','read_file_lines','read_file_terms',
          'read_file_tokens','read_int','read_line','read_number',
          'read_picat_token','read_real','read_term','readln','write',
-         'write_byte','write_char','write_char_code','writef','writeln']
+         'write_byte','write_char','write_char_code','writef','writeln'],
+    /* bp: the FFI bridge's Picat-level cpreds -- they live at the C
+       level (emu/parvm.c, the fann bridge, the satext bridge) and have
+       NO .pi source, so a source scan can never find them; the names
+       are the ones the pvm/fann/satext examples actually call
+       (exs/parallel/pvm, exs/nn/xor, lib2/satext.pi).  The `bp.` left
+       side is not an importable module, so this list joins the method
+       pool for it. */
+    bp: ['c_satext_last_status','c_satext_set_solver','c_satext_solve',
+         'c_wall_ms','picat_get_data_in_out','picat_getenv',
+         'pi_fann_create_standard','pi_fann_destroy',
+         'pi_fann_destroy_train','pi_fann_init_weights',
+         'pi_fann_length_train_data','pi_fann_read_train_from_file',
+         'pi_fann_run','pi_fann_save','pi_fann_save_train',
+         'pi_fann_set_activation_function_hidden',
+         'pi_fann_set_activation_function_output',
+         'pi_fann_set_activation_steepness_hidden',
+         'pi_fann_set_activation_steepness_output',
+         'pi_fann_set_bit_fail_limit','pi_fann_set_train_stop_function',
+         'pi_fann_set_training_algorithm','pi_fann_train_on_data',
+         'pi_get_data_in_out','pvm_claim','pvm_chunk','pvm_collect',
+         'pvm_delegate','pvm_fork','pvm_fork_lb','pvm_fork_rw',
+         'pvm_report','pvm_solution','pvm_worker_id']
   };
 
   /* the dot-callable predicates and functions: in Picat the dot is the
@@ -89,22 +111,29 @@
      side is not an imported module is an object, and the completion on
      its right comes from this pool of first-argument calls (grounded in
      the basic/util/io/fp head lists) */
-  var METHOD_POOL = ['abs','append','apply','arity','atom','atom_chars',
+  var METHOD_POOL = ['abs','append','apply','arity',
+    'array_matrix_to_list_matrix','atom','atom_chars',
     'atom_codes','avg','bind','call','callv','ceil','chr','comp','compose',
-    'copy_term','count_all','delete','delete_all','drop','find','find_all',
-    'findall','first','flatten','float','floor','fold','get','has_key',
+    'copy_term','count_all','delete','delete_all','drop','elements',
+    'factorial','find','find_all','find_first_of','findall','first',
+    'flatten','float','floor','fold','flush','get','has_key',
     'hash_code','head','heap_is_empty','heap_pop','heap_push','heap_size',
     'heap_to_list','heap_top','insert','insert_ordered','int','integer',
-    'join','keys','last','len','length','lowercase','map','map_to_list',
-    'max','member','membchk','min','mod','name','nextto','nth',
-    'number_chars','number_codes','once','permutation','prod','put','real',
+    'is_palindromic','join','keys','last','len','length','lowercase',
+    'map','map_to_list','max','member','membchk','min','mod','name','nextto',
+    'nl','nth','number_chars','number_codes','once','permutation',
+    'post_event','post_event_any','post_event_bound','post_event_dom',
+    'post_event_ins','print','printf','println','prod','put','read_line',
+    'readln','real',
     'reduce','rem','remove_dups','replace','reverse','round','second',
-    'select','size','slice','sort','sort_down','sort_down_remove_dups',
+    'second_of_pair','select','size','slice','sort','sort_down',
+    'sort_down_remove_dups',
     'sort_remove_dups','split','sqrt','strip','subsumes','sum','tail',
-    'take','to_array','to_atom','to_codes','to_float','to_fstring',
+    'take','to_array','to_atom','to_binary_string','to_codes','to_float','to_fstring',
     'to_hex_string','to_int','to_integer','to_list','to_lowercase',
     'to_number','to_oct_string','to_real','to_string','to_uppercase',
-    'transpose','uppercase','values','zip'];
+    'transpose','uppercase','values','write','writef',
+    'writeln','zip'];
 
     /* the importable modules: the compiled-in standard libs, the
        modules the buffer declares, and the .pi files the host's
@@ -155,7 +184,10 @@
     if (m) {
       if (mods && mods.indexOf(m[1]) >= 0)
         return { kind: 'qualified', mod: m[1] };
-      return { kind: 'method' };
+      /* the left atom rides along: a known non-importable module (bp,
+         the FFI bridge) has curated exports in MODULE_EXPORTS that join
+         the method pool for it */
+      return { kind: 'method', mod: m[1] };
     }
     /* a dot whose left side is not a bare atom: a computed object
        ("abc".split(",").le, A[1].fi) is still a method call */
@@ -180,6 +212,11 @@
         words[x] = 1;
       });
     } else if (ctx.kind === 'method') {
+      /* the left atom's curated exports (bp, the FFI bridge: its cpreds
+         have no .pi source) join the dot-callable pool */
+      if (ctx.mod && MODULE_EXPORTS[ctx.mod]) {
+        MODULE_EXPORTS[ctx.mod].forEach(function (x) { words[x] = 1; });
+      }
       METHOD_POOL.forEach(function (x) { words[x] = 1; });
     } else {
       while ((m = re.exec(text)) !== null) words[m[0]] = 1;
