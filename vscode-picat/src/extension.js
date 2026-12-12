@@ -157,6 +157,44 @@ function readModuleSource(p) {
   return null;
 }
 
+/* where a completed name is defined: the module's cached source path and
+   the line of its first definition clause.  The resolution follows the ?
+   help in the CLI line editor (helpline.c): a qualified name comes from
+   the module's own source, a plain name from the first of the buffer's
+   imported modules whose source defines the head.  null when nothing is
+   found (a language keyword, a buffer word). */
+function definitionOf(name, mod) {
+  if (!mod) return null;
+  const full = piSourceMap[mod + '.pi'];
+  if (!full) return null;
+  let src;
+  try { src = fs.readFileSync(full, 'utf8'); } catch (e) { return null; }
+  /* [ \t]* not \s*: the match must not cross a line (a blank line in
+     front of the clause would land the jump one line early) */
+  const m = new RegExp('^[ \\t]*' + name + '[ \\t]*[\\(=]', 'm').exec(src);
+  if (!m) return null;
+  return { path: full, line: src.slice(0, m.index).split('\n').length - 1 };
+}
+
+function jumpTarget(name, ctx, text, mods) {
+  if (ctx.kind === 'qualified') return definitionOf(name, ctx.mod);
+  if (ctx.kind === 'import') {
+    const full = piSourceMap[name + '.pi'];
+    return full ? { path: full, line: 0 } : null;
+  }
+  /* a method call: no unambiguous source (the METHOD_POOL heads are
+     compiled-in, bp's cpreds have no .pi file) */
+  if (ctx.kind !== 'plain') return null;
+  const ire = /^\s*import\s+([A-Za-z_]\w*)\s*\./gm;
+  let im;
+  while ((im = ire.exec(text))) {
+    if (mods.indexOf(im[1]) < 0) continue;
+    const loc = definitionOf(name, im[1]);
+    if (loc) return loc;
+  }
+  return null;
+}
+
 const complete = {
   provideCompletionItems(document, position) {
     if (!engine) return [];
@@ -171,8 +209,22 @@ const complete = {
       moduleNames: mods,
       readSource: readModuleSource
     });
-    return cands.map((name) => new vscode.CompletionItem(
-      name, vscode.CompletionItemKind.Function));
+    return cands.map((name) => {
+      const item = new vscode.CompletionItem(
+        name, vscode.CompletionItemKind.Function);
+      /* the jump to the source: VS Code runs the command after the item
+         is accepted, opening the module at its definition line */
+      const loc = jumpTarget(name, ctx, text, mods);
+      if (loc) {
+        item.command = {
+          command: 'vscode.open',
+          arguments: [vscode.Uri.file(loc.path),
+                      { selection: new vscode.Range(loc.line, 0, loc.line, 0) }],
+          title: 'jump to the source'
+        };
+      }
+      return item;
+    });
   }
 };
 

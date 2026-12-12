@@ -17,6 +17,7 @@ vendor/picat.js: $(DISTDIR)/picat.js
 
 test: all
 	node test/completion_test.js
+	node test/jump_test.js
 	node test/runner_test.js
 	node test/watches_test.js
 	node test/launch_test.js
