@@ -37,6 +37,11 @@
 #   rightfit -- the right-click autofit gesture: a fake right mouse
 #             click re-fits the view (the fit flag set, the pan/zoom
 #             reset, the far-out rect fills the frame)
+#   waitclick -- wait_click/0,2,3: a fake left click (XTest) binds its
+#             y-up position, a bounded wait with nothing queued times
+#             out with (-2, -2), a right-click is skipped and the left
+#             click that follows binds, the /0 form ends on a click,
+#             esc ends the wait with (-1, -1) and the quit flag
 #   plot     -- the high-level plotting: a 2x2 subplot figure (a sine
 #             line + scatter, a histogram, a bar chart) with the axes
 #             (grid, axis lines, tick labels), the labels and the
@@ -453,6 +458,28 @@ print(f"rightfit: the far-out rect fills the frame ok "
 PYRF
 if [ $? -ne 0 ]; then echo "FAIL: rightfit pixels"; exit 1; fi
 echo "ok: graphics rightfit (the right-click re-fits the view)"
+
+# wait_click: the blocking wait for a click/touch -- fake clicks
+# (XTest, the pointer warped to the spot first): the /2 form binds the
+# click's y-up position, a bounded wait with nothing queued times out
+# with (-2, -2), a right-click (the autofit gesture) is skipped and
+# the left click that follows binds, the /0 form ends on a click, and
+# esc ends the wait with (-1, -1) and the quit flag (the fixture
+# self-asserts all five)
+WC="$LOG/waitclick.log"
+rm -f "$WC"
+PICATPATH="$SRC/lib:$SRC/lib2" timeout 120 \
+    xvfb-run -a -s "-screen 0 1024x768x24" \
+    env __GLX_VENDOR_LIBRARY_NAME=mesa LIBGL_ALWAYS_SOFTWARE=1 \
+    "$PICAT" "$SRC/test/graphics_waitclick.pi" \
+    > "$WC" 2>&1
+RC=$?
+if [ $RC -ne 0 ] || ! grep -q "waitclick: OK" "$WC"; then
+    echo "FAIL: graphics waitclick (rc=$RC, see $WC)"
+    tail -5 "$WC"
+    exit 1
+fi
+echo "ok: graphics waitclick (the click binds its y-up position, the timeout, the right-click skip, the /0 form, esc)"
 
 # the high-level plotting: a 2x2 subplot figure -- a sine line + a
 # scatter (top-left, with a title/axis-labels/legend), a histogram

@@ -237,6 +237,18 @@
  *          keysym (esc/q -> -1, and the quit flag is set); the key is
  *          consumed; a resize is re-rendered live during the wait.
  *          THE one wait-for-key predicate of the library.
+ *   wait_click() / wait_click(X, Y) / wait_click(Ms, X, Y)
+ *       -- block until a click (or touch -- the browser backend's
+ *          pointer events cover touch and pen alike) arrives; the
+ *          /2,3 forms bind its position in window pixels, y up (the
+ *          coordinates the scene draws in), the /0 form discards it;
+ *          the click is consumed, from the same stream take_events
+ *          reads, so a click wait_click took does not also surface
+ *          there.  Right-click is the autofit gesture, not a click.
+ *          esc/q/close ends the wait with X = Y = -1 (the quit flag
+ *          is set); a bounded wait that times out binds X = Y = -2;
+ *          a resize is re-rendered live during the wait.  THE one
+ *          wait-for-click predicate.
  *   dump(File)              -- write the BACK buffer as a P6 PPM
  *                                   (call between draw and
  *                                   show; used by the pixel
@@ -1840,6 +1852,65 @@ wait_key(Ms) =>
     if Win2 != 0 then
         put(Win2, last_key, 0),
         put(get_global_map(), graphics_last_win, Win2)
+    end.
+
+% block until a click (or touch -- the webasm backend's pointer events
+% cover touch and pen alike) arrives and bind its position in window
+% pixels, y up (the coordinates the scene draws in).  The click is
+% consumed from the same stream take_events reads (the gl3d events
+% queue), so a click wait_click took does not also surface there; a
+% RIGHT-CLICK is the autofit gesture, not a click, and gl3d never
+% queues it.  esc/q/close ends the wait with X = Y = -1 (the quit flag
+% is set); a bounded wait that times out binds X = Y = -2.  A resize is
+% re-rendered live during the wait.  THE one wait-for-click predicate
+% of the library.
+wait_click() =>
+    wait_click(-1, _, _).
+
+wait_click(X, Y) =>
+    wait_click(-1, X, Y).
+
+wait_click(Ms, X, Y) =>
+    Win = window(),
+    mono_ms(T0),
+    Limit = cond(Ms < 0, 999999999999, Ms),
+    R = new_array(4),
+    R[1] := 0,                  % 0 waiting, 1 click, -1 quit, -2 timeout
+    R[2] := 0,
+    R[3] := 0,
+    R[4] := 0,
+    while (R[1] =:= 0, R[4] < Limit)
+        gl3d_poll(Win),
+        if gl3d_quit(Win) then
+            R[1] := 0 - 1
+        else
+            Es = Win.get(events, []),
+            if Es != [] then
+                R[1] := 1,
+                R[2] := Es[1].get(x),
+                R[3] := Es[1].get(y),
+                % consume the click: the head is taken, the rest of a
+                % burst (several clicks within one poll) stays queued
+                % for the next take_events/wait_click
+                put(Win, events, Es[2..Es.length])
+            end
+        end,
+        redraw_if_resized(Win),
+        mono_ms(T1),
+        R[4] := T1 - T0
+    end,
+    % the loop's updated copy is stored back first so nothing is lost
+    % (the queued tail, the quit flag, the resize state)
+    put(get_global_map(), graphics_last_win, Win),
+    if R[1] =:= 1 then
+        X = R[2],
+        Y = R[3]
+    elseif R[1] =:= 0 - 1 then
+        X = 0 - 1,
+        Y = 0 - 1
+    else
+        X = 0 - 2,
+        Y = 0 - 2
     end.
 
 % the resize redraw: if the size changed since the last render,

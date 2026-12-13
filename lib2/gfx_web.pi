@@ -2250,13 +2250,13 @@ camera_top(Win) =>
 
 % ---------- the wait family ----------
 %
-% wait/1 and wait_key/1 are the library's blocking waits, and in the
-% browser they are also the program's only way to hand control back to
-% the page: the bp.gfx_sleep in the loop is the Asyncify yield.  Both
-% drain the DOM events while they wait (gfx_poll), both end early on
-% esc/q (the quit flag), and both store the loop's updated window back --
-% the global map keeps a deep copy, so the mutations would otherwise be
-% lost.
+% wait/1, wait_key/1 and wait_click/2,3 are the library's blocking
+% waits, and in the browser they are also the program's only way to
+% hand control back to the page: the bp.gfx_sleep in the loop is the
+% Asyncify yield.  All of them drain the DOM events while they wait
+% (gfx_poll), all end early on esc/q (the quit flag), and all store the
+% loop's updated window back -- the global map keeps a deep copy, so
+% the mutations would otherwise be lost.
 
 % sleep up to Ms ms WHILE servicing the event loop; Ms < 0 waits until
 % esc/q ends it
@@ -2310,6 +2310,91 @@ gfx_wait_key(Win, Limit) =>
     % consume the key so the next wait waits for a NEW one
     put(Win, last_key, 0),
     put(get_global_map(), gfx_last_win, Win).
+
+% block until a click (or touch -- the page's pointer events cover
+% touch and pen alike, so a tap IS a click here) arrives and bind its
+% position in window pixels, y up (the scene coordinates).  The click
+% is consumed from the same stream take_events reads (the shared
+% take_clickseq baseline), so a click wait_click took does not also
+% surface there.  A RIGHT-CLICK is the autofit gesture, not a click:
+% the counter is consumed without reporting (native parity -- gl3d
+% never queues a right-click).  esc/q ends the wait with X = Y = -1
+% (the quit flag set); a bounded wait that times out binds X = Y = -2.
+% The /0 form discards the position (the wait_key/0 analogue).
+wait_click() =>
+    wait_click(0 - 1, _, _).
+
+wait_click(X, Y) =>
+    wait_click(0 - 1, X, Y).
+
+wait_click(Ms, X, Y) =>
+    Win = window(),
+    gfx_wait_click(Win, cond(Ms < 0, 999999999999, Ms * 1.0), X, Y),
+    gfx_store(Win).
+
+gfx_wait_click(Win, Limit, X, Y) =>
+    T0 = gfx_now(),
+    R = new_array(4),
+    R[1] := 0,
+    R[2] := 0,
+    R[3] := 0,
+    R[4] := 0,
+    while (R[1] =:= 0, R[4] < Limit)
+        gfx_poll(Win),
+        if gfx_quit(Win) then
+            R[1] := 0 - 1
+        else
+            gfx_click_check(Win, R)
+        end,
+        if R[1] =:= 0 then
+            gfx_yield(16)
+        end,
+        R[4] := gfx_now() - T0
+    end,
+    put(get_global_map(), gfx_last_win, Win),
+    if R[1] =:= 1 then
+        X = R[2],
+        Y = R[3]
+    elseif R[1] =:= 0 - 1 then
+        X = 0 - 1,
+        Y = 0 - 1
+    else
+        X = 0 - 2,
+        Y = 0 - 2
+    end.
+
+% the click check: read the page's snapshot and hand it to gfx_click_at
+% (the file read is browser-only, so a missing or short snapshot is
+% silently no click -- the gfx_take_safe pattern)
+gfx_click_check(Win, R) =>
+    catch( ( Ls = read_file_lines("/gfx_events"),
+             ( Ls.length >= 10 -> gfx_click_at(Win, Ls, R) ; true ) ),
+           _, true ).
+
+% the counter decides what is new, on the take_events baseline (the
+% shared take_clickseq/take_primed state, so the two consumers cannot
+% double-report the same click).  The FIRST check only primes: the
+% page's click counter persists across runs while a fresh interpreter
+% resets the Win, so a click left over from an earlier run would
+% otherwise look like one that just happened (the take_events
+% reasoning).  A right-click (button 3) is the autofit gesture, not a
+% click: the counter is consumed without reporting (native parity).
+gfx_click_at(Win, Ls, R) =>
+    CS = to_int(Ls[7]),
+    ( Win.get(take_primed, 0) =:= 0 ->
+          put(Win, take_primed, 1),
+          put(Win, take_clickseq, CS)
+    ; CS =:= Win.get(take_clickseq, 0) ->
+          true
+    ; to_int(Ls[8]) =:= 3 ->
+          put(Win, take_clickseq, CS)
+    ;
+          put(Win, take_clickseq, CS),
+          [SX, SY] = gfx_canvas_to_scene(Win, to_int(Ls[9]), to_int(Ls[10])),
+          R[1] := 1,
+          R[2] := SX,
+          R[3] := SY
+    ).
 
 % ---------- the fps report ----------
 

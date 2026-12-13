@@ -25,9 +25,13 @@
 #
 # This check drives gfx_take_at directly with a fabricated /gfx_events
 # snapshot, because the native interpreter cannot read / (the snapshot
-# only exists in the browser).  The end-to-end path -- a real click
-# reaching a running program -- belongs to the webasm/headless test
-# suite, as does dump/1,2 (the page renders the scene; there is no
+# only exists in the browser).  It drives gfx_click_at -- the click
+# check wait_click runs on the same baseline -- the same way: the first
+# check primes, a right-click (button 3) is skipped as the autofit
+# gesture, a left click reports the scene position, and the two
+# consumers cannot double-report one click.  The end-to-end path -- a
+# real click reaching a running program -- belongs to the webasm/headless
+# test suite, as does dump/1,2 (the page renders the scene; there is no
 # back buffer to read natively).
 #
 # Usage: bash test/gfx_events_check.sh   (PICAT=... to pick the interpreter)
@@ -46,6 +50,11 @@ import gfx_web.
 % clickBtn clickX clickY
 snap(Seq, CX, CY) = Ls =>
     Ls = ["10", "20", "0", "0", "0", "0", to_string(Seq), "1",
+          to_string(CX), to_string(CY)].
+
+% the same snapshot with an explicit button (1 left, 3 right)
+snap_b(Seq, CX, CY, Btn) = Ls =>
+    Ls = ["10", "20", "0", "0", "0", "0", to_string(Seq), to_string(Btn),
           to_string(CX), to_string(CY)].
 
 main =>
@@ -99,6 +108,31 @@ main =>
     E4 = gfx_take_at(P, snap(8, 100, 100)),
     println(["after=" ++ to_string(E4.length)]),
 
+    % --- wait_click's click check (gfx_click_at), on the SAME baseline
+    %     take_events reads: the first check only primes, an unchanged
+    %     counter reports nothing, a right-click (button 3) is the
+    %     autofit gesture and is skipped (the counter consumed, nothing
+    %     reported), and a left click reports the canvas point converted
+    %     to scene pixels into the state array R
+    Q = window(300, 200),
+    R = new_array(4),
+    R[1] := 0, R[2] := 0, R[3] := 0, R[4] := 0,
+    gfx_click_at(Q, snap_b(7, 100, 100, 1), R),
+    println(["wc_prime=" ++ to_string([R[1], Q.get(take_primed),
+                                       Q.get(take_clickseq)])]),
+    gfx_click_at(Q, snap_b(7, 100, 100, 1), R),
+    println(["wc_same=" ++ to_string(R[1])]),
+    gfx_click_at(Q, snap_b(8, 100, 100, 3), R),
+    println(["wc_right=" ++ to_string([R[1], Q.get(take_clickseq)])]),
+    gfx_click_at(Q, snap_b(9, 100, 100, 1), R),
+    println(["wc_left=" ++ to_string([R[1],
+                                      round(R[2] * 1000) / 1000,
+                                      round(R[3] * 1000) / 1000])]),
+    % the baseline is shared: take_events on the same window sees the
+    % counter wait_click consumed and stays quiet until the next click
+    E5 = gfx_take_at(Q, snap(9, 100, 100)),
+    println(["wc_shared=" ++ to_string(E5.length)]),
+
     % --- take_events with no window is an empty list, not an error
     winclose(),
     println(["no_window=" ++ to_string(take_events().length)]),
@@ -133,6 +167,11 @@ chk "same_seq=0"        "an unchanged click counter reports nothing"
 chk "new_seq=[1,click]"    "a new click counter reports one click event"
 chk "click_xy=[46.875,165.625]" "the click is reported in window pixels, converted back from the canvas"
 chk "after=0"             "the counter moves on, so the same snapshot is quiet again"
+chk "wc_prime=[0,1,7]"    "wait_click's first check only primes (the shared baseline)"
+chk "wc_same=0"           "an unchanged counter reports no click"
+chk "wc_right=[0,8]"      "a right-click is the autofit gesture: skipped, the counter consumed"
+chk "wc_left=[1,46.875,165.625]" "a left click reports the scene position into the state array"
+chk "wc_shared=0"         "the baseline is shared with take_events: the consumed click is not re-reported"
 chk "no_window=0"         "take_events/0 with no window is an empty list"
 chk "survived_no_window_dump" "dump/1 with no window is a no-op"
 

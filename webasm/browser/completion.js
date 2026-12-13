@@ -47,7 +47,7 @@
                'draw','dump','examination','examine2d','fps_report',
                'item','line','matrix','mesh','plot','plot3d','plot_push',
                'plot_update','poll','quit','rect','setz','show',
-               'take_events','text','wait','wait_key','width','window',
+                'take_events','text','wait','wait_click','wait_key','width','window',
                'winclose','winexists','winsize'],
     cp: ['acyclic','acyclic_d','all_different','all_different_except_0',
          'all_different_except_0_aux','all_distinct','alldifferent_except_0',

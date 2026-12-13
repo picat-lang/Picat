@@ -30,8 +30,9 @@ The design replaces the per-library window bookkeeping of
   one-shot). A window resize re-renders the same scene with the new
   geometry: the ortho box is rebuilt from the current size, the plot
   re-strips per pixel column, the matrix re-grids. The redraw fires
-  inside `wait`/`wait_key`, so a resize is followed live.
+  inside `wait`/`wait_key`/`wait_click`, so a resize is followed live.
 - **ONE wait-for-key** — `wait_key`, not one per library.
+- **ONE wait-for-click** — `wait_click`, not one per library.
 
 **Definitions**
 
@@ -185,6 +186,17 @@ loop mutates and shows):**
   quit flag is set); the key is consumed so the next wait waits for a
   NEW key; a resize is re-rendered live during the wait. THE one
   wait-for-key predicate of the library.
+- `wait_click()` / `wait_click(X, Y)` / `wait_click(Ms, X, Y)` —
+  block until a click (or touch — the browser backend's pointer
+  events cover touch and pen alike) arrives; the /2 and /3 forms bind
+  its position in window pixels, y up (the coordinates the scene
+  draws in), the /0 form discards it. The click is consumed, from
+  the same stream `take_events` reads, so a click `wait_click` took
+  does not also surface there. Right-click is the autofit gesture,
+  not a click. esc/q/close ends the wait with X = Y = -1 (the quit
+  flag is set); a bounded wait that times out binds X = Y = -2; a
+  resize is re-rendered live during the wait. THE one wait-for-click
+  predicate of the library.
 - `dump(File)` — write the BACK buffer as a P6 PPM (call between
   `draw` and `show`; used by the pixel checks).
 - `fps() = Fps` / `fps_report([Name])` — the current frame

@@ -1674,6 +1674,100 @@ def main():
               + " canvas=" + canv + " /gfx_events=" + str(ev))
         page.evaluate("window.gfxShow(false)")
 
+        print("gfxwaitclick:")
+        # wait_click/2, end to end: a program blocked in wait_click, and
+        # a REAL TOUCH TAP on the canvas ending it -- the page's pointer
+        # events make a tap a click (gftouch proves the tap -> clickSeq
+        # path), and wait_click diffs the same click counter take_events
+        # reads, converting the canvas pixels back into window pixels
+        # (the same mapping check as gfxclick)
+        page.click("#mode-src")
+        page.fill("#argsbox", "")
+        page.fill("#editor",
+                  "import graphics.\n"
+                  "main =>\n"
+                  "    Win = window(300, 200),\n"
+                  "    color(40, 40, 50),\n"
+                  "    clearwindow(Win),\n"
+                  "    B = mesh(Win, 'disc', 1.0),\n"
+                  "    It = item(Win, B, 150.0, 100.0, 0.0, 40.0),\n"
+                  "    wait_click(X, Y),\n"
+                  "    put(It, x, X),\n"
+                  "    put(It, y, Y),\n"
+                  "    show(Win),\n"
+                  "    println([\"wc \" ++ to_string(round(X))"
+                  " ++ \" \" ++ to_string(round(Y))]),\n"
+                  "    winclose(Win).\n")
+        page.click("#run")
+        page.evaluate("window.gfxShow(true)")
+        # let the wasm compile and wait_click reach its first check
+        page.wait_for_timeout(1200)
+        box = page.evaluate(
+            """() => { var r = document.getElementById('gfx-canvas')
+                   .getBoundingClientRect();
+               return [r.x + r.width / 2, r.y + r.height / 2]; }""")
+        cx, cy = box
+        client = page.context.new_cdp_session(page)
+        # TAP REPEATEDLY, not once (the gfxclick reasoning): the wasm
+        # has to compile the program before wait_click's first check
+        # runs, and that check primes the click baseline -- a tap that
+        # lands during compilation is absorbed and never reported.
+        # Tapping through the whole run guarantees one lands after the
+        # program is waiting (the program stops as soon as it sees a
+        # click, so the extras are harmless)
+        for _ in range(20):
+            client.send("Input.dispatchTouchEvent",
+                        {"type": "touchStart",
+                         "touchPoints": [{"x": cx, "y": cy}]})
+            page.wait_for_timeout(60)
+            client.send("Input.dispatchTouchEvent",
+                        {"type": "touchEnd", "touchPoints": []})
+            page.wait_for_timeout(250)
+        went_idle = True
+        try:
+            page.wait_for_function(
+                "document.getElementById('state').textContent"
+                ".includes('idle — last run ok')", timeout=180000)
+        except Exception:
+            went_idle = False
+            st = page.text_content("#state")
+            tm = page.text_content("#terminal")
+            print("  gfxwaitclick: the run never went idle; state="
+                  + str(st) + " terminal=" + str(tm[-400:]))
+        term = page.text_content("#terminal")
+        check("a real TOUCH TAP ended wait_click in the running program",
+              went_idle and "wc " in term, "terminal=" + term[-300:])
+        if went_idle:
+            # the position, checked against the mapping computed HERE
+            # rather than against a hardcoded number (the gfxclick
+            # reasoning)
+            import re as _re3
+            m = _re3.search(r"wc (-?\d+) (-?\d+)", term)
+            got = (float(m.group(1)), float(m.group(2))) if m else (0.0, 0.0)
+            ev = page.evaluate(
+                "(function () { try { return M.FS.readFile('/gfx_events',"
+                "{encoding: 'utf8'}).trim().split('\\n'); } catch (e) { "
+                "return []; } })()")
+            canv = page.evaluate(
+                "(function () { try { return M.FS.readFile('/gfx_canvas',"
+                "{encoding: 'utf8'}).trim(); } catch (e) { return ''; } })()")
+            want = None
+            try:
+                cw, ch = [float(v) for v in canv.split()]
+                s = min(cw / 300.0, ch / 200.0)
+                ox = (cw - 300.0 * s) / 2.0
+                oy = (ch - 200.0 * s) / 2.0
+                want = ((float(ev[8]) - ox) / s,
+                        200.0 - (float(ev[9]) - oy) / s)
+            except Exception:
+                pass
+            check("wait_click bound the tap's window-pixel position",
+                  want is not None and abs(got[0] - want[0]) <= 1.0
+                  and abs(got[1] - want[1]) <= 1.0,
+                  "got=" + str(got) + " want=" + str(want)
+                  + " canvas=" + canv + " /gfx_events=" + str(ev))
+        page.evaluate("window.gfxShow(false)")
+
         print("gfxstrip:")
         # the streaming plot subsystem, end to end: plot()/1 draws a live
         # strip chart, and the library decimates the samples to one
@@ -2930,6 +3024,7 @@ def main():
     print("PASS: page test (boot/autosave/killyank/input editor/input file/"
           "open/tabcomp/keys/nopol/gfxrender/gfxpane/gfxweb/gfxexamine/"
           "gfxplot3d/gfxplot3dc/gfx3dsphere/gfxmesh/gfxloop/gxfdmp/gfxclick/"
+          "gfxwaitclick/"
           "gfxmatrix/gfxstrip/gfxmods/knight/balls/chirp/watch/matshow/tour/"
           "modcomp/methodcomp/runswitch/viewtabs/plot3ddemo/cubeballsdemo/"
           "stoprun/gfxexamples/gftouch/gfbare)")

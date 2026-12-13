@@ -1,0 +1,94 @@
+%% graphics_waitclick.pi -- a test fixture for wait_click/0,2,3 (the
+%% unified graphics library): fakes mouse clicks with the XTest
+%% extension (queued in the X server; the wait's first poll drains
+%% them) and self-asserts that wait_click:
+%%   - binds the click's position in window pixels, y up (the click at
+%%     window (100, 300) in a 600x400 window comes back as (100, 100)),
+%%   - a bounded wait with no click queued times out and binds X = Y
+%%     = -2,
+%%   - skips a right-click (the autofit gesture, never a click event)
+%%     and binds the LEFT click that follows it,
+%%   - the /0 form ends on a click (the position discarded),
+%%   - ends on esc with X = Y = -1 (the quit flag set).
+%%
+%% Run from the repo root (headless under xvfb-run):
+%%     PICATPATH=lib:lib2 emu/picat test/graphics_waitclick.pi
+
+module graphics_waitclick.
+
+import graphics.
+import so.
+
+main =>
+    _ = window(600, 400, "waitclick"),
+    show(),
+    so_open("libXtst.so.6", Xtst),
+    so_sym(Xtst, "XTestFakeMotionEvent", FMotion),
+    so_sym(Xtst, "XTestFakeButtonEvent", FButton),
+    so_sym(Xtst, "XTestFakeKeyEvent", FKey),
+    Dpy = winexists().get(dpy),
+
+    % --- 1. a left click (button 1) at window (100, 300): the press+
+    % release pair with no drag between them is the click; the y is
+    % flipped to y-up, so the wait binds (100, 400-300) = (100, 100).
+    % The pointer is warped to the spot first (XTestFakeMotionEvent):
+    % a fake button event lands where the POINTER is, not where its
+    % x/y arguments say (the same dance graphics_examine2d.pi does)
+    so_call(int, FMotion, [$p(Dpy), $i(0), $i(100), $i(300), $i(0)], _),
+    so_call(int, FButton, [$p(Dpy), $i(1), $i(1), $i(100), $i(300), $i(0)], _),
+    so_call(int, FButton, [$p(Dpy), $i(1), $i(0), $i(100), $i(300), $i(0)], _),
+    wait_click(X, Y),
+    (X =:= 100, Y =:= 100 ->
+        println("waitclick: the click bound its y-up position (100, 100)")
+    ;
+        printf("FAIL: wait_click bound (%w, %w), expected (100, 100)\n", X, Y),
+        throw(abort)),
+
+    % --- 2. a bounded wait with nothing queued: the timeout binds
+    % (-2, -2) and the quit flag stays clear
+    wait_click(300, X2, Y2),
+    (X2 =:= 0 - 2, Y2 =:= 0 - 2, not quit() ->
+        println("waitclick: the bounded wait timed out with (-2, -2)")
+    ;
+        printf("FAIL: the timeout bound (%w, %w), expected (-2, -2) and no quit\n",
+               X2, Y2),
+        throw(abort)),
+
+    % --- 3. a right-click (button 3) is the autofit gesture, not a
+    % click: it is skipped, and the LEFT click that follows it at
+    % window (200, 100) is the one bound -- y-up (200, 300)
+    so_call(int, FMotion, [$p(Dpy), $i(0), $i(500), $i(100), $i(0)], _),
+    so_call(int, FButton, [$p(Dpy), $i(3), $i(1), $i(500), $i(100), $i(0)], _),
+    so_call(int, FButton, [$p(Dpy), $i(3), $i(0), $i(500), $i(100), $i(0)], _),
+    so_call(int, FMotion, [$p(Dpy), $i(0), $i(200), $i(100), $i(0)], _),
+    so_call(int, FButton, [$p(Dpy), $i(1), $i(1), $i(200), $i(100), $i(0)], _),
+    so_call(int, FButton, [$p(Dpy), $i(1), $i(0), $i(200), $i(100), $i(0)], _),
+    wait_click(X3, Y3),
+    (X3 =:= 200, Y3 =:= 300 ->
+        println("waitclick: the right-click was skipped, the left click bound (200, 300)")
+    ;
+        printf("FAIL: after the right-click wait_click bound (%w, %w), expected (200, 300)\n",
+               X3, Y3),
+        throw(abort)),
+
+    % --- 4. the /0 form: a click at window (400, 200) ends the wait
+    % (the position is discarded -- the wait_key/0 analogue)
+    so_call(int, FMotion, [$p(Dpy), $i(0), $i(400), $i(200), $i(0)], _),
+    so_call(int, FButton, [$p(Dpy), $i(1), $i(1), $i(400), $i(200), $i(0)], _),
+    so_call(int, FButton, [$p(Dpy), $i(1), $i(0), $i(400), $i(200), $i(0)], _),
+    wait_click(),
+    println("waitclick: the /0 form ended on the click (position discarded)"),
+
+    % --- 5. esc ends the wait with (-1, -1) and the quit flag set
+    % (keycode 9 is esc under the test X server)
+    so_call(int, FKey, [$p(Dpy), $i(9), $i(1), $i(0)], _),
+    wait_click(X4, Y4),
+    (X4 =:= 0 - 1, Y4 =:= 0 - 1, quit() ->
+        println("waitclick: esc ended the wait with (-1, -1) and the quit flag")
+    ;
+        printf("FAIL: esc bound (%w, %w), expected (-1, -1) with the quit flag\n",
+               X4, Y4),
+        throw(abort)),
+
+    winclose(),
+    println("waitclick: OK").
