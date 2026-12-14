@@ -12,6 +12,13 @@
 //   run_ms          the run itself (file write + browser_rerun)
 // Output goes to node's stdout/stderr as usual; exit status 0 iff the
 // run ended with status 1 (rc=1 means "ran to a successful end").
+// A program that YIELDS (wait/wait_key/wait_click, examine2d, any
+// frame loop -- everything calling bp.gfx_sleep) makes the
+// browser_rerun ccall return a Promise (Asyncify); it is awaited, and
+// the suspend resumes on node's own event loop (emscripten implements
+// emscripten_sleep as a setTimeout-backed Promise), so run_ms covers
+// the whole run including the yields.  Without the await the runner
+// read the Promise as the rc and exited before the first yield.
 'use strict';
 const fs = require('fs');
 const path = require('path');
@@ -27,7 +34,7 @@ const PicatWasm = require(path.join(ROOT, 'dist', 'picat.js'));
 PicatWasm({
   print: (s) => { process.stdout.write(s + '\n'); },
   printErr: (s) => { process.stderr.write(s + '\n'); },
-}).then((M) => {
+}).then(async (M) => {
   const instantiate_ms = Date.now() - t0;
   M.FS.writeFile('/user_code.pi',
     fs.readFileSync(file, 'utf8')
@@ -46,8 +53,10 @@ flushTty(M);
   const r0 = Date.now();
   let rc = -1, failed = false;
   // PI_ARGS carries the rest of the command line (e.g. "-g goal2(2)"),
-  // exactly like the page's arguments box
-  try { rc = M.ccall('browser_rerun', 'number', ['string'],
+  // exactly like the page's arguments box.  A yielding program makes
+  // the ccall return a Promise (Asyncify): await it (the page's doRun
+  // awaits it the same way); a synchronous program resolves at once
+  try { rc = await M.ccall('browser_rerun', 'number', ['string'],
                      [process.env.PI_ARGS || '']); }
   catch (e) { failed = true; }
   flushTty(M);

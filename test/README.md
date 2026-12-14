@@ -140,6 +140,17 @@ transparency sweeps: no `RC-DIFFERS` and no `OUTPUT-DIFFERS`).
 - `webasm/headless/run_pi.js <example.pi>` — one-shot runner: boots a
   fresh interpreter module (like a page load) and runs one `.pi` file
   under node, with timing.
+- [wasm_yield_check.sh](wasm_yield_check.sh) — the node wasm runners
+  (`vscode-picat/src/runner-wasm.js`, the extension's wasm runtime,
+  and `run_pi.js`) drive Asyncify yields: a program that waits
+  (`wait`/`wait_key`/`wait_click`, frame loops — anything calling
+  `bp.gfx_sleep`) makes the `browser_rerun` ccall return a Promise,
+  which the runners await (the page's `doRun` does the same); node's
+  event loop pumps the `setTimeout`-backed resume.  The check runs
+  four bounded yielding programs through BOTH runners and asserts the
+  run completed and the elapsed time covers the sleeps (before the
+  await the runners died with `ERR_INVALID_ARG_TYPE` /
+  `rc=[object Promise]`, so no waiting program could run headless).
 - [webasm/headless/compare.py](../webasm/headless/compare.py) — drives all 100 packed examples on both
   the native build ([emu/picat](../emu/picat)) and the wasm build, prints the
   comparison and dumps a CSV ([webasm/headless/results.csv](../webasm/headless/results.csv)).
@@ -161,6 +172,7 @@ or the comparison tests a stale `dist/`.
 | the animation libraries ([lib2/anim2d.pi](../lib2/anim2d.pi), [lib2/gl3d.pi](../lib2/gl3d.pi), [lib2/plot2d.pi](../lib2/plot2d.pi)) or their examples | [test/animation_check.sh](animation_check.sh), [test/animation_cube_check.sh](animation_cube_check.sh), [test/watch_check.sh](watch_check.sh), [test/plot2d_check.sh](plot2d_check.sh), [test/knight_tour_check.sh](knight_tour_check.sh) |
 | any other C change (`emu/*.c`) | [exs/deviation_check.sh](../exs/deviation_check.sh), [webasm/headless/compare.py](../webasm/headless/compare.py) (after rebuilding `dist/`) |
 | shell tools ([tools/](../tools)) | [tools/test_picat_run.sh](../tools/test_picat_run.sh) |
+| the node wasm runners ([vscode-picat/src/runner-wasm.js](../vscode-picat/src/runner-wasm.js), [webasm/headless/run_pi.js](../webasm/headless/run_pi.js)) | [test/wasm_yield_check.sh](wasm_yield_check.sh) (the Asyncify yield pump through both runners) |
 
 ## 5. Verification probes in this folder
 

@@ -5,11 +5,22 @@
    retargeted to match, since the file is /user_code.pi), the runtime
    boots against /lib2, and browser_rerun executes it with the
    native-style command line; output flows through the print callbacks,
-   and a tty fsync drains the last partial line.  Arguments that name
-   existing files are written into the emulated FS under their
-   basename, so a program can read them with the regular Picat file
-   predicates (the playground's input.txt flow).
-   Usage: node runner-wasm.js <distDir> <file.pi> [args...] */
+    and a tty fsync drains the last partial line.  Arguments that name
+    existing files are written into the emulated FS under their
+    basename, so a program can read them with the regular Picat file
+    predicates (the playground's input.txt flow).
+
+    A program that YIELDS (wait/wait_key/wait_click, examine2d, any
+    frame loop -- everything that calls bp.gfx_sleep) makes the
+    browser_rerun ccall return a Promise that resolves when the run
+    finishes, so it is awaited (the page's doRun does the same).  The
+    suspend resumes on node's own event loop: emscripten implements
+    emscripten_sleep as a setTimeout-backed Promise, so nothing
+    browser-specific pumps it.  Without the await the runner read the
+    Promise as the exit code and died with ERR_INVALID_ARG_TYPE.  An
+    unbounded wait (wait(-1), wait_key()) therefore runs until the
+    child is stopped, exactly as in the browser.
+    Usage: node runner-wasm.js <distDir> <file.pi> [args...] */
 'use strict';
 
 const fs = require('fs');
@@ -36,7 +47,7 @@ createPicat({
   locateFile: function (f) { return path.join(distDir, f); },
   print: function (s) { process.stdout.write(s + '\n'); },
   printErr: function (s) { process.stderr.write(s + '\n'); }
-}).then(function (M) {
+}).then(async function (M) {
   flush(M);
   /* the module name must match the file name, and the file is always
      /user_code.pi: retarget an existing module line (a module line is
@@ -57,10 +68,14 @@ createPicat({
   });
   M.ccall('browser_boot', 'null', ['string'], ['/lib2']);
   flush(M);
-  /* browser_rerun tokenizes the native-style command line and runs */
+  /* browser_rerun tokenizes the native-style command line and runs.
+     A yielding program makes this ccall return a Promise (Asyncify):
+     await it -- a synchronous program resolves immediately (the ccall
+     returns the number), a yielding one settles when the run ends
+     (the page's doRun awaits it the same way) */
   let rc = -1, threw = false;
   try {
-    rc = M.ccall('browser_rerun', 'number', ['string'], [args.join(' ')]);
+    rc = await M.ccall('browser_rerun', 'number', ['string'], [args.join(' ')]);
     flush(M);
   } catch (e) {
     /* picat calls exit(1) on an uncaught error; NO_EXIT_RUNTIME keeps
