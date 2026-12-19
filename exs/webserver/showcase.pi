@@ -42,28 +42,25 @@ import util.
 route(get, home,            page).
 route(get, ["api", "solve"], solve_api).
 
-page(Req, [], Resp) =>
-    Html = template("templates/showcase.html",
-                    new_map([title     = "N-Queens, animated",
-                             tagline   = "a Picat CP solver behind a mustache template",
-                             engine    = "lib2/webserver + lib2/mustache + the picat cp",
-                             default_n = 8,
-                             max_n     = 12])),
-    Resp = $html(Html).
+page(Req, []) =
+    html(template("templates/showcase.html",
+                  new_map([title     = "N-Queens, animated",
+                           tagline   = "a Picat CP solver behind a mustache template",
+                           engine    = "lib2/webserver + lib2/mustache + the picat cp",
+                           default_n = 8,
+                           max_n     = 12]))).
 
-solve_api(Req, ["api", "solve"], Resp) =>
+solve_api(Req, ["api", "solve"]) = R =>
     Q = Req.get(query),
     catch(N = to_integer(Q.get("n", "8")), _E, N = 0),
     (N >= 1, N =< 12 ->
-        mono_ms(T0),
-        Sols = solve_all(N),
-        mono_ms(T1),
-        J = new_map([n = N, ms = T1 - T0, count = Sols.length,
-                     solutions = Sols]),
-        Resp = $json(J)
-    ;
-        E = new_map([error = "n must be an integer 1..12"]),
-        Resp = $status(400, $json(E))
+         mono_ms(T0),
+         Sols = solve_all(N),
+         mono_ms(T1),
+         R = json(new_map([n = N, ms = T1 - T0, count = Sols.length,
+                           solutions = Sols]))
+     ;
+         R = status(400, json(new_map([error = "n must be an integer 1..12"])))
     ).
 
 % N queens on an NxN board; Qs[I] = the column of the queen in row I.

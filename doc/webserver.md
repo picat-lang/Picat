@@ -22,9 +22,8 @@ Six user-facing constructs carry everything:
 | construct | what it is |
 |---|---|
 | `route(M, Pattern, Handler).` | a routing-table **fact** |
-| `Handler(Req, Path, Resp)` | a handler **rule** (pure over terms) |
-| `Req` / `Resp` | a request **map** / a response **term** |
-| `$html` `$text` `$json` `$redirect` `$status` | response **constructors** |
+| `Handler(Req, Path) = Term` | a handler **function** (pure over terms) |
+| `Req` / `html` `text` `json` `redirect` `status` | a request **map** / response **constructors** |
 | `el/2,3` `raw/1` `esc/1` `attrs/1` | markup **helpers** (the default style) |
 | `web_serve(Port)` | the one-command **start** |
 
@@ -44,21 +43,17 @@ route(get, home,          home_page).       % the root "/"
 route(get, ["hello", Who], greet).          % a variable segment = wildcard
 route(post, ["echo"],     echo).
 
-% The handler's middle argument IS the request path as a segment list --
-% restate the route pattern in the head and the variables bind.
-home_page(Req, [], Resp) =>
-    Body = el("body",
-              [ el("h1", ["Hello, world"]),
-                el("p", [class = "lead"], ["A tiny Picat web app."]) ]),
-    Resp = $html(Body).
+% A handler is a FUNCTION Handler(Req, Path) = ResponseTerm: the middle
+% argument IS the request path as a segment list -- restate the route
+% pattern in the head and the variables bind.
+home_page(Req, []) =
+    html(el("body",
+            [ el("h1", ["Hello, world"]),
+              el("p", [class = "lead"], ["A tiny Picat web app."]) ])).
 
-greet(Req, ["hello", Who], Resp) =>
-    Body = el("h1", ["Hi, " ++ Who ++ "!"]),  % el args evaluate; $-terms don't
-    Resp = $html(Body).
+greet(Req, ["hello", Who]) = html(el("h1", ["Hi, ", Who, "!"])).
 
-echo(Req, ["echo"], Resp) =>
-    B = Req.get(body),                      % the parsed POST body
-    Resp = $json(B).
+echo(Req, ["echo"]) = json(Req.get(body)).  % the parsed POST body
 
 main => web_serve(8080).
 ```
@@ -99,15 +94,18 @@ route(get,  ["solve", "queens"], solve_queens).
   one segment.  The captured value arrives as a plain string — there is no
   magic coercion, and the handler converts with `to_integer` when it needs a
   number.
-* **Handler** — an atom naming a predicate `Handler(Req, Path, Resp)`, or a
-  lambda `[Req, Path] -> ResponseTerm`.  `Path` is the request path as a
+* **Handler** — an atom naming a **function** `Handler(Req, Path) = ResponseTerm`
+  or a **predicate** `Handler(Req, Path, Resp)` — both work (the library tries
+  the predicate first, then the function) — or a lambda
+  `[Req, Path] -> ResponseTerm`.  `Path` is the request path as a
   **list of segment strings** (`[]` for the root) — the same list as
   `Req.get(path)`.  Put the route pattern in the handler **head** and the
   variables bind; there is no `Req.get(path)` destructuring:
 
 ```picat
-show_todo(Req, ["todo", Id], Resp) =>      % the pattern lives in the head
-    ...                                    % Id is bound here
+show_todo(Req, ["todo", Id]) = json(todo_by(Id, ...)).
+                                     % the pattern lives in the head:
+                                     % Id is bound here
 ```
 
 Dispatch walks the route facts **in declaration order** and the first match
@@ -132,29 +130,30 @@ error mapping:
 
 ## Handlers
 
-A handler is a rule `Handler(Req, Path, Resp)`.  It reads the `Req` map, can
-pattern-match the `Path` argument, and builds a `Resp` term.  Handlers are
-**pure over terms** — they take a request map and return a response, with no
-socket in sight — which is what makes them unit-testable without starting a
-server (see [Testing](#testing)).
+A handler is a **function** `Handler(Req, Path) = ResponseTerm`.  It reads the
+`Req` map, pattern-matches the `Path` argument, and returns a response term.
+(The 3-argument predicate form `Handler(Req, Path, Resp)` also works — the
+library tries the predicate first, then the function, so both coexist; the
+function form is the recommended one.)  Handlers are **pure over terms** — they
+take a request map and return a response, with no socket in sight — which is
+what makes them unit-testable without starting a server (see
+[Testing](#testing)).
 
 Read everything else from the map:
 
 ```picat
-solve_queens(Req, ["queens"], Resp) =>
+solve_queens(Req, ["queens"]) = json(new_map([n = N, solution = Sol])) =>
     Q = Req.get(query),                     % the ?a=b&c=d map (string values)
     Ns = Q.get("n", "8"),
     N = to_integer(Ns),
-    Sol = queens_solution(N),
-    J = new_map([n = N, solution = Sol]),
-    Resp = $json(J).
+    Sol = queens_solution(N).
 ```
 
-### Bind before you build
+### The `$`-forms store unevaluated terms
 
-The one rule that bites: **a function call or expression inside a
-`$`-structure argument is stored unevaluated**, as a term.  So these are wrong —
-`$html` receives the *expression*, not its value:
+The one rule that bites — and only when you use the `$`-forms: **a function
+call or expression inside a `$`-structure argument is stored unevaluated**, as
+a term.  So these are wrong — `$html` receives the *expression*, not its value:
 
 ```picat
 Resp = $html(el("h1", [Name])).     % WRONG: carries the el(...) term, not markup
@@ -172,9 +171,17 @@ Page = el("h1", [Name]),            % bind Page to the raw(...) markup
 Resp = $html(Page).                 % correct
 ```
 
-The same applies to `$json(V)` — compute `V`, then wrap it.  (This is a
-general Picat property of `$`-structures in expression position, not specific
-to this library.)
+**The constructor functions have no such rule** — a function call evaluates its
+arguments, so the easy form is one line with no binding dance:
+
+```picat
+Resp = html(el("h1", [Name])).      % correct: the constructor evaluates
+```
+
+Prefer the constructors (`html`, `text`, `json`, `redirect`, `status`) and keep
+the `$`-forms for when you already hold the finished value.  (The unevaluated
+`$`-argument is a general Picat property of `$`-structures in expression
+position, not specific to this library.)
 
 ---
 
@@ -206,23 +213,29 @@ Build a response as a term and bind it to `Resp`:
 
 | term | status / content-type |
 |---|---|
-| `$html(B)` | `200`, `text/html` — `B` is a prebuilt string (sent **verbatim**), `raw(...)` markup from `el/3` (unwrapped automatically), or a LIST/ARRAY of pieces (joined by the library like `el` kids) |
-| `$text(B)` | `200`, `text/plain` — `B` is a string or a LIST/ARRAY of pieces (joined by the library; numbers/atoms converted at the leaf) |
-| `$json(V)` | `200`, `application/json` (serialized by `jsonx`) |
-| `$redirect(URL)` | `302` + `Location: URL` |
-| `$status(Code, Term)` | `Code` + `Term` serialized by the rules above |
+Build a response with a **constructor function** — `html(B)`, `text(B)`,
+`json(V)`, `redirect(U)`, `status(Code, T)`.  A function call evaluates its
+arguments, so these are the easy form (no binding dance — see
+[Handlers](#handlers)); each returns the matching `$`-term, which is what the
+serializer dispatches on:
+
+| constructor (and its `$`-form) | status / content-type |
+|---|---|
+| `html(B)` / `$html(B)` | `200`, `text/html` — `B` is a prebuilt string (sent **verbatim**), `raw(...)` markup from `el/3` (unwrapped automatically), or a LIST/ARRAY of pieces (joined by the library like `el` kids) |
+| `text(B)` / `$text(B)` | `200`, `text/plain` — `B` is a string or a LIST/ARRAY of pieces (joined by the library; numbers/atoms converted at the leaf) |
+| `json(V)` / `$json(V)` | `200`, `application/json` (serialized by `jsonx`) |
+| `redirect(U)` / `$redirect(U)` | `302` + `Location: U` |
+| `status(Code, T)` / `$status(Code, Term)` | `Code` + `Term` serialized by the rules above |
 
 To signal an error from anywhere in a handler, throw the term
 `$http_error(Code, Msg)`; the per-connection catch turns it into a status page:
 
 ```picat
-create_todo(Req, Resp) =>
-    F = Req.get(body),
-    Title = F.get("title", ""),
+create_todo(Req) = R =>
+    Title = Req.get(body).get("title", ""),
     ( Title == "" -> throw($http_error(400, "title required")) ; true ),
     Id = next_id(),
-    J = new_map([id = Id]),
-    Resp = $status(201, $json(J)).
+    R = status(201, json(new_map([id = Id]))).
 ```
 
 ---
@@ -283,13 +296,12 @@ templates/page.html:
 ```
 
 ```picat
-list_todos(Req, [], Resp) =>
+list_todos(Req, []) = R =>
     Todos = todos_all(),
-    Html = template("templates/page.html",
-                    new_map([title = "Todos",
-                             nav = read_file_chars("templates/nav.html"),
-                             todos = [todo_card(T) : T in Todos]])),
-    Resp = $html(Html).
+    R = html(template("templates/page.html",
+                      new_map([title = "Todos",
+                               nav = read_file_chars("templates/nav.html"),
+                               todos = [todo_card(T) : T in Todos]]))).
 ```
 
 `template(Path, Data)` reads the file and renders it; `template_str(Tpl, Data)`
@@ -347,12 +359,11 @@ whole run — the Picat analogue of ColdFusion's `application` scope.  Use it fo
 shared state (a todo list, a counter, a cache):
 
 ```picat
-bump_counter(Req, Resp) =>
+bump_counter(Req) = R =>
     App = Req.get(app),
     N = App.get(count, 0) + 1,
     App.put(count, N),
-    J = new_map([count = N]),
-    Resp = $json(J).
+    R = json(new_map([count = N])).
 ```
 
 Because the VM is single-threaded, shared app state needs **no locks**.
@@ -396,9 +407,10 @@ Handlers being pure over terms gives two clean test phases (both shipped):
 
 * **Unit** (`test/webserver_check.sh`) — call handlers and `dispatch/2` with
   synthetic `Req` maps and assert the `Resp` terms.  No sockets.  Covers
-  routing, variable segments bound in the handler head, 404/405,
-  `$http_error`, the markup helpers (`el`/`raw`/`esc`/`attrs`), and the
-  `$html` raw unwrapping.
+  routing, variable segments bound in the handler head, the FUNCTION handler
+  form (including a failing and a throwing function handler), the predicate
+  form, 404/405, `$http_error`, the markup helpers
+  (`el`/`raw`/`esc`/`attrs`), and the `$html` raw unwrapping.
 * **Integration** (`test/webserver_integration.sh`) — start the real server on
   a free port, `curl` it, assert bodies and statuses, kill it (the
   `miniweb_check.sh` pattern).  Covers hello/todo/inline/queens/showcase end
@@ -449,9 +461,9 @@ condensed lineage (full catalog in the plan, §4):
 
 The five recurring framework decisions — routing, composition, state,
 rendering, errors — resolve here to: **path terms + facts**; **ordered route
-facts (backtracking) + lambda middleware (P1)**; **explicit `Req`/`Resp`**;
-**three markup ways with strings as currency**; **`throw($http_error(...))` +
-per-connection catch**.
+facts (backtracking) + lambda middleware (P1)**; **explicit `Req` + response
+constructor functions**; **three markup ways with strings as currency**;
+**`throw($http_error(...))` + per-connection catch**.
 
 ---
 

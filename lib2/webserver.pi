@@ -15,18 +15,17 @@
  *     route(get, ["hello", Who], greet).       % a variable segment = wildcard
  *     route(post, ["echo"],      echo).
  *
- *     % A handler is Handler(Req, Path, Resp).  Path is the request path as
- *     % a segment list ([] for "/") -- restate the route pattern in the head
- *     % and the variables bind; there is no Req.get(path) destructuring.
- *     home_page(Req, [], Resp) =>
- *         Page = el("h1", [], ["Hello, world"]),  % strings AUTO-ESCAPED
- *         Resp = $html(Page).                     % bind BEFORE $html
- *     greet(Req, ["hello", Who], Resp) =>
- *         Body = el("p", [class = "lead"], ["hi ", Who]),  % pieces, no ++
- *         Resp = $html(Body).
- *     echo(Req, ["echo"], Resp) =>
- *         B = Req.get(body),
- *         Resp = $json(B).
+ *     % A handler is Handler(Req, Path) = ResponseTerm (a FUNCTION).  Path
+ *     % is the request path as a segment list ([] for "/") -- restate the
+ *     % route pattern in the head and the variables bind; there is no
+ *     % Req.get(path) destructuring.  (The 3-argument predicate form
+ *     % Handler(Req, Path, Resp) also works.)
+ *     home_page(Req, []) =
+ *         html(el("h1", ["Hello, world"])).        % the ctor EVALUATES
+ *     greet(Req, ["hello", Who]) =
+ *         html(el("p", [class = "lead"], ["hi ", Who])).  % pieces, no ++
+ *     echo(Req, ["echo"]) =
+ *         json(Req.get(body)).
  *
  *     main => web_serve(8080).
  *
@@ -41,7 +40,9 @@
  *     Pattern  `home` (the root "/") or a list of segments.  A string
  *              segment is a literal; an unbound variable segment is a
  *              wildcard matching one segment.
- *     Handler  an atom naming a predicate Handler(Req, Path, Resp), or a
+ *     Handler  an atom naming a FUNCTION Handler(Req, Path) = ResponseTerm
+ *              or a predicate Handler(Req, Path, Resp) -- both work (the
+ *              library tries the predicate first, then the function), or a
  *              lambda [Req, Path] -> ResponseTerm.  Put the pattern in the
  *              handler head -- the variables bind from the request path.
  *   First matching route wins.  A handler that FAILS backtracks to the
@@ -49,25 +50,29 @@
  *   No route matches the path -> 404.  Uncaught exception -> 500.
  *   (`index` is a reserved name -- it parses as an array index mode.)
  *
- * ---- response terms (build with $ in expression position) ----
- *     $html(B)             200  text/html   (B = a prebuilt string
- *                               VERBATIM, raw(...) markup, or a LIST/ARRAY
- *                               of pieces -- joined by the library)
- *     $text(B)             200  text/plain  (B = a string, or a LIST/ARRAY
- *                               of pieces joined by the library)
- *     $json(V)             200  application/json   (via jsonx)
- *     $redirect(URL)       302  + Location
- *     $status(Code, Term)  Code + serialized Term
+ * ---- response terms ----
+ *   Constructors (FUNCTIONS -- their arguments evaluate, so these are the
+ *   easy form):  html(B)  text(B)  json(V)  redirect(U)  status(Code, T).
+ *   Each returns the matching $-term below; the $-forms remain for when
+ *   you already hold the finished value.
+ *     html(B) / $html(B)     200  text/html   (B = a prebuilt string
+ *                            VERBATIM, raw(...) markup, or a LIST/ARRAY of
+ *                            pieces -- joined by the library)
+ *     text(B) / $text(B)     200  text/plain  (B = a string, or a LIST/ARRAY
+ *                            of pieces joined by the library)
+ *     json(V) / $json(V)     200  application/json   (via jsonx)
+ *     redirect(U) / $redirect(U)   302  + Location
+ *     status(Code, T) / $status(Code, Term)   Code + serialized Term
  *     throw($http_error(Code, Msg))   from anywhere inside a handler.
  *
- *   IMPORTANT -- bind before you build: a function call or expression
- *   inside a $-structure argument is stored UNEVALUATED (as a term), and
- *   that includes calls inside a list argument.  So
- *   write   S = el("h1", ["hi"]),  Resp = $html(S)      (correct)
- *   NOT     Resp = $html(el("h1", ["hi"]))              (carries the term).
- *   A list of BOUND pieces is fine:  Resp = $html(["n = ", N]).
- *   Same for $json:  V = compute(X),  Resp = $json(V).  The library's own
- *   status_page/2 shows the pattern.
+ *   IMPORTANT -- the $-forms store their arguments UNEVALUATED (as terms),
+ *   and that includes calls inside a list argument.  So with a $-form,
+ *   bind first:  S = el("h1", ["hi"]),  Resp = $html(S)      (correct)
+ *   NOT           Resp = $html(el("h1", ["hi"]))  (carries the term).
+ *   The constructor functions have NO such rule:  Resp =
+ *   html(el("h1", ["hi"])) is fine in one line.  A list of BOUND pieces is
+ *   fine in both:  $html(["n = ", N]).  Same for $json:  the library's own
+ *   status_page/2 shows the bind-first pattern.
  *
  * ---- Req (a map) ----
  *   method (atom), path (segment list; [] for "/" -- this is ALSO the
@@ -256,12 +261,28 @@ error_page(Code, Msg) = Html =>
            "</p></body></html>".
 
 % status_page(Code, Msg) = $status(Code, $html(page)) -- but the page is
-% bound to a variable FIRST: a function call (or expression) inside a
-% $-structure argument is stored UNEVALUATED as a term, so
-% $html(error_page(...)) would carry error_page(...), not the HTML string.
+% bound to a variable FIRST: a $-structure argument is stored UNEVALUATED
+% as a term, so $html(error_page(...)) would carry error_page(...), not the
+% HTML string.  The constructor functions below have no such rule.
 status_page(Code, Msg) = R =>
     Page = error_page(Code, Msg),
     R = $status(Code, $html(Page)).
+
+% ---- response constructors: the FUNCTION forms.  A function evaluates its
+% arguments, so these do NOT have the bind-before-build rule of the
+% $-terms:  Resp = html(el("h1", ["hi"])) works in one line.  Each returns
+% the matching $-term (the serializer's contract).
+
+% ---- response constructors: the FUNCTION forms.  A function evaluates its
+% arguments, so these do NOT have the bind-before-build rule of the
+% $-terms:  Resp = html(el("h1", ["hi"])) works in one line.  Each returns
+% the matching $-term (the serializer's contract).
+
+html(B) = $html(B).
+text(B) = $text(B).
+json(V) = $json(V).
+redirect(U) = $redirect(U).
+status(Code, T) = $status(Code, T).
 
 % =====================================================================
 % Request reading + parsing
@@ -400,16 +421,27 @@ match_path([], []) => true.
 match_path([S|Ss], [P|Ps]), string(P) => S == P, match_path(Ss, Ps).
 match_path([_|Ss], [_|Vs]) => match_path(Ss, Vs).
 
-% call_handler: an atom names a predicate H(Req, Path, Resp); a lambda is
-% the function form [Req, Path] -> ResponseTerm.  Path is the request path
-% as a segment list -- matching the route pattern in the handler head binds
-% the captured segments (no Req.get(path) destructuring).
+% call_handler: an atom names a predicate H(Req, Path, Resp) OR a function
+% H(Req, Path) = ResponseTerm -- tried in that order: the predicate call's
+% existence_error falls back to the function call, and any OTHER exception
+% passes through untouched.  A lambda is the function form [Req, Path] ->
+% ResponseTerm.  Path is the request path as a segment list -- matching the
+% route pattern in the handler head binds the captured segments (no
+% Req.get(path) destructuring).  A handler that FAILS (either form)
+% backtracks to the next route.
+call_handler(H, Req, Path, Resp), atom(H) =>
+    catch(call(H, Req, Path, Resp), E, fn_fallback(E, H, Req, Path, Resp)).
 call_handler(H, Req, Path, Resp) =>
-    if (atom(H)) then
-        call(H, Req, Path, Resp)
-    else
-        Resp = H(Req, Path)
-    end.
+    Resp = H(Req, Path).
+
+% The atom named no 3-argument predicate: try the function form
+% H(Req, Path) = ResponseTerm.  A failing function propagates the FAILURE
+% (so the route loop backtracks, same as a failing predicate); any
+% exception re-throws.
+fn_fallback(error(existence_error(procedure, _), _), H, Req, Path, Resp) =>
+    Resp = H(Req, Path).
+fn_fallback(E, _H, _Req, _Path, _Resp) =>
+    throw(E).
 
 % P0: no-op hook point.  P1 fires user `hook(Event, Handler).` facts here
 % (the same cross-module call/3 mechanism as routes).

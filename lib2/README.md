@@ -230,13 +230,15 @@ the webassembly build:
   Routes are ordinary declared FACTS `route(Method, Pattern, Handler).`
   (`Pattern` is `home` or a list of segments, an unbound variable a one-segment
   wildcard) that the library reads with `call(route, M, P, H)`; handlers are
-  rules `Handler(Req, Path, Resp)` whose middle argument IS the request path
-  (restate the route pattern in the head and the variables bind) and which
-  bind a response term (`$html` / `$text` / `$json` / `$redirect` / `$status`,
-  or `throw($http_error(Code, Msg))`).
+  FUNCTIONS `Handler(Req, Path) = ResponseTerm` whose middle argument IS the
+  request path (restate the route pattern in the head and the variables bind)
+  and which return a response via the constructor calls `html` / `text` /
+  `json` / `redirect` / `status` (or the `$`-terms underneath, or
+  `throw($http_error(Code, Msg))`; the 3-argument predicate form
+  `Handler(Req, Path, Resp)` also works).
   Routing is unification: the first matching route wins and a failing handler
   backtracks to the next.  Markup helpers `el(Name, Kids)` / `el(Name, Attrs,
-  Kids)` (attribute PAIRS, strings AUTO-ESCAPED, kids and the `$html`/`$text`
+  Kids)` (attribute PAIRS, strings AUTO-ESCAPED, kids and the `html`/`text`
   bodies accept LISTS/ARRAYS of pieces -- strings, numbers, atoms, raw(...) --
   joined by the library at render, so user code writes no `++`; returns
   `raw(...)` so components nest), `raw/1` (prebuilt HTML, verbatim), `esc/1`;

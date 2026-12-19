@@ -26,19 +26,18 @@ The routes are declared as facts; the library reads them with `call(route,...)`:
     route(get, home,           home_page).      % `home` is the root "/"
     route(get, ["hello", Who], greet).          % a variable segment matches one
 
-A handler is `Handler(Req, Path, Resp)`: the middle argument IS the request
-path as a segment list, so the route pattern restated in the head binds the
-variables.  `el/2,3` build HTML and AUTO-ESCAPE strings:
+A handler is a FUNCTION `Handler(Req, Path) = ResponseTerm`: the middle
+argument IS the request path as a segment list, so the route pattern restated
+in the head binds the variables.  `el/2,3` build HTML and AUTO-ESCAPE strings;
+the constructor calls (`html`, `json`, ...) evaluate their arguments:
 
-    home_page(Req, [], Resp) =>
-        Body = el("body",
-                  [ el("h1", ["Hello, world"]),
-                    el("p", [class = "lead"], ["A tiny Picat web app."]) ]),
-        Resp = $html(Body).
+    home_page(Req, []) =
+        html(el("body",
+                [ el("h1", ["Hello, world"]),
+                  el("p", [class = "lead"], ["A tiny Picat web app."]) ])).
 
-    greet(Req, ["hello", Who], Resp) =>              % the pattern in the head
-        Body = el("h1", ["Hi, ", Who, "!"]),         % pieces: the library joins
-        Resp = $html(Body).                          % them; $-term args do not evaluate
+    greet(Req, ["hello", Who]) =                     % the pattern in the head
+        html(el("h1", ["Hi, ", Who, "!"])).          % pieces: the library joins them
 
 ## todo.pi -- CRUD, templates, POST form + JSON, in-app form, app state
 
@@ -77,7 +76,7 @@ This is the richest example:
 * `POST /todo` accepts either a form (`title=...`) or JSON (`{"title":...}`);
   the body arrives pre-parsed as `Req.get(body)` (a string-keyed map);
 * the in-app **Add** button posts to `POST /todo/add`, whose handler shares
-  the creation logic (`add_todo_item/3`) and answers `$redirect("/")` --
+  the creation logic (`add_todo_item/3`) and answers `redirect("/")` --
   one more route fact and one handler, no JavaScript.
 
 ## inline.pi -- mustache from a Picat string (no template file)
@@ -166,17 +165,20 @@ visual-check hook; headless-capture friendly).
 * **Routes are facts** `route(Method, Pattern, Handler).`, read by the library
   with `call(route,...)`.  `Pattern` is `home` (the root) or a list of segment
   strings; an unbound variable segment is a wildcard.
-* **Handlers** are named predicates `handler(Req, Path, Resp)` whose middle
-  argument IS the request path -- restate the route pattern in the head and
-  the variables bind.  They build a response term: `$html(S)`, `$text(S)`,
-  `$json(V)`, `$redirect(URL)`, `$status(Code, Term)`, or
-  `throw($http_error(Code, Msg))`.
+* **Handlers** are named FUNCTIONS `handler(Req, Path) = ResponseTerm` whose
+  middle argument IS the request path -- restate the route pattern in the head
+  and the variables bind.  They return a response: `html(B)`, `text(B)`,
+  `json(V)`, `redirect(URL)`, `status(Code, Term)`, or
+  `throw($http_error(Code, Msg))`.  (The 3-argument predicate form
+  `handler(Req, Path, Resp)` also works.)
 * **Markup auto-escapes**: `el(Name, Kids)` / `el(Name, Attrs, Kids)` take
   `Key=Value` attribute pairs, escape plain strings, and return `raw(...)`
   markup so components nest; `raw(S)` carries prebuilt HTML verbatim.
-* **Bind before you build**: a function call or expression inside a
-  `$`-argument is stored unevaluated, so write `S = "hi " ++ X, Resp = $html(S)`,
-  never `Resp = $html("hi " ++ X)`.
+* **The constructors evaluate; the `$`-terms don't**: `html(el(...))` calls the
+  constructor function, whose arguments evaluate -- one line, no binding
+  dance.  The `$`-forms (`$html(...)`) store their arguments UNEVALUATED, so
+  with a `$`-form bind first: `S = "hi " ++ X, Resp = $html(S)`, never
+  `Resp = $html("hi " ++ X)`.
 * **Templates live in strings or files** -- `template_str(Tpl, Data)` renders
   an inline template (inline.pi); `template(Path, Data)` renders a file
   (todo.pi).  Same data map, same output, so a template can move between them.

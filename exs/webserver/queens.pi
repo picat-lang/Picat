@@ -19,7 +19,7 @@ import util.
 
 route(get, ["queens"], solve_queens).
 
-solve_queens(Req, ["queens"], Resp) =>
+solve_queens(Req, ["queens"]) = R =>
     Q = Req.get(query),
     Ns = Q.get("n", "8"),
     % cond/3, NOT `FmtJson = Q.get("fmt","") == "json"` -- the =/==/call mix
@@ -30,21 +30,15 @@ solve_queens(Req, ["queens"], Resp) =>
     if (N >= 1, N =< 100) then
         if (queens(N, Qs)) then
             if (FmtJson) then
-                Sol = [V : V in Qs],
-                J = new_map([n = N, solution = Sol]),
-                Resp = $json(J)
+                R = json(new_map([n = N, solution = [V : V in Qs]]))
             else
-                Body = board_html(N, Qs),
-                Resp = $html(Body)
+                R = html(board_html(N, Qs))
             end
         else
-            Msg  = to_fstring("no solution for N=%w", N),
-            Para = el("p", [Msg]),
-            Resp = $html(Para)
+            R = html(el("p", [to_fstring("no solution for N=%w", N)]))
         end
     else
-        Para = el("p", ["n must be an integer 1..100"]),
-        Resp = $status(400, $html(Para))
+        R = status(400, html(el("p", ["n must be an integer 1..100"])))
     end.
 
 % N queens on an NxN board; Qs[I] = the column of the queen in row I.

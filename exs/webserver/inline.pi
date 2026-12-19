@@ -35,7 +35,7 @@ import mustache.
 
 route(get, home, inline_page).
 
-inline_page(Req, [], Resp) =>
+inline_page(Req, []) = R =>
     Q     = Req.get(query),
     Empty = cond(Q.get("empty", "") == "1", true, false),
     Items = cond(Empty, [],
@@ -68,8 +68,7 @@ inline_page(Req, [], Resp) =>
                     items  = Items,
                     meta   = new_map([engine  = "mustache.pi",
                                       version = "4.0b18"])]),
-    Html = template_str(Tpl, Data),
-    Resp = $html(Html).
+    R = html(template_str(Tpl, Data)).
 
 main => web_serve(8080).
 main([P|_]) => web_serve(to_integer(P)).

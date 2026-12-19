@@ -22,35 +22,44 @@ route(get,  ["item", Id], show_item).
 route(post, ["item"],     create_item).
 route(post, ["form"],     echo_form).
 route(get,  ["echo"],     echo_query).
-route(get,  ["fail"],     always_fail).
-route(get,  ["boom"],     throw_boom).
+route(get,  ["fail"],     always_fail).      % a failing PREDICATE handler
+route(get,  ["boom"],     throw_boom).       % a throwing PREDICATE handler
+route(get,  ["fnfail"],   fn_always_fail).   % a failing FUNCTION handler
+route(get,  ["fnboom"],   fn_throw_boom).    % a throwing FUNCTION handler
 % NOTE: an inline lambda handler (route(get, P, [Req, Path] -> ...)) does
 % NOT compile -- a lambda is an expression and a Horn-clause fact argument
-% must be a term ("wrong term" at '->').  P0 handlers are named predicates;
-% the lambda path in call_handler is still exercised directly below.
+% must be a term ("wrong term" at '->').  Handlers are named functions (or
+% 3-argument predicates); the lambda path in call_handler is still
+% exercised directly below.
 
-% The handler's middle argument IS the request path as a segment list --
-% the route pattern restated in the head binds the variables.
-list_items(_Req, [], Resp) => Resp = $text("items").
+% The middle argument IS the request path as a segment list -- the route
+% pattern restated in the head binds the variables.  Most handlers here use
+% the FUNCTION form Handler(Req, Path) = ResponseTerm; always_fail,
+% throw_boom and the fn_ fixtures cover the predicate paths of call_handler
+% (fail -> backtrack, $http_error -> propagate).
+list_items(_Req, []) = text("items").
 
-show_item(Req, ["item", Id], Resp) =>
-    Resp = $text(["item-", Id]).       % pieces -- the library joins them
+show_item(Req, ["item", Id]) = text(["item-", Id]).
+                                     % pieces -- the library joins them
 
-create_item(Req, ["item"], Resp) =>
-    B = Req.get(body),
-    Resp = $status(201, $json(B)).
+create_item(Req, ["item"]) = status(201, json(Req.get(body))).
 
-echo_form(Req, ["form"], Resp) =>
-    B = Req.get(body),
-    Resp = $json(B).
+echo_form(Req, ["form"]) = json(Req.get(body)).
 
-echo_query(Req, ["echo"], Resp) =>
+echo_query(Req, ["echo"]) = R =>
     QM = Req.get(query),
-    Q = QM.get("q", ""),
-    Resp = $text(Q).
+    R = text(QM.get("q", "")).
 
+% the PREDICATE form still works (and covers call_handler's error paths):
+% a failing handler backtracks to the next route -> 404; a thrown
+% $http_error propagates out of dispatch.
 always_fail(Req, ["fail"], Resp) => fail.
 throw_boom(Req, ["boom"], Resp) => throw($http_error(418, "tea")).
+
+% a failing FUNCTION handler also backtracks (the fallback's failure
+% propagates out of catch); a throwing one propagates its exception.
+fn_always_fail(Req, ["fnfail"]) = _ => fail.
+fn_throw_boom(Req, ["fnboom"]) = _ => throw($http_error(418, "tea")).
 
 mkreq(M, P, Body) = R =>
     R = new_map([method = M, path = P, query = new_map(),
@@ -140,6 +149,15 @@ main =>
     (E == $http_error(418, "tea") -> ok("dispatch propagates $http_error")
     ;  println("FAIL: dispatch propagates $http_error"),
         throw($webserver_check_failed("http_error"))),
+    % FUNCTION-form handlers: a failing one backtracks to the next route
+    % (the fallback's failure propagates out of catch), a throwing one
+    % propagates its exception.
+    dispatch(mkreq(get, ["fnfail"], ""), RFN),
+    wcheck(RFN, status_page(404, "Not Found"), "dispatch failing FUNCTION handler -> 404"),
+    catch((dispatch(mkreq(get, ["fnboom"], ""), _RFB), throw($no_error)), EB, true),
+    (EB == $http_error(418, "tea") -> ok("dispatch propagates FUNCTION handler's $http_error")
+    ;  println("FAIL: dispatch propagates FUNCTION handler's $http_error"),
+        throw($webserver_check_failed("fn_http_error"))),
     println("ALL PASS").
 
 ok(N) => println("ok: " ++ N).

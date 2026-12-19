@@ -23,8 +23,9 @@
 %%     POST /todo/add     the in-app form's target: create + 302 -> /
 %%
 %% State lives in the shared app map (Req.get(app)) -- the single-threaded VM
-%% means no locks.  A handler binds every computed term to a variable BEFORE
-%% building a response term ($json(J) stores J as-is; see the webserver header).
+%% means no locks.  Handlers are FUNCTIONS Handler(Req, Path) = ResponseTerm:
+%% the constructor calls (html/json/status/...) evaluate their arguments, so
+%% no bind-before-build rule applies (that rule belongs to the $-terms).
 module todo.
 
 import webserver.
@@ -35,22 +36,20 @@ route(get,  ["todo", Id],    show_todo).
 route(post, ["todo"],        create_todo).    % API: form or JSON -> 201
 route(post, ["todo", "add"], add_todo_form).  % the in-app form -> 302 -> /
 
-% The handler's middle argument is the request path -- the route pattern
-% restated in the head binds the variables.
-list_todos(Req, [], Resp) =>
+% Handlers are FUNCTIONS Handler(Req, Path) = ResponseTerm -- the route
+% pattern restated in the head binds the variables, and the constructor
+% calls (html/json/status/...) evaluate their arguments (no bind-first rule).
+list_todos(Req, []) = R =>
     App   = Req.get(app),
     Todos = App.get(todos, []),
     Cards = [todo_card(T) : T in Todos],
     Nav   = read_file_chars("templates/nav.html"),
     Data  = new_map([title = "Todos", todos = Cards, nav = Nav]),
-    Html  = template("templates/page.html", Data),
-    Resp  = $html(Html).
+    R = html(template("templates/page.html", Data)).
 
-show_todo(Req, ["todo", Id], Resp) =>
-    App   = Req.get(app),
-    Todos = App.get(todos, []),
-    J     = todo_by(Id, Todos),
-    Resp  = $json(J).
+show_todo(Req, ["todo", Id]) = J =>
+    App = Req.get(app),
+    J = json(todo_by(Id, App.get(todos, []))).
 
 % shared by both create routes: append a todo to the app scope, bind its id
 add_todo_item(App, Title, N) =>
@@ -60,22 +59,20 @@ add_todo_item(App, Title, N) =>
     App.put(todos, Todos ++ [T]).
 
 % the API route: answers 201 {"id":N} for both form and JSON bodies
-create_todo(Req, ["todo"], Resp) =>
+create_todo(Req, ["todo"]) = R =>
     App   = Req.get(app),
-    F     = Req.get(body),
-    Title = title_of(F),
+    Title = title_of(Req.get(body)),
     add_todo_item(App, Title, N),
-    J     = new_map([id = N]),
-    Resp  = $status(201, $json(J)).
+    R = status(201, json(new_map([id = N]))).
 
 % the in-app form's target: create the todo, then 302 back to the list
 % (POST-redirect-GET: a browser refresh cannot resubmit the form).  An empty
 % title is a no-op -- just go back.
-add_todo_form(Req, ["todo", "add"], Resp) =>
+add_todo_form(Req, ["todo", "add"]) = R =>
     App   = Req.get(app),
     Title = title_of(Req.get(body)),
     (Title == "" -> true ; add_todo_item(App, Title, _)),
-    Resp  = $redirect("/").
+    R = redirect("/").
 
 % a card is component markup (raw(...) from el/3), fed to the template as a
 % RAW hole {{{.}}} -- the strings are auto-escaped by el, no esc() calls
