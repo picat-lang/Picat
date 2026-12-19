@@ -236,9 +236,11 @@ the webassembly build:
   or `throw($http_error(Code, Msg))`).
   Routing is unification: the first matching route wins and a failing handler
   backtracks to the next.  Markup helpers `el(Name, Kids)` / `el(Name, Attrs,
-  Kids)` (attribute PAIRS, strings AUTO-ESCAPED, returns `raw(...)` so
-  components nest), `raw/1` (prebuilt HTML, verbatim), `esc/1`; page layouts
-  via [mustache.pi](mustache.pi).  `web_serve(Port[, Opts])` binds
+  Kids)` (attribute PAIRS, strings AUTO-ESCAPED, kids and the `$html`/`$text`
+  bodies accept LISTS/ARRAYS of pieces -- strings, numbers, atoms, raw(...) --
+  joined by the library at render, so user code writes no `++`; returns
+  `raw(...)` so components nest), `raw/1` (prebuilt HTML, verbatim), `esc/1`;
+  page layouts via [mustache.pi](mustache.pi).  `web_serve(Port[, Opts])` binds
   127.0.0.1 and serves on a TAIL-RECURSIVE accept loop, so app-scope state in
   `Req.get(app)` persists across requests (Picat trails map mutations -- a
   `repeat, ..., fail` loop would undo them).  It builds on [sock.pi](sock.pi)

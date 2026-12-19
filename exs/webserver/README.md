@@ -31,13 +31,14 @@ path as a segment list, so the route pattern restated in the head binds the
 variables.  `el/2,3` build HTML and AUTO-ESCAPE strings:
 
     home_page(Req, [], Resp) =>
-        Page = el("h1", [], ["Hello, world"]),  % strings are auto-escaped
-        Resp = $html(Page).
-
-    greet(Req, ["hello", Who], Resp) =>         % the pattern in the head
-        Msg  = "Hi, " ++ Who ++ "!",            % bind BEFORE building a term
-        Body = el("h1", [], [Msg]),
+        Body = el("body",
+                  [ el("h1", ["Hello, world"]),
+                    el("p", [class = "lead"], ["A tiny Picat web app."]) ]),
         Resp = $html(Body).
+
+    greet(Req, ["hello", Who], Resp) =>              % the pattern in the head
+        Body = el("h1", ["Hi, ", Who, "!"]),         % pieces: the library joins
+        Resp = $html(Body).                          % them; $-term args do not evaluate
 
 ## todo.pi -- CRUD, templates, POST form + JSON, in-app form, app state
 

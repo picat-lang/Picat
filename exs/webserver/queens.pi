@@ -61,14 +61,17 @@ queens(N, Qs) =>
     end,
     once(solve([ff], Qs)).
 
-board_html(N, Qs) = Body =>
-    Rows  = [row_from(N, Qs[I]) : I in 1..N],
-    Board = join(Rows, "\n"),
-    Sol   = [V : V in Qs],
-    Body  = "<html><head><title>N-queens</title></head><body>\n" ++
-            "<h1>N-queens, N=" ++ to_string(N) ++ "</h1>\n" ++
-            "<pre>\n" ++ Board ++ "\n</pre>\n" ++
-            "<p>solution: " ++ to_string(Sol) ++ "</p>\n</body></html>\n".
+board_html(N, Qs) = R =>
+    Rows = [row_from(N, Qs[I]) : I in 1..N],
+    Sol  = [V : V in Qs],
+    R = el("html",
+           [ el("head", [el("title", ["N-queens"])]),
+             el("body",
+                [ el("h1", ["N-queens, N=", N]),
+                  el("pre", ["\n", join(Rows, "\n"), "\n"]),
+                  el("p", ["solution: ", to_string(Sol)]) ]) ]).
+                  % to_string: a LIST kid is joined as PIECES with no
+                  % separator -- the printed form needs an explicit wrap
 
 row_from(N, Q) = R =>
     R = join([cond(J == Q, "Q", ".") : J in 1..N], "").

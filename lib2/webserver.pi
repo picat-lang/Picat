@@ -22,8 +22,7 @@
  *         Page = el("h1", [], ["Hello, world"]),  % strings AUTO-ESCAPED
  *         Resp = $html(Page).                     % bind BEFORE $html
  *     greet(Req, ["hello", Who], Resp) =>
- *         Msg = "hi " ++ Who,
- *         Body = el("p", [class = "lead"], [Msg]),
+ *         Body = el("p", [class = "lead"], ["hi ", Who]),  % pieces, no ++
  *         Resp = $html(Body).
  *     echo(Req, ["echo"], Resp) =>
  *         B = Req.get(body),
@@ -51,17 +50,22 @@
  *   (`index` is a reserved name -- it parses as an array index mode.)
  *
  * ---- response terms (build with $ in expression position) ----
- *     $html(S)             200  text/html   (S = string or raw(...) markup)
- *     $text(S)             200  text/plain
+ *     $html(B)             200  text/html   (B = a prebuilt string
+ *                               VERBATIM, raw(...) markup, or a LIST/ARRAY
+ *                               of pieces -- joined by the library)
+ *     $text(B)             200  text/plain  (B = a string, or a LIST/ARRAY
+ *                               of pieces joined by the library)
  *     $json(V)             200  application/json   (via jsonx)
  *     $redirect(URL)       302  + Location
  *     $status(Code, Term)  Code + serialized Term
  *     throw($http_error(Code, Msg))   from anywhere inside a handler.
  *
  *   IMPORTANT -- bind before you build: a function call or expression
- *   inside a $-structure argument is stored UNEVALUATED (as a term).  So
- *   write   S = el("h1", [], ["hi"]),  Resp = $html(S)      (correct)
- *   NOT     Resp = $html(el("h1", [], ["hi"]))              (carries the term).
+ *   inside a $-structure argument is stored UNEVALUATED (as a term), and
+ *   that includes calls inside a list argument.  So
+ *   write   S = el("h1", ["hi"]),  Resp = $html(S)      (correct)
+ *   NOT     Resp = $html(el("h1", ["hi"]))              (carries the term).
+ *   A list of BOUND pieces is fine:  Resp = $html(["n = ", N]).
  *   Same for $json:  V = compute(X),  Resp = $json(V).  The library's own
  *   status_page/2 shows the pattern.
  *
@@ -75,13 +79,16 @@
  * ---- markup helpers ----
  *   el(Name, Kids)             <Name>Kids</Name>
  *   el(Name, Attrs, Kids)      <Name attrs>Kids</Name>
- *     Attrs = a list of Key=Value pairs (values escaped).  Kids = a string
- *     (AUTO-ESCAPED), raw(S) prebuilt markup (inserted verbatim), or a list
- *     of those.  el returns raw(...), so components nest.
+ *     Attrs = a list of Key=Value pairs (values escaped).  Kids = text
+ *     PIECES: a string (AUTO-ESCAPED), a number or atom (converted to text
+ *     at the leaf, as late as possible), raw(S) prebuilt markup (inserted
+ *     verbatim), or a LIST or ARRAY of those -- the library joins the
+ *     pieces, so user code writes el("h1", ["Hi, ", Who, "!"]) with no
+ *     ++ concatenation.  el returns raw(...) so components nest.
  *   raw(S)                     mark prebuilt HTML: el and $html insert it
  *                              verbatim (no auto-escape)
- *   esc(S) = Safe              HTML-escape & < > " ' -- for hand-built raw
- *                              markup (el/attrs escape automatically)
+ *   esc(S) = Safe              HTML-escape & < > " ' (for hand-built raw
+ *                              markup; el/attrs escape automatically)
  *   For layouts/sections import mustache. and use template(Path, Data) /
  *   template_str(Tpl, Data); a raw(...) value in a {{{...}}} hole is
  *   unwrapped automatically.
@@ -148,12 +155,19 @@ el(Name, Attrs, Kids) = R =>
            kids_str(Kids) ++ "</" ++ Name ++ ">",
     R = $raw(Body).
 
-% kids_str(Kids): render children.  A string is ESCAPED (auto-escape);
-% raw(S) markup passes through verbatim; a list renders each child by these
-% rules.  Anything else is a user error (a clear throw, answered as 500).
+% kids_str(Kids): render children.  A string is ESCAPED (auto-escape); a
+% number or atom is converted to text AT THIS LEAF (as late as possible)
+% and escaped; raw(S) markup passes through verbatim; a LIST or ARRAY of
+% pieces renders each piece by these rules -- user code writes
+% ["Hi, ", Who, "!"] instead of "Hi, " ++ Who ++ "!".  Anything else is a
+% user error (a clear throw -- the connection is dropped with a logged
+% reason).
 kids_str(raw(S)) = R => R = S.
 kids_str(K) = R, string(K) => R = esc(K).
+kids_str(K) = R, number(K) => R = esc(to_string(K)).
+kids_str(K) = R, atom(K) => R = esc(to_string(K)).
 kids_str(K) = R, list(K) => R = join([kids_str(C) : C in K], "").
+kids_str(K) = R, array(K) => R = join([kids_str(C) : C in K], "").
 kids_str(K) = _R => throw($webserver_error(bad_child(K))).
 
 % =====================================================================
@@ -162,8 +176,8 @@ kids_str(K) = _R => throw($webserver_error(bad_child(K))).
 
 serialize(html(B), Cfd) =>
     send_resp(Cfd, "200 OK", "text/html", html_body(B)).
-serialize(text(S), Cfd), string(S) =>
-    send_resp(Cfd, "200 OK", "text/plain", S).
+serialize(text(B), Cfd) =>
+    send_resp(Cfd, "200 OK", "text/plain", text_body(B)).
 serialize(json(V), Cfd) =>
     send_resp(Cfd, "200 OK", "application/json", json_emit(V)).
 serialize(redirect(U), Cfd) =>
@@ -173,8 +187,8 @@ serialize(status(Code, Inner), Cfd) =>
 
 serialize_status(Code, html(B), Cfd) =>
     send_resp(Cfd, status_line(Code), "text/html", html_body(B)).
-serialize_status(Code, text(S), Cfd), string(S) =>
-    send_resp(Cfd, status_line(Code), "text/plain", S).
+serialize_status(Code, text(B), Cfd) =>
+    send_resp(Cfd, status_line(Code), "text/plain", text_body(B)).
 serialize_status(Code, json(V), Cfd) =>
     send_resp(Cfd, status_line(Code), "application/json", json_emit(V)).
 serialize_status(Code, redirect(U), Cfd) =>
@@ -182,10 +196,22 @@ serialize_status(Code, redirect(U), Cfd) =>
 serialize_status(Code, S, Cfd), string(S) =>
     send_resp(Cfd, status_line(Code), "text/plain", S).
 
-% html_body(B): the body of $html -- a prebuilt string passes through, an
-% el/3 raw(...) markup is unwrapped.
+% html_body(B): the body of $html -- a prebuilt string passes through
+% verbatim, an el/3 raw(...) markup is unwrapped, and a LIST or ARRAY of
+% pieces is rendered like el children (text pieces escaped, raw verbatim,
+% numbers/atoms converted at the leaf).
 html_body(raw(S)) = R => R = S.
-html_body(S) = R, string(S) => R = S.
+html_body(B) = R, string(B) => R = B.
+html_body(B) = R => R = kids_str(B).
+
+% text_body(B): the body of $text -- a string passes through; a LIST or
+% ARRAY of pieces is joined, each converted to text at this leaf (numbers,
+% atoms, nested lists/arrays, raw(S) unwrapped).
+text_body(raw(S)) = R => R = S.
+text_body(B) = R, string(B) => R = B.
+text_body(B) = R, list(B) => R = join([text_body(C) : C in B], "").
+text_body(B) = R, array(B) => R = join([text_body(C) : C in B], "").
+text_body(B) = R => R = to_string(B).
 
 status_line(Code) = S =>
     S = to_fstring("%w %w", Code, reason(Code)).

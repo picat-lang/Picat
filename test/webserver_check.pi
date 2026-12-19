@@ -34,8 +34,7 @@ route(get,  ["boom"],     throw_boom).
 list_items(_Req, [], Resp) => Resp = $text("items").
 
 show_item(Req, ["item", Id], Resp) =>
-    S = "item-" ++ Id,
-    Resp = $text(S).
+    Resp = $text(["item-", Id]).       % pieces -- the library joins them
 
 create_item(Req, ["item"], Resp) =>
     B = Req.get(body),
@@ -71,6 +70,10 @@ main =>
     (el("p", [id = "x"], "t") == $raw("<p id=\"x\">t</p>") -> ok("el string child + attrs") ; wfail("el string child + attrs")),
     (el("div", [], [raw("<b>b</b>"), "!"]) == $raw("<div><b>b</b>!</div>") -> ok("el raw child passes through") ; wfail("el raw child passes through")),
     (el("p", [], [el("b", [], ["x"])]) == $raw("<p><b>x</b></p>") -> ok("el nests via raw") ; wfail("el nests via raw")),
+    (el("td", [42, " pts"]) == $raw("<td>42 pts</td>") -> ok("el accepts numbers as pieces") ; wfail("el accepts numbers as pieces")),
+    (el("div", {a, "b"}) == $raw("<div>ab</div>") -> ok("el accepts arrays as kids") ; wfail("el accepts arrays as kids")),
+    (html_body(["n=", 42]) == "n=42" -> ok("html_body joins pieces") ; wfail("html_body joins pieces")),
+    (text_body(["item-", 42]) == "item-42" -> ok("text_body joins pieces") ; wfail("text_body joins pieces")),
     (html_body(raw("<i>x</i>")) == "<i>x</i>" -> ok("html_body unwraps raw") ; wfail("html_body unwraps raw")),
     (html_body("<i>x</i>") == "<i>x</i>" -> ok("html_body string passthrough") ; wfail("html_body string passthrough")),
     % --- match_path (the unification router) ---
@@ -105,7 +108,7 @@ main =>
     dispatch(mkreq(get, [], ""), DA),
     wcheck(DA, $text("items"), "dispatch get home -> list_items"),
     dispatch(mkreq(get, ["item", "42"], ""), DB),
-    wcheck(DB, $text("item-42"), "dispatch variable segment -> bound in the head"),
+    wcheck(DB, $text(["item-", "42"]), "dispatch variable segment -> bound in the head"),
     BM = new_map([title = "x"]),
     dispatch(mkreq(post, ["item"], BM), DC),
     wcheck(DC, $status(201, $json(BM)), "dispatch post json -> 201 json"),

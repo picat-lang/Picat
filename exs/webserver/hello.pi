@@ -1,23 +1,11 @@
 %% hello.pi -- the smallest webserver app: route facts + component markup.
 %%
-%% Run from the repo root (default port 8080, or pass a port):
+%%     PICATPATH=.:./lib2 emu/picat exs/webserver/hello.pi [Port]
+%%     curl http://127.0.0.1:8080/   curl http://127.0.0.1:8080/hello/World
 %%
-%%     PICATPATH=.:./lib2 emu/picat exs/webserver/hello.pi
-%%     PICATPATH=.:./lib2 emu/picat exs/webserver/hello.pi 8081
-%%
-%% then:
-%%
-%%     curl http://127.0.0.1:8080/
-%%     curl http://127.0.0.1:8080/hello/World
-%%     curl -i http://127.0.0.1:8080/nope          % 404
-%%
-%% Shows the P0 idioms: `route(Method, Pattern, Handler).` facts (the library
-%% reads them with call(route,...)), handlers Handler(Req, Path, Resp) whose
-%% middle argument IS the request path -- restating the route pattern in the
-%% head binds the variables (no Req.get(path) destructuring) -- and markup
-%% from el/2,3, which AUTO-ESCAPES strings (raw(S) carries prebuilt HTML).
-%% A handler binds any computed term to a variable BEFORE building a response
-%% term ($html(S) stores S as-is).
+%% Handlers are Handler(Req, Path, Resp) -- the route pattern restated in the
+%% head binds the segments; markup takes LISTS/ARRAYS of pieces (the library
+%% joins and escapes them, no ++ needed); el args evaluate, $-terms don't.
 module hello.
 
 import webserver.
@@ -25,22 +13,14 @@ import webserver.
 route(get, home,           home_page).
 route(get, ["hello", Who], greet).
 
-% NOTE: the handler is NOT called `index` -- `index(...)` is parsed as a Picat
-% array index mode ("wrong index mode"), so `index` cannot name a predicate.
 home_page(Req, [], Resp) =>
-    Page = el("html", [],
-              [ el("head", [], [el("title", [], ["webserver: hello"])]),
-                el("body", [],
-                   [ el("h1", [], ["Hello, world"]),
-                     el("p", [class = "lead"], ["A tiny Picat web app."]),
-                     el("p", [],
-                        ["Say hi: ",
-                         el("a", [href = "/hello/World"], ["hello/World"])]) ]) ]),
-    Resp = $html(Page).
+    Body = el("body",
+              [ el("h1", ["Hello, world"]),
+                el("p", [class = "lead"], ["A tiny Picat web app."]) ]),
+    Resp = $html(Body).
 
 greet(Req, ["hello", Who], Resp) =>
-    Msg  = "Hi, " ++ Who ++ "!",
-    Body = el("h1", [], [Msg]),
+    Body = el("h1", ["Hi, ", Who, "!"]),   % pieces -- the library joins them
     Resp = $html(Body).
 
 main => web_serve(8080).

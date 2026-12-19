@@ -47,12 +47,13 @@ route(post, ["echo"],     echo).
 % The handler's middle argument IS the request path as a segment list --
 % restate the route pattern in the head and the variables bind.
 home_page(Req, [], Resp) =>
-    Page = el("h1", [], ["Hello, world"]),  % strings are auto-escaped
-    Resp = $html(Page).
+    Body = el("body",
+              [ el("h1", ["Hello, world"]),
+                el("p", [class = "lead"], ["A tiny Picat web app."]) ]),
+    Resp = $html(Body).
 
 greet(Req, ["hello", Who], Resp) =>
-    Msg  = "Hi, " ++ Who ++ "!",            % bind BEFORE building a term
-    Body = el("h1", [], [Msg]),
+    Body = el("h1", ["Hi, " ++ Who ++ "!"]),  % el args evaluate; $-terms don't
     Resp = $html(Body).
 
 echo(Req, ["echo"], Resp) =>
@@ -156,17 +157,18 @@ The one rule that bites: **a function call or expression inside a
 `$html` receives the *expression*, not its value:
 
 ```picat
-Resp = $html("hi " ++ Name).        % WRONG: carries the unevaluated term
-Resp = $html(el("h1", [], [Name])).   % WRONG: carries the el(...) term, not markup
+Resp = $html(el("h1", [Name])).     % WRONG: carries the el(...) term, not markup
+Resp = $html([el("h1", [Name])]).   % WRONG: the el(...) call inside the list is
+                                    %        unevaluated too
 ```
 
-Bind first, then build:
+Bind first, then build (a list of BOUND pieces is fine — the library joins
+them, no `++` needed):
 
 ```picat
-Msg  = "hi " ++ Name,               % bind Msg to the string
-Resp = $html(Msg).                  % correct
+Resp = $html(["hi ", Name]).        % correct: a list of BOUND pieces
 
-Page = el("h1", [], [Name]),        % bind Page to the raw(...) markup
+Page = el("h1", [Name]),            % bind Page to the raw(...) markup
 Resp = $html(Page).                 % correct
 ```
 
@@ -204,8 +206,8 @@ Build a response as a term and bind it to `Resp`:
 
 | term | status / content-type |
 |---|---|
-| `$html(S)` | `200`, `text/html` — `S` is a prebuilt string **or** `raw(...)` markup from `el/3` (unwrapped automatically) |
-| `$text(S)` | `200`, `text/plain` |
+| `$html(B)` | `200`, `text/html` — `B` is a prebuilt string (sent **verbatim**), `raw(...)` markup from `el/3` (unwrapped automatically), or a LIST/ARRAY of pieces (joined by the library like `el` kids) |
+| `$text(B)` | `200`, `text/plain` — `B` is a string or a LIST/ARRAY of pieces (joined by the library; numbers/atoms converted at the leaf) |
 | `$json(V)` | `200`, `application/json` (serialized by `jsonx`) |
 | `$redirect(URL)` | `302` + `Location: URL` |
 | `$status(Code, Term)` | `Code` + `Term` serialized by the rules above |
@@ -255,7 +257,7 @@ The helpers (`lib2/webserver.pi`):
 | call | what it does |
 |---|---|
 | `el(Name, Kids)` | `<Name>Kids</Name>` — no attributes |
-| `el(Name, Attrs, Kids)` | `<Name attrs>Kids</Name>`; `Attrs` is a list of `Key=Value` pairs (**values escaped**); `Kids` is a string (**auto-escaped**), `raw(S)` markup, or a list of those; returns `raw(...)` so components nest |
+| `el(Name, Attrs, Kids)` | `<Name attrs>Kids</Name>`; `Attrs` is a list of `Key=Value` pairs (**values escaped**); `Kids` is text **pieces** — a string (**auto-escaped**), a number or atom (converted to text at the leaf), `raw(S)` markup, or a LIST or ARRAY of those; the library joins the pieces, so `el("h1", ["Hi, ", Who, "!"])` needs no `++`; returns `raw(...)` so components nest |
 | `raw(S)` | marks prebuilt HTML — `el` and `$html` insert it **verbatim** (no auto-escape) |
 | `esc(S)` | `S` with `& < > " '` escaped to entities — for hand-built `raw` markup (el/attrs escape automatically) |
 | `attrs(Pairs)` | a list of `Key=Value` pairs as ` k="v"` |
