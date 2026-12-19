@@ -11,3 +11,17 @@ proprietary ones, based on Picat, as long as the Source
 Code Form is retained. The copyright holders, developers,
 and distributors will not be held liable for any direct or
 indirect damages.
+
+Exception -- the vendored constrained-music core
+------------------------------------------------
+
+The directory exs/webserver/cmusic/ is a vendored copy of the
+composition core of the upstream constrained-music project
+(https://github.com/avrilfanomar/constrained-music), which carries its
+own, different license: the PolyForm Noncommercial License 1.0.0,
+copyright (c) 2026 Andrii Andriichuk.  The full terms ship with the
+code in exs/webserver/cmusic/LICENSE and take precedence for that
+directory and everything embedding it: unlike the rest of this
+repository, that code is licensed for NONCOMMERCIAL use only
+(modification and redistribution included); commercial use requires
+the upstream's separate paid license.
