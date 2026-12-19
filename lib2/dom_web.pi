@@ -13,6 +13,11 @@
 %% arrives, and calls handle.  An event is a Picat MAP parsed with jsonx:
 %% Ev.get("type"), Ev.get("id"), Ev.get("value").
 %%
+%% The module also carries dom_wire_run(Init, Handle) -- the second shape
+%% the picat-dom.js library gives a host page (host markup stays, Picat
+%% handlers mutate a state map, the state goes back as one JSON object
+%% in /dom_state); see the wire section at the bottom.
+%%
 %%     import dom_web.
 %%
 %%     init() = 0.
@@ -249,3 +254,56 @@ poll_line(R, Seen, Line) =>
 % is browser-only and only the renderer is probed outside it.
 yield_16() =>
     catch(bp.c_sleep_us(16000), _, true).
+
+% ---- the wire runtime: host markup, Picat handlers ---------------------
+%
+% dom_wire_run(Init, Handle): the SECOND shape the picat-dom.js library
+% gives a host page (webasm/dist/host.html demos both).  The page keeps
+% its OWN markup and marks elements data-picat-click / data-picat-input
+% / data-picat-change; the library forwards those events in the SAME
+% one-JSON-line shape ({n, type, id, value}), the handlers are
+% handle(State, Ev) = NextState guarded function clauses, and the state
+% travels back to the page as ONE JSON object in /dom_state -- the page
+% updates its data-picat-bind="key" elements' text from it and keeps
+% the parsed object on the library's app.state.  Binds are SCALARS (a
+% string or number becomes textContent); structured markup is an island
+% (dom_run + el-terms) instead.
+%
+%     init() = new_map([greeting = "nobody yet"]).
+%     handle(S, Ev) = New, Ev.get("type") == "input" =>
+%         New = cond(S.put(greeting, "Hello, " ++ Ev.get("value") ++ "!"),
+%                    S, S).
+%     handle(S, _Ev) = S => true.
+%     main => dom_wire_run(init(), handle).
+%
+% The handler shape: map put/3 is a PREDICATE (it mutates the map in
+% place), so it cannot sit in an expression directly -- the computed-if
+% idiom wraps it: cond(<the put>, S, S) runs the put for its side
+% effect and returns the map.
+%
+% The state must be JSON-able (maps, lists, numbers, strings, atoms,
+% true/false): jsonx json_emit writes it, one write per handled event.
+% Like dom_run the loop never returns; the page's stop ends it at the
+% yield point.  Like dom_run the events queued before the run started
+% are baselined by the same explicit prime.
+
+dom_wire_run(State0, Handle) =>
+    Seen = new_array(1),
+    Seen[1] := -1,
+    prime_events(Seen),
+    dom_write_state(State0),
+    wire_loop(State0, Handle, Seen).
+
+% dom_write_state(S): the state -> /dom_state as ONE JSON object (the
+% same one-write-per-change shape the renderer uses).
+dom_write_state(S) =>
+    Js = json_emit(S),
+    Fd = open("/dom_state", write),
+    write_byte(Fd, [ord(C) : C in Js]),
+    close(Fd).
+
+wire_loop(State, Handle, Seen) =>
+    Ev = next_event(Seen),
+    State2 = Handle(State, Ev),
+    dom_write_state(State2),
+    wire_loop(State2, Handle, Seen).

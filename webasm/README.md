@@ -476,6 +476,107 @@ Checks:
   clicks drive the Picat handlers, the todo takes input + add, Stop ends
   the run at the yield point, and there are no JS errors.
 
+## The Picat DOM library (picat-dom.js)
+
+[lib/picat-dom.js](lib/picat-dom.js) gives an **arbitrary host page** Picat
+event handlers: the page includes the library, the wasm files
+(`picat.js`, `picat.wasm`, `picat.data` -- the Picat runtime modules are
+preloaded inside `picat.data`) are served next to it, and the page
+declares Picat programs in `<script type="text/picat">` tags.  Two wiring
+shapes, which can be mixed on one page ([host.html](browser/host.html)
+demos both):
+
+* **an island** -- Picat renders and owns ONE host element's content,
+  the same shape [ui.html](browser/ui.html) runs (el-terms + `dom_run`),
+  but scoped to any element of any page:
+
+  ```html
+  <div id="app"></div>
+  <script type="text/picat" data-mode="island" data-mount="#app">
+  import dom_web.
+  init() = 0.
+  view(N) = el("div", [], [el("button", [id="plus", on=click], ["+1"]),
+                           el("p", [], ["count: ", N])]).
+  handle(N, Ev) = N + 1, Ev.get("id") == "plus" => true.
+  handle(N, _Ev) = N => true.
+  main => dom_run(init(), view, handle).
+  </script>
+  ```
+
+* **wired** -- the page keeps its own markup; elements marked
+  `data-picat-click` / `data-picat-input` / `data-picat-change` forward
+  their events to Picat handlers, and the state comes back as ONE JSON
+  object that updates the page's `data-picat-bind="key"` elements' text
+  (`dom_wire_run`, in [lib2/dom_web.pi](../lib2/dom_web.pi)):
+
+  ```html
+  <input id="who" data-picat-input placeholder="type a name">
+  <p>Hello, <b><span data-picat-bind="greeting">nobody yet</span></b></p>
+  <script type="text/picat">
+  import dom_web.
+  init() = new_map([greeting = "nobody yet"]).
+  handle(S, Ev) = New, Ev.get("type") == "input" =>
+      New = cond(S.put(greeting, "Hello, " ++ Ev.get("value") ++ "!"), S, S).
+      % map put/3 is a PREDICATE (it mutates the map in place), so it
+      % cannot sit in an expression directly -- the computed-if idiom
+      % wraps it: cond(<the put>, S, S) runs the put and returns S
+  handle(S, _Ev) = S => true.
+  main => dom_wire_run(init(), handle).
+  </script>
+  ```
+
+The API:
+
+* `PicatDom.mount({ program, root, wasm, onStatus, onOutput, onEvent,
+  onEnded })` -- an island; `program` is a `<script type="text/picat">`
+  element, a `#selector` for one, a URL ending in `.pi`, or a source
+  string; `root` is the host element (or a selector); `wasm` is the
+  directory holding the wasm files (default: the directory the library
+  was loaded from).
+* `PicatDom.wire({ program, scope, wasm, onStatus, onOutput, onEvent,
+  onState, onEnded })` -- wired; `scope` is where the listeners sit
+  (default `document`); `app.state` holds the last parsed state object.
+* `PicatDom.auto({...})` -- mount every `<script type="text/picat">` in
+  DOM order (`data-mode="island"` needs `data-mount="#selector"`,
+  anything else is wired) and return the apps.
+* Each app carries `stop()`, `restart()` (a fresh interpreter),
+  `destroy()`, `status` and (wired) `state`.
+
+Every mount boots its **own** wasm interpreter (each `PicatWasm()` call
+is an independent instance with its own filesystem), so their
+`/dom_frame`, `/dom_events` and `/dom_state` files cannot collide, and
+several apps live on one page.  Stopping is per instance too: the
+library writes `/picat_stop` into the one module's filesystem (the
+interpreter's yield points check it -- see browser_stub.c); the
+page-wide `window.__picatStop` global would stop every mount at once,
+so the library never uses it.
+
+Gotchas a program author hits:
+
+* **map put/3 is a predicate** (it mutates the map in place): it cannot
+  sit in an expression directly -- the computed-if idiom wraps it:
+  `cond(<the put>, S, S)` runs the put and returns the map (the wired
+  example above).  `get/2` IS a function (`S.get(key)` works anywhere).
+* a declared module name is retargeted to `user_code` (the program file
+  is `/user_code.pi`), the same retarget the editor page does; a program
+  with no module line is left alone.
+* binds are SCALARS (a string or number becomes `textContent`);
+  structured markup is an island instead.
+* the state must be JSON-able (maps, lists, numbers, strings, atoms,
+  true/false) -- jsonx `json_emit` writes it.
+
+Checks:
+
+* `node webasm/headless/run_pi.js webasm/headless/dom_web_check.pi` --
+  also checks the wire runtime's state emit (`/dom_state` as one JSON
+  object, parsed back),
+* `python3 test/picat_dom_lib_check.py` -- drives the deployed
+  [host.html](browser/host.html) itself (headless chromium, playwright):
+  the island mounts and renders, clicks drive its Picat handlers, the
+  wired section takes input + a click through the page's own markup and
+  updates the bind, stopping the island leaves the wired app running
+  (per-instance isolation), and a restart takes a fresh interpreter.
+
 ## What is built and what is excluded
 
 The source list is the native object list ([emu/common.mak](../emu/common.mak)), minus pieces

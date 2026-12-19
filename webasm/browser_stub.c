@@ -32,6 +32,20 @@
  *   like any normal return -- the await in doRun settles and the run
  *   is reported as stopped.
  *
+ * TWO stop channels, for the two ways a page drives the interpreter:
+ *
+ *   the window global window.__picatStop -- page-wide, shared by every
+ *   module instance on the page (what the editor page and ui.html use,
+ *   one interpreter per page);
+ *
+ *   the per-instance file /picat_stop in the module's OWN MEMFS --
+ *   what picat-dom.js uses, because a host page can mount SEVERAL
+ *   interpreters (each PicatWasm() call is its own instance with its
+ *   own filesystem) and a global would stop them all.  The library
+ *   writes /picat_stop into the one module it wants to end; the file
+ *   is MEMFS, so the check is a memory lookup.  A fresh instance
+ *   never has the file (a fresh MEMFS), so no clearing is needed.
+ *
  * Why a longjmp out of the middle of the run is safe HERE: the page
  * builds a FRESH interpreter for every Run (freshInterpreter drops the
  * module and rebuilds it), so an abandoned VM is never reused -- the
@@ -52,10 +66,22 @@
 static jmp_buf br_stop_jmp;
 static int br_stop_armed = 0;
 
+/* the per-instance stop file, in this module's own MEMFS.  fopen is
+ * cheap on MEMFS (an in-memory lookup), and the check runs at most
+ * twice per yield. */
+static int br_stop_file(void)
+{
+    FILE *f = fopen("/picat_stop", "rb");
+    if (!f) return 0;
+    fclose(f);
+    return 1;
+}
+
 /* Called at the yield points: if a run is armed and the page has asked
  * to stop, longjmp back into browser_rerun.  The EM_ASM reads the page
  * global directly (no export needed); under a non-browser host there
- * is no window and the flag is simply never up. */
+ * is no window and the flag is simply never up.  The file channel is
+ * per-instance (see the channel notes above). */
 static void br_check_stop(void)
 {
     if (!br_stop_armed) return;
@@ -63,6 +89,7 @@ static void br_check_stop(void)
         return (typeof window !== 'undefined' &&
                 window.__picatStop === true) ? 1 : 0;
     });
+    if (!stopped) stopped = br_stop_file();
     if (stopped) longjmp(br_stop_jmp, 1);
 }
 

@@ -376,7 +376,8 @@ $(STAGE)/kissat/kis_%.o: $(STAGE)/kissat/src/%.c
 
 # ---- link -------------------------------------------------------------
 $(DIST)/picat.js: $(STAGE)/stamp $(OBJS) browser/index.html \
-                  browser/completion.js browser/ui.html \
+                  browser/completion.js browser/ui.html browser/host.html \
+                  lib/picat-dom.js \
                   $(wildcard examples/*) $(DATA_SRC) $(ASPICTOOLS) \
                   $(LIB_PRELOAD_FILES) $(JSONX_PI_FILES) $(GFXWEB_PI_FILES) \
                   $(DOMWEB_PI_FILES) \
@@ -385,7 +386,9 @@ $(DIST)/picat.js: $(STAGE)/stamp $(OBJS) browser/index.html \
 	$(EMCC) $(CFLAGS) $(OBJS) $(EMFLAGS) -o $@
 	sed 's/__PICAT_BUILD_ID__/$(BUILD_ID)/g' browser/index.html > $(DIST)/index.html
 	sed 's/__PICAT_BUILD_ID__/$(BUILD_ID)/g' browser/ui.html > $(DIST)/ui.html
+	sed 's/__PICAT_BUILD_ID__/$(BUILD_ID)/g' browser/host.html > $(DIST)/host.html
 	cp browser/completion.js $(DIST)/completion.js
+	cp lib/picat-dom.js $(DIST)/picat-dom.js
 
 serve: $(DIST)/picat.js
 	@echo "serving $(DIST) on http://localhost:8000 (Ctrl-C to stop)"

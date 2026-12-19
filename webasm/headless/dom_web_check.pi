@@ -1,8 +1,10 @@
 %% dom_web_check.pi -- checks lib2/dom_web.pi: the renderer (el-terms,
-%% escaping, the on= event markers, void tags) and the /dom_events poll
-%% logic (the first-read baseline + the new-event dispatch).  The Elm
-%% loop itself (dom_run) is browser-only; it is exercised by the ui.html
-%% page check (test/dom_ui_check.py).
+%% escaping, the on= event markers, void tags), the /dom_events poll
+%% logic (the first-read baseline + the new-event dispatch) and the wire
+%% runtime's state emit (/dom_state as one JSON object).  The Elm loop
+%% itself (dom_run) and the wire loop (dom_wire_run) are browser-only;
+%% they are exercised by the page checks (test/dom_ui_check.py and
+%% test/picat_dom_lib_check.py).
 %%
 %% This check writes /dom_frame and /dom_events at the wasm filesystem
 %% root, so it runs on the wasm runtime only:
@@ -77,6 +79,21 @@ main =>
     R4[1] := 0,
     poll(R4, Seen),
     dcheck(R4[1], 0, "an unparseable line is silently ignored"),
+    % --- the wire runtime: the state -> /dom_state as ONE JSON object ---
+    % (dom_wire_run itself is browser-only, exercised by the host.html
+    % page check test/picat_dom_lib_check.py; here the state emit is
+    % checked on the wasm runtime)
+    dom_write_state(new_map([greeting = "nobody yet", count = 2])),
+    Ss = read_file_lines("/dom_state"),
+    dcheck(Ss.length, 1, "the state file is one line"),
+    St0 = json_parse(Ss[1]),
+    dcheck(St0.get("greeting"), "nobody yet", "the state file parses back (string)"),
+    dcheck(St0.get("count"), 2, "the state file parses back (number)"),
+    dom_write_state(new_map([greeting = "Hello, Ada!"])),
+    Ss2 = read_file_lines("/dom_state"),
+    dcheck(Ss2.length, 1, "the state file is rewritten as one line"),
+    dcheck(json_parse(Ss2[1]).get("greeting"), "Hello, Ada!",
+           "the rewritten state carries the new value"),
     println("dom_web_check: ALL PASS").
 
 % write one JSON line into /dom_events (what ui.html does per event)

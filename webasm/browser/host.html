@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>A plain host page with two Picat apps</title>
+<!--
+  host.html -- an ARBITRARY host page for the Picat DOM library
+  (picat-dom.js): ordinary HTML with two <script type="text/picat">
+  programs.  It demos both wiring shapes on ONE page, which also
+  exercises the per-mount isolation (two independent interpreters):
+
+  1. an ISLAND (data-mode="island" data-mount="#counter-app"): Picat
+     renders and owns that div's content (el-terms + dom_run, the same
+     shape webasm/dist/ui.html runs);
+
+  2. WIRED (data-mode="wire"): the page keeps its own markup; the input
+     and the button are marked data-picat-input / data-picat-click, the
+     Picat handlers mutate a state map, and the state comes back as one
+     JSON object that updates the data-picat-bind="greeting" element's
+     text (and is shown raw below).
+
+  The stop/restart buttons drive ONLY the island's interpreter, through
+  the library's per-instance stop file -- the wired app keeps running
+  (the page-wide window.__picatStop global would stop both).
+-->
+<style>
+  body { font:15px/1.6 system-ui,sans-serif; margin:2rem auto; max-width:44rem;
+         padding:0 1rem; color:#222; }
+  h1 { font-size:1.4rem; } h2 { font-size:1.1rem; margin-top:2rem; }
+  section { border:1px solid #ddd; border-radius:8px; padding:1rem 1.25rem;
+            margin-top:1rem; background:#fafafa; }
+  button { font:inherit; padding:2px 14px; border:1px solid #bbb;
+           border-radius:5px; background:#fff; cursor:pointer; }
+  button:hover { background:#f0f0f0; }
+  input { font:inherit; padding:3px 8px; border:1px solid #bbb; border-radius:5px; }
+  .island button { margin-right:6px; }
+  #island-status, #wire-status { color:#777; font-size:12px; margin-left:8px; }
+  code { background:#eee; padding:1px 5px; border-radius:4px; }
+</style>
+</head>
+<body>
+<h1>A plain host page with two Picat apps</h1>
+<p>This page is ordinary HTML: two <code>&lt;script type="text/picat"&gt;</code>
+programs, loaded by <code>picat-dom.js</code>.  Each program gets its own
+wasm interpreter; their event handlers are Picat.</p>
+
+<section>
+  <h2>1. An island: Picat renders and owns this box</h2>
+  <div id="counter-app"></div>
+  <p>
+    <button id="island-stop">stop the island</button>
+    <button id="island-restart">restart the island</button>
+    <span id="island-status"></span>
+  </p>
+  <p>Stopping the island does not touch the wired app below: each mount
+  is its own interpreter, stopped through its own stop file.</p>
+</section>
+
+<section>
+  <h2>2. Wired: the markup is the page's own, the handlers are Picat</h2>
+  <p>
+    <input id="who" data-picat-input placeholder="type a name">
+    <button id="shout" data-picat-click>shout</button>
+  </p>
+  <p>Hello, <b><span data-picat-bind="greeting">nobody yet</span></b></p>
+  <p>The state as the library sees it:
+     <code id="state-json">(pending)</code></p>
+  <p><span id="wire-status"></span></p>
+</section>
+
+<script type="text/picat" data-mode="island" data-mount="#counter-app">
+%% the island: the WHOLE box is one el-term, the handlers are Picat.
+import dom_web.
+init() = 0.
+view(N) =
+    el("div", [class = "island"], [
+        el("button", [id = "plus", on = click], ["+1"]),
+        el("button", [id = "minus", on = click], ["-1"]),
+        el("p", [], ["count: ", N]) ]).
+handle(N, Ev) = N + 1, Ev.get("id") == "plus" => true.
+handle(N, Ev) = N - 1, Ev.get("id") == "minus", N > 0 => true.
+handle(N, _Ev) = N => true.
+main => dom_run(init(), view, handle).
+</script>
+
+<script type="text/picat" data-mode="wire">
+%% wired: the page's own markup; the state goes back as JSON.
+%% map put/3 is a PREDICATE (it mutates the map in place), so it cannot
+%% sit in an expression directly -- the computed-if idiom wraps it:
+%% cond(<the put>, S, S) runs the put for its side effect and returns
+%% the map, so the whole handler is one expression.
+import dom_web.
+init() = new_map([greeting = "nobody yet"]).
+handle(S, Ev) = New, Ev.get("type") == "input", Ev.get("id") == "who",
+                Ev.get("value") != "" =>
+    New = cond(S.put(greeting, "Hello, " ++ Ev.get("value") ++ "!"), S, S).
+handle(S, Ev) = New, Ev.get("id") == "shout" =>
+    New = cond(S.put(greeting, "SOMEONE!"), S, S).
+handle(S, _Ev) = S => true.
+main => dom_wire_run(init(), handle).
+</script>
+
+<script src="picat-dom.js"></script>
+<script>
+PicatDom.auto().then(function (apps) {
+  var island = apps[0], wired = apps[1];
+  window.__picatApps = apps;   /* the page's (and the tests') handle */
+  island.onStatus = function (s) {
+    document.getElementById('island-status').textContent = s;
+  };
+  wired.onStatus = function (s) {
+    document.getElementById('wire-status').textContent = s;
+  };
+  wired.onState = function (st) {
+    document.getElementById('state-json').textContent = JSON.stringify(st);
+  };
+  document.getElementById('island-stop').addEventListener('click',
+    function () { island.stop(); });
+  document.getElementById('island-restart').addEventListener('click',
+    function () { island.restart(); });
+}).catch(function (e) {
+  document.body.appendChild(document.createTextNode('picat-dom failed: ' + e));
+});
+</script>
+</body>
+</html>

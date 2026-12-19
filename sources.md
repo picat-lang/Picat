@@ -177,3 +177,22 @@ plan were not fetched.
   are type-sensitive (atom vs string); a top-level JS `var status`
   collides with window.status; string([]) is true; to_string("") is
   "[]".
+
+## the Picat DOM library (the picat-dom round, 2026-12-19)
+
+- All in-repo, no new external sources.  The library extracts the boot/
+  render/event machinery of webasm/browser/ui.html into a parameterized
+  file (browser_boot/browser_rerun/flushRunOutput, the 60 ms frame poll,
+  the delegated listeners, the module-line retarget); the wire runtime
+  (dom_wire_run/dom_write_state) mirrors dom_run + dom_render with
+  jsonx json_emit.  The per-instance stop file (/picat_stop in the
+  module's own MEMFS) follows the project's file-exchange pattern.
+- New Picat fact verified headless (scratch/wire_probe.pi): map put/3
+  used in an expression context (e.g. a handle head's return) is
+  "Undefined procedure: put/3" -- put is a predicate, it mutates in
+  place; the working handler pattern is `S.put(K, V)` as a statement
+  then `New = S`.  get/2 IS a function (`S.get(K)` works anywhere).
+- New wasm fact: each PicatWasm() call is an independent module
+  instance with its OWN MEMFS, so per-mount /dom_frame, /dom_events and
+  /dom_state files cannot collide, and fopen on MEMFS is a memory
+  lookup cheap enough for a twice-per-yield stop-file check.
