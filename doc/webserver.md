@@ -46,12 +46,18 @@ route(post, ["echo"],     echo).
 % A handler is a FUNCTION Handler(Req, Path) = ResponseTerm: the middle
 % argument IS the request path as a segment list -- restate the route
 % pattern in the head and the variables bind.
+% The home page is ONE multiline Picat string literal (a string can span
+% lines; its whitespace is verbatim, so continuation lines are flush-left);
+% html sends a prebuilt string VERBATIM.
 home_page(Req, []) =
-    html(el("body",
-            [ el("h1", ["Hello, world"]),
-              el("p", [class = "lead"], ["A tiny Picat web app."]) ])).
+    html("<body>
+<h1>Hello, world</h1>
+<p class=\"lead\">A tiny Picat web app.</p>
+</body>").
 
-greet(Req, ["hello", Who]) = html(el("h1", ["Hi, ", Who, "!"])).
+% Or build markup with the element helpers -- strings AUTO-ESCAPED, so Who
+% cannot inject markup:
+greet(Req, ["hello", Who]) = html(h1(["Hi, ", Who, "!"])).
 
 echo(Req, ["echo"]) = json(Req.get(body)).  % the parsed POST body
 

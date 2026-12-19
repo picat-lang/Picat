@@ -30,17 +30,21 @@ The routes are declared as facts; the library reads them with `call(route,...)`:
 
 A handler is a FUNCTION `Handler(Req, Path) = ResponseTerm`: the middle
 argument IS the request path as a segment list, so the route pattern restated
-in the head binds the variables.  Element helpers (`body`, `h1`, `p`, `form`,
-...) build tags and AUTO-ESCAPE strings; the constructor calls (`html`,
-`json`, ...) evaluate their arguments; `el` handles VOID tags (`<input>`
-emits no closing tag):
+in the head binds the variables.  The home page is ONE multiline Picat string
+literal (a string can span lines; its whitespace is verbatim, so the
+continuation lines are flush-left), and `html` sends a prebuilt string
+VERBATIM.  `greet` builds markup with the `h1` element helper instead --
+strings AUTO-ESCAPED, so Who cannot inject markup:
 
     home_page(Req, []) =
-        html(body([h1("Hello, world"),
-                   p([class = "lead"], "A tiny Picat web app."),
-                   form([action = "/hello", method = "get"],
-                        [ el("input", [name = "who", placeholder = "your name"]),
-                          button("Greet")])])).
+        html("<body>
+    <h1>Hello, world</h1>
+    <p class=\"lead\">A tiny Picat web app.</p>
+    <form action=\"/hello\" method=\"get\">
+    <input name=\"who\" placeholder=\"your name\">
+    <button>Greet</button>
+    </form>
+    </body>").
 
     greet(Req, ["hello", Who]) =                     % the pattern in the head
         html(h1(["Hi, ", Who, "!"])).                % pieces: the library joins them

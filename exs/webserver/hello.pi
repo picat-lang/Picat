@@ -5,11 +5,13 @@
 %%
 %% Handlers are FUNCTIONS Handler(Req, Path) = ResponseTerm -- the route
 %% pattern restated in the head binds the segments.  The home form GETs
-%% /hello?who=Name; greet also takes the path form /hello/Name.  Markup:
-%% element helpers (h1/p/body/...) build tags, AUTO-ESCAPE strings, and take
-%% LISTS of pieces (joined by the library, no ++); el handles VOID tags
-%% (input emits no closing tag); the html/json/text constructors evaluate
-%% their arguments, the $-terms don't.
+%% /hello?who=Name; greet also takes the path form /hello/Name.  The home
+%% page is ONE multiline Picat string literal (a string can span lines, and
+%% its whitespace is verbatim, so the continuation lines are flush-left --
+%% inline.pi's technique); the html constructor sends a prebuilt string
+%% VERBATIM.  greet uses the h1 helper: strings AUTO-ESCAPED, so Who cannot
+%% inject markup.  The html/json/text constructors evaluate their arguments,
+%% the $-terms don't.
 module hello.
 
 import webserver.
@@ -18,18 +20,24 @@ route(get, home,           home_page).
 route(get, ["hello"],      greet).      % the form's target: /hello?who=Name
 route(get, ["hello", Who], greet).      % the path form:      /hello/Name
 
+% One multiline literal, flush-left: a string keeps its whitespace
+% verbatim, so indented continuation lines would indent the HTML.
 home_page(Req, []) =
-    html(body([h1("Hello, world"),
-               p([class = "lead"], "A tiny Picat web app."),
-               form([action = "/hello", method = "get"],
-                    [ el("input", [name = "who", placeholder = "your name"]),
-                      button("Greet")])])).
+    html("<body>
+<h1>Hello, world</h1>
+<p class=\"lead\">A tiny Picat web app.</p>
+<form action=\"/hello\" method=\"get\">
+<input name=\"who\" placeholder=\"your name\">
+<button>Greet</button>
+</form>
+</body>").
 
 greet(Req, ["hello", Who]) = html(h1(["Hi, ", Who, "!"])).
 
+% the form's target: pull the name out of the query and reuse the path form
 greet(Req, ["hello"]) = R =>
     Q = Req.get(query),
-    R = html(h1(["Hi, ", Q.get("who", "world")])).
+    R = greet(Req, ["hello", Q.get("who", "world")]).
 
 main => web_serve(8080).
 main([P|_]) => web_serve(to_integer(P)).
