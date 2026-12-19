@@ -408,6 +408,74 @@ xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe \
     python3 test/gfx3d_browsers.py firefox
 ```
 
+## The DOM as a Picat term (ui.html)
+
+[ui.html](browser/ui.html) runs a **Picat UI program**: the page is ONE
+`el`-term rendered by [lib2/dom_web.pi](../lib2/dom_web.pi), and the event
+handlers are Picat functions.  A program is three functions:
+
+```picat
+init() = 0.
+view(N) =                                  % the WHOLE page as one el-term
+    el("div", [class = "app"], [
+        el("button", [id = "plus", on = click], ["+1"]),
+        el("p", [], ["count: ", N]) ]).
+handle(N, Ev) = N + 1, Ev.get("id") == "plus" => true.
+handle(N, _Ev) = N => true.
+main => dom_run(init(), view, handle).
+```
+
+The protocol mirrors the graphics backend's `/gfx_frame` // `/gfx_events`
+exchange:
+
+* the program renders the term into `/dom_frame`; the page repaints its
+  root element from the file (the input focus is restored by id across
+  re-renders, the caret kept at the value's end),
+* the attribute `on = click` / `on = input` marks an INTERACTIVE element
+  (it renders as `data-dom-ev` + `data-dom-id`); one delegated listener
+  forwards the matching clicks/inputs into `/dom_events` as one JSON line
+  with a growing `n`,
+* the program polls `/dom_events` (a 16 ms `bp.c_sleep_us` yield between
+  polls -- an Asyncify yield point, so the page stays responsive and the
+  Stop button ends the run inside it) and hands the event to `handle` as
+  a Picat map parsed with jsonx: `Ev.get("type")`, `.get("id")`,
+  `.get("value")` (jsonx object keys are Picat STRINGS),
+* events queued BEFORE the run started are baselined by an explicit
+  prime (`prime_events`, the graphics backend's priming) -- a discrete
+  click of this run is never swallowed.
+
+`dom_web.pi` is preloaded at the wasm filesystem root (like the
+jsonx/bits/fp files, because the wasm loader finds module sources in the
+CWD) and imports jsonx and util only.  **Do not name a module predicate
+`prime`**: it collides with the VM's internal prime machinery (the
+loader's `bp_prime` / `next_prime`) and breaks at call time with a
+nonsensical arithmetic error -- the runtime's priming predicate is
+`prime_events` for that reason.
+
+The examples dropdown holds the `x_dom_*` programs preloaded at
+`/examples` (a restart runs the program the user had selected, not the
+first one; a restart and the first boot both take a fresh interpreter,
+and the selection survives the dropdown rebuild):
+
+* `x_dom_counter.pi` -- a click counter: the state is a number, the
+  handlers are two guarded Picat function clauses,
+* `x_dom_todo.pi` -- a todo list: the state is a Picat map (items,
+  draft); the input mirrors its value into the state on every input
+  event, so a re-render keeps it, and Add appends.
+
+Checks:
+
+* `node webasm/headless/run_pi.js webasm/headless/dom_web_check.pi` --
+  the renderer (el-terms, escaping, the `on=` markers, void tags), the
+  `/dom_frame` round-trip and the poll logic (the priming, the new-event
+  dispatch, an old `n` and an unparseable line) -- 17 checks on the wasm
+  runtime (it writes `/dom_frame` and `/dom_events` at the FS root, so
+  it does not run natively),
+* `python3 test/dom_ui_check.py` -- drives the deployed page itself
+  (headless chromium, playwright): the boot reaches a rendered counter,
+  clicks drive the Picat handlers, the todo takes input + add, Stop ends
+  the run at the yield point, and there are no JS errors.
+
 ## What is built and what is excluded
 
 The source list is the native object list ([emu/common.mak](../emu/common.mak)), minus pieces

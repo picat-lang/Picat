@@ -1,0 +1,251 @@
+%% dom_web.pi -- the DOM as a Picat term: a browser UI runtime for the
+%% webasm Picat (webasm/dist/ui.html is the page that runs it).  A ui
+%% program is three functions:
+%%
+%%     init()        = the initial state,
+%%     view(State)   = the WHOLE page as ONE el-term (an element: a tag,
+%%                     a list of attributes, a list of children),
+%%     handle(State, Ev) = the next state -- THE EVENT HANDLERS ARE PICAT.
+%%
+%% dom_run loops them: it renders the term into /dom_frame (the page
+%% paints it into its root element), then polls /dom_events (the page
+%% forwards clicks and inputs there as one JSON line) until a new event
+%% arrives, and calls handle.  An event is a Picat MAP parsed with jsonx:
+%% Ev.get("type"), Ev.get("id"), Ev.get("value").
+%%
+%%     import dom_web.
+%%
+%%     init() = 0.
+%%     view(N) =
+%%         el("div", [class = "app"], [
+%%             el("button", [id = "plus", on = click], ["+1"]),
+%%             el("p", [], ["count: ", N]) ]).
+%%     handle(N, Ev) = N + 1, Ev.get("id") == "plus" => true.
+%%     handle(N, _Ev) = N => true.
+%%
+%%     main => dom_run(init(), view, handle).
+%%
+%% The runtime imports jsonx and util (both preloaded at the wasm
+%% filesystem root): open/write_byte/close, read_file_lines, to_string,
+%% ord and new_array are builtins.  The only browser dependency is the
+%% 16 ms yield between polls -- bp.c_sleep_us, an Asyncify yield point of
+%% the wasm build (the page's Stop button ends the run inside it);
+%% natively the catch yields nothing, so the runtime is browser-only and
+%% only the renderer is probed outside it.  The design mirrors
+%% lib2/gfx_web.pi: a file the page reads (/dom_frame) and a file the
+%% page writes (/dom_events).
+
+module dom_web.
+
+import jsonx.
+import util.
+
+% ---- the DOM term -----------------------------------------------------
+%
+% A page is ONE element: el(Tag, Attrs, Kids) -- a tag, a list of
+% attributes, a list of children.  Children nest: a string (AUTO-ESCAPED),
+% raw(S) markup (verbatim), a nested el, or a list of those.  el returns
+% raw(...), so an element nests as a child without being double-escaped.
+
+% el(Tag, Kids): <Tag>Kids</Tag>.  For a VOID tag (input, br, ...) the
+% second argument is the ATTRIBUTE list instead -- the same rule the
+% webserver's el uses (void elements have no kids).  The body string is
+% built FIRST and wrapped afterwards: $raw(...) is a $-form, its argument
+% expression would stay unevaluated (the trap the webserver avoids the
+% same way).
+el(Name, Attrs) = R, void_tag(Name) =>
+    Body = "<" ++ Name ++ attrs_str(Attrs) ++ ">",
+    R = $raw(Body).
+el(Name, Kids) = R =>
+    Body = "<" ++ Name ++ ">" ++ kids_str(Kids) ++ "</" ++ Name ++ ">",
+    R = $raw(Body).
+
+% el(Tag, Attrs, Kids): one element.  Attrs is a list of Key=Value pairs
+% (values escaped); Kids is as el/2 takes.  VOID tags emit no closing tag
+% and ignore Kids (HTML5: <br></br> parses as TWO breaks).  The special
+% attribute on = click/input marks an INTERACTIVE element: the renderer
+% emits data-dom-ev + data-dom-id instead of an on= attribute, and the
+% page's delegated listener forwards the matching events to the program.
+el(Name, Attrs, Kids) = R, void_tag(Name) =>
+    Body = "<" ++ Name ++ attrs_str(Attrs) ++ ">",
+    R = $raw(Body).
+el(Name, Attrs, Kids) = R =>
+    Body = "<" ++ Name ++ attrs_str(Attrs) ++ ">" ++
+           kids_str(Kids) ++ "</" ++ Name ++ ">",
+    R = $raw(Body).
+
+% text(S): an auto-escaped text node (a bare string child does the same;
+% text/1 just reads as a node).
+text(S) = S.
+
+% raw(S): verbatim markup, no auto-escape; it nests unescaped.
+raw(S) = $raw(S).
+
+% the HTML5 void elements: no closing tag ever.
+void_tag("area").
+void_tag("base").
+void_tag("br").
+void_tag("col").
+void_tag("embed").
+void_tag("hr").
+void_tag("img").
+void_tag("input").
+void_tag("link").
+void_tag("meta").
+void_tag("param").
+void_tag("source").
+void_tag("track").
+void_tag("wbr").
+
+% ---- the renderer: the term -> html -----------------------------------
+
+% dom_render(D): serialize the el-term (or a LIST of them) into
+% /dom_frame -- one write per render; the page repaints on change.
+dom_render(D) =>
+    Txt = kids_str(D),
+    Fd = open("/dom_frame", write),
+    write_byte(Fd, [ord(C) : C in Txt]),
+    close(Fd).
+
+% attrs_str(Pairs): the attribute list -> html.  on = Ev becomes the
+% interactive marker; its data-dom-id is the element's own id attribute
+% value ("" when the element has none -- set an id on the elements the
+% program dispatches on).
+attrs_str(Pairs) = S =>
+    Id = attr_value(Pairs, id, ""),
+    S = join([attr_str(P, Id) : P in Pairs], "").
+
+% one attribute.  on = Ev: the interactive marker -- data-dom-ev carries
+% the event name (click, input), data-dom-id the target's id (the event
+% record's id field).
+attr_str(on = Ev, Id) = S =>
+    S = " data-dom-ev=\"" ++ to_string(Ev) ++ "\"" ++ dom_id_attr(Id).
+% a string value passes through (to_string of the empty string would be
+% the term "[]").
+attr_str(K = V, _Id) = S, string(V) =>
+    S = " " ++ to_string(K) ++ "=\"" ++ esc(V) ++ "\"".
+% every other pair: ' k="v"' (value escaped).
+attr_str(K = V, _Id) = S =>
+    S = " " ++ to_string(K) ++ "=\"" ++ esc(to_string(V)) ++ "\"".
+
+% the value of the attribute K in Pairs (the default when absent).
+attr_value([K = V|_T], K, _D) = V => true.
+attr_value([_P|T], K, D) = V =>
+    V = attr_value(T, K, D).
+attr_value([], _K, D) = D => true.
+
+% the marker's id half, only when the element has an id.
+dom_id_attr("") = "" => true.
+dom_id_attr(Id) = S =>
+    S = " data-dom-id=\"" ++ esc(to_string(Id)) ++ "\"".
+
+% kids_str(K): the children -> html.  raw(S) verbatim, a string/number/
+% atom escaped, a list or array rendered piecewise.
+kids_str(raw(S)) = R => R = S.
+kids_str(K) = R, string(K) => R = esc(K).
+kids_str(K) = R, number(K) => R = esc(to_string(K)).
+kids_str(K) = R, atom(K) => R = esc(to_string(K)).
+kids_str(K) = R, list(K) => R = join([kids_str(C) : C in K], "").
+kids_str(K) = R, array(K) => R = join([kids_str(C) : C in K], "").
+
+% esc(S): HTML-escape the five special characters (same set the webserver
+% escapes).
+esc(S) = E =>
+    E = esc_concat(S).
+
+esc_concat([]) = "".
+esc_concat([C|T]) = R =>
+    R = esc_char(C) ++ esc_concat(T).
+
+esc_char(C) = R =>
+    R = cond(C == chr(38),  "&amp;",
+        cond(C == chr(60),  "&lt;",
+        cond(C == chr(62),  "&gt;",
+        cond(C == chr(34),  "&quot;",
+        cond(C == chr(39),  "&#39;", [C]))))).
+
+% ---- the runtime: the render <- event loop ----------------------------
+%
+% dom_run(Init, View, Handle): render the initial page, then loop
+% render <- wait for an event <- handle.  View and Handle are function
+% names (atoms) or function values: the calls View(State) and
+% Handle(State, Ev) dispatch dynamically.  The loop is tail-recursive and
+% never returns; the page's Stop button ends the run at the yield point.
+
+dom_run(State0, View, Handle) =>
+    Seen = new_array(1),
+    Seen[1] := -1,
+    prime_events(Seen),
+    render_loop(State0, View, Handle, Seen).
+
+% prime_events(Seen): record the events the page queued BEFORE this run
+% started (the page's counter persists across interpreter restarts), so
+% they are never dispatched -- the same priming the graphics backend
+% does.  The prime happens once, at the start of dom_run; every event
+% that arrives afterwards dispatches (a discrete click must not be
+% swallowed by the loop's first poll, the way the graphics backend's
+% continuous pointer stream can be).  NOTE: the name is prime_events,
+% not prime -- a module predicate named prime collides with the VM's
+% internal prime machinery (the loader's bp_prime / next_prime) and
+% breaks at call time with a nonsensical arithmetic error.
+prime_events(Seen) =>
+    catch ( ( Ls = read_file_lines("/dom_events"),
+              ( Ls.length >= 1 -> prime_events_line(Seen, Ls[1]) ; true ) ),
+           _, true ).
+
+prime_events_line(Seen, Line) =>
+    catch ( ( V = json_parse(Line),
+              N = V.get("n", -1),
+              ( number(N) -> Seen[1] := N ; true ) ),
+           _, true ).
+
+render_loop(State, View, Handle, Seen) =>
+    dom_render(View(State)),
+    Ev = next_event(Seen),
+    render_loop(Handle(State, Ev), View, Handle, Seen).
+
+% next_event(Seen): poll /dom_events until a NEW event arrives, and
+% return it as a map.  The page rewrites the file per event with a
+% growing "n", so new means n > Seen[1].  The pre-run events were
+% baselined by prime_events() (see dom_run), so everything this loop sees is a
+% real event of this run.  A missing or unreadable file (nothing has
+% arrived yet) is silently ignored, and a line jsonx cannot parse is too
+% (the next event rewrites the file).
+next_event(Seen) = Ev =>
+    R = new_array(2),
+    R[1] := 0,
+    while (R[1] =:= 0)
+        poll(R, Seen),
+        if R[1] =:= 0 then
+            yield_16()
+        end
+    end,
+    Ev = R[2].
+
+% one poll: read the file, dispatch when the counter grew.  The result
+% goes into the array cell R (R[1] the found flag, R[2] the event map)
+% because a while loop cannot bind the result of its own body.
+poll(R, Seen) =>
+    catch ( ( Ls = read_file_lines("/dom_events"),
+              ( Ls.length >= 1 ->
+                    poll_line(R, Seen, Ls[1])
+              ; true ) ),
+           _, true ).
+
+poll_line(R, Seen, Line) =>
+    catch ( ( V = json_parse(Line),
+              N = V.get("n", -1),
+              ( number(N), N > Seen[1] ->
+                    Seen[1] := N,
+                    R[2] := V,
+                    R[1] := 1
+              ; true ) ),
+           _, true ).
+
+% the 16 ms yield between polls -- the Asyncify yield point of the wasm
+% build (the page's Stop button ends the run inside it).  Natively
+% c_sleep_us does not exist; the catch yields nothing (the poll loop
+% spins, the way the graphics backend's gfx_yield does), so the runtime
+% is browser-only and only the renderer is probed outside it.
+yield_16() =>
+    catch(bp.c_sleep_us(16000), _, true).

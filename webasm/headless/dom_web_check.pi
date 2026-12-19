@@ -1,0 +1,98 @@
+%% dom_web_check.pi -- checks lib2/dom_web.pi: the renderer (el-terms,
+%% escaping, the on= event markers, void tags) and the /dom_events poll
+%% logic (the first-read baseline + the new-event dispatch).  The Elm
+%% loop itself (dom_run) is browser-only; it is exercised by the ui.html
+%% page check (test/dom_ui_check.py).
+%%
+%% This check writes /dom_frame and /dom_events at the wasm filesystem
+%% root, so it runs on the wasm runtime only:
+%%
+%%     node webasm/headless/run_pi.js webasm/headless/dom_web_check.pi
+%%
+%% Every check prints "ok: <name>"; the first failure prints got/exp and
+%% throws (so a red run stops at the cause).
+
+module dom_web_check.
+
+import dom_web.
+import jsonx.
+
+main =>
+    % --- the renderer: markers, escaping, void tags, nesting ---
+    dcheck(kids_str(el("button", [id = "plus", on = click], ["+1"])),
+           "<button id=\"plus\" data-dom-ev=\"click\" data-dom-id=\"plus\">+1</button>",
+           "the on= marker renders + carries the id"),
+    dcheck(kids_str(el("input", [id = "what", on = input, value = "a\"b<c"])),
+           "<input id=\"what\" data-dom-ev=\"input\" data-dom-id=\"what\" value=\"a&quot;b&lt;c\">",
+           "a void el/2 with attrs (no closing tag, escaped)"),
+    dcheck(kids_str(el("h1", [], ["a & <b>"])),
+           "<h1>a &amp; &lt;b&gt;</h1>",
+           "kids escaped"),
+    dcheck(kids_str(el("p", [], ["count: ", 42])),
+           "<p>count: 42</p>",
+           "number kid"),
+    dcheck(kids_str(el("div", [], [raw("<hr>"), "x<y"])),
+           "<div><hr>x&lt;y</div>",
+           "raw nests unescaped"),
+    dcheck(kids_str(el("ul", [], [ el("li", [], [I]) : I in 1..2 ])),
+           "<ul><li>1</li><li>2</li></ul>",
+           "nested list comprehension"),
+    dcheck(kids_str(el("p", [class = "c", hidden = true], ["t"])),
+           "<p class=\"c\" hidden=\"true\">t</p>",
+           "plain attrs render as k=\"v\""),
+    % --- dom_render: the term -> /dom_frame, read back identical ---
+    dom_render(el("p", [class = "c"], ["hello & <world>"])),
+    Ls = read_file_lines("/dom_frame"),
+    dcheck(Ls.length, 1, "the frame file is one line"),
+    dcheck(Ls[1], "<p class=\"c\">hello &amp; &lt;world&gt;</p>",
+           "the frame file holds the rendered html"),
+    % --- the poll logic: the pre-run events are baselined by prime(),
+    % --- then every event whose counter grew dispatches ---
+    % (the event file the page writes per event: one JSON line, growing n)
+    write_events("{\"n\": 5, \"type\": \"click\", \"id\": \"plus\", \"value\": \"\"}"),
+    Seen = new_array(1),
+    Seen[1] := -1,
+    prime_events(Seen),
+    dcheck(Seen[1], 5, "prime records the pre-run counter"),
+    R0 = new_array(2),
+    R0[1] := 0,
+    poll(R0, Seen),
+    dcheck(R0[1], 0, "the primed event is not dispatched"),
+    write_events("{\"n\": 6, \"type\": \"click\", \"id\": \"minus\", \"value\": \"x\"}"),
+    R2 = new_array(2),
+    R2[1] := 0,
+    poll(R2, Seen),
+    dcheck(R2[1], 1, "a new n dispatches (the first click of a run is real)"),
+    Ev = R2[2],
+    dcheck(Ev.get("id"), "minus", "the event map (jsonx, string keys)"),
+    dcheck(Ev.get("value"), "x", "the event value"),
+    dcheck(Ev.get("type"), "click", "the event type"),
+    write_events("{\"n\": 6, \"type\": \"click\", \"id\": \"other\", \"value\": \"\"}"),
+    R3 = new_array(2),
+    R3[1] := 0,
+    poll(R3, Seen),
+    dcheck(R3[1], 0, "an old n does not dispatch"),
+    write_events("not json at all"),
+    R4 = new_array(2),
+    R4[1] := 0,
+    poll(R4, Seen),
+    dcheck(R4[1], 0, "an unparseable line is silently ignored"),
+    println("dom_web_check: ALL PASS").
+
+% write one JSON line into /dom_events (what ui.html does per event)
+write_events(Line) =>
+    Fd = open("/dom_events", write),
+    write_byte(Fd, [ord(C) : C in Line ++ "\n"]),
+    close(Fd).
+
+dcheck(Actual, Expected, Name) =>
+    (Actual == Expected -> ok(Name)
+    ;  println("FAIL: " ++ Name),
+       println("  got: " ++ show(Actual)),
+       println("  exp: " ++ show(Expected)),
+       throw($dom_web_check_failed(Name))).
+
+ok(N) => println("ok: " ++ N).
+
+show(X) = S, string(X) => S = X.
+show(X) = S => S = to_fstring("%w", X).

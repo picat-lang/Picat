@@ -1,0 +1,26 @@
+%% x_dom_counter.pi -- a click counter in the browser: the whole page is
+%% ONE el-term and the event handlers are Picat.  Run it in
+%% webasm/dist/ui.html (the examples dropdown, Restart).  The state is a
+%% number; view/1 renders the page, handle/2 is the handlers -- pure
+%% Picat functions, no JavaScript.
+module x_dom_counter.
+
+import dom_web.
+
+init() = 0.
+
+% the page: one element with attributes and children
+view(N) =
+    el("div", [class = "app"], [
+        el("h1", [], ["Counter"]),
+        el("button", [id = "plus", on = click], ["+1"]),
+        el("button", [id = "minus", on = click], ["-1"]),
+        el("p", [class = "count"], ["count: ", N]) ]).
+
+% the handlers: Picat functions matching on the event map
+% (Ev.get("type"), Ev.get("id"), Ev.get("value"))
+handle(N, Ev) = N + 1, Ev.get("id") == "plus" => true.
+handle(N, Ev) = N - 1, Ev.get("id") == "minus" => true.
+handle(N, _Ev) = N => true.
+
+main => dom_run(init(), view, handle).

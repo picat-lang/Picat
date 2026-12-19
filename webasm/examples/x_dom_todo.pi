@@ -1,0 +1,42 @@
+%% x_dom_todo.pi -- a todo list in the browser: input + add, all in
+%% Picat.  Run it in webasm/dist/ui.html (the examples dropdown,
+%% Restart).  The state is a map (items, draft); view/1 renders the page,
+%% handle/2 is the handlers.  The input mirrors its value into the state
+%% on every input event, so a re-render keeps it (the input is re-created
+%% per render; the page restores the focus by id and keeps the caret at
+%% the value's end).
+module x_dom_todo.
+
+import dom_web.
+
+init() = new_map([items = [], draft = ""]).
+
+view(S) = R =>
+    Ls = S.get(items),
+    R = el("div", [class = "app"], [
+        el("h1", [], ["Todo"]),
+        el("input", [id = "what", on = input,
+                     placeholder = "what needs doing",
+                     value = S.get(draft)]),
+        el("button", [id = "add", on = click], ["Add"]),
+        el("ul", [], [ el("li", [], [T]) : T in Ls ]),
+        el("p", [], [to_string(Ls.length) ++ " item(s)"]) ]).
+
+% the handlers: the input mirrors its value, add appends.  put/3 is
+% imperative (it mutates the map in place and returns nothing), so the
+% mutation is a statement and the handler hands back the same map.
+handle(S, Ev) = S2, Ev.get("type") == "input" =>
+    S.put(draft, Ev.get("value")),
+    S2 = S.
+handle(S, Ev) = S2, Ev.get("type") == "click", Ev.get("id") == "add" =>
+    W = S.get(draft),
+    ( W == "" ->
+          S2 = S
+    ; Items = S.get(items) ++ [W],
+      S.put(items, Items),
+      S.put(draft, ""),
+      S2 = S
+    ).
+handle(S, _Ev) = S => true.
+
+main => dom_run(init(), view, handle).

@@ -195,7 +195,8 @@ FP_PRELOADS := \
 LIB_PRELOAD_FILES := ../lib2/udf.pi ../lib2/udf_ops.pi ../lib2/fp.pi \
                      ../lib2/cp2.pi ../lib/common_constr.pi \
                      ../lib/cp_sat_mip_smt.pi ../lib/global_reif.pi \
-                     ../lib/global_reif_graph.pi ../lib2/sat2.pi
+                     ../lib/global_reif_graph.pi ../lib2/sat2.pi \
+                     ../lib2/dom_web.pi
 
 # the pure-Picat lib2 modules that wasm code may import (jsonx, bits):
 # they land at the filesystem root like the udf/fp files, because the
@@ -259,6 +260,17 @@ GFXWEB_PRELOADS := \
   --preload-file ../lib2/gfx_web.pi@/gfx_web.pi \
   --preload-file ../lib2/gfx_web.pi@/graphics.pi
 
+# dom_web (lib2/dom_web.pi, the DOM-as-a-Picat-term UI runtime): pure
+# Picat (imports jsonx and util, both preloaded) that renders an el-term
+# into /dom_frame and polls /dom_events for the page's forwarded events.
+# It is the backend of webasm/browser/ui.html, the page that runs the
+# x_dom_* examples: the page is ONE el-term, the event handlers are
+# Picat.  Lands at the filesystem root like the jsonx/bits files, because
+# the wasm loader finds module sources in the CWD, not in /lib2.
+DOMWEB_PRELOADS := \
+  --preload-file ../lib2/dom_web.pi@/dom_web.pi
+DOMWEB_PI_FILES := ../lib2/dom_web.pi
+
 # util (lib/util.pi) and timex (lib2/timex.pi): the two library modules
 # the animation examples import alongside graphics -- balls, chirp,
 # cubeballs, graphics_tour, knight_tour, matshow_demo and watch all do.
@@ -298,6 +310,7 @@ EMFLAGS := -sMODULARIZE=1 -sEXPORT_NAME=PicatWasm \
             $(FP_PRELOADS) \
             $(JSONX_PRELOADS) \
             $(GFXWEB_PRELOADS) \
+            $(DOMWEB_PRELOADS) \
             $(UTIL_PRELOADS) \
             $(CP2_PRELOADS) \
             $(SAT2_PRELOADS) \
@@ -363,13 +376,15 @@ $(STAGE)/kissat/kis_%.o: $(STAGE)/kissat/src/%.c
 
 # ---- link -------------------------------------------------------------
 $(DIST)/picat.js: $(STAGE)/stamp $(OBJS) browser/index.html \
-                  browser/completion.js \
+                  browser/completion.js browser/ui.html \
                   $(wildcard examples/*) $(DATA_SRC) $(ASPICTOOLS) \
                   $(LIB_PRELOAD_FILES) $(JSONX_PI_FILES) $(GFXWEB_PI_FILES) \
+                  $(DOMWEB_PI_FILES) \
                   $(UTIL_PI_FILES) $(GIT_STAMP)
 	mkdir -p $(DIST)
 	$(EMCC) $(CFLAGS) $(OBJS) $(EMFLAGS) -o $@
 	sed 's/__PICAT_BUILD_ID__/$(BUILD_ID)/g' browser/index.html > $(DIST)/index.html
+	sed 's/__PICAT_BUILD_ID__/$(BUILD_ID)/g' browser/ui.html > $(DIST)/ui.html
 	cp browser/completion.js $(DIST)/completion.js
 
 serve: $(DIST)/picat.js

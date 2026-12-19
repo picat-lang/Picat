@@ -1,0 +1,227 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Picat UI -- the DOM as a Picat term</title>
+<!--
+  ui.html -- a browser page that runs a Picat UI program: the page is
+  ONE el-term rendered by lib2/dom_web.pi, the event handlers are Picat.
+
+  The protocol (mirrors the graphics backend's /gfx_frame // /gfx_events):
+
+  * the program renders into /dom_frame: one element's html, rewritten
+    on every state change;
+  * this page repaints #root from /dom_frame (the input focus is
+    restored by id across re-renders);
+  * one delegated listener forwards clicks/inputs on elements the
+    program marked (on = click/input renders as data-dom-ev +
+    data-dom-id) into /dom_events as one JSON line with a growing n;
+  * the program polls /dom_events and baselines its first read, so
+    events queued before the run are never delivered (the same priming
+    the graphics backend does).
+
+  The examples dropdown holds the x_dom_* programs preloaded at
+  /examples; the badge identifies the build this page was made from.
+-->
+<style>
+  :root { --bg:#1e1f24; --fg:#d7dae0; --dim:#8a8f98; --line:#33353d; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:14px/1.5 system-ui,sans-serif; background:var(--bg);
+         color:var(--fg); display:flex; flex-direction:column; height:100vh; }
+  header { display:flex; align-items:center; gap:10px; padding:6px 12px;
+           background:#26272e; border-bottom:1px solid var(--line); flex-wrap:wrap; }
+  header b { font-weight:600; }
+  .badge { background:#1b1c21; border:1px solid var(--line); border-radius:4px;
+           padding:1px 8px; font:11px/1.6 monospace; color:var(--dim); }
+  header select { background:#1b1c21; color:var(--fg); border:1px solid var(--line);
+                  border-radius:4px; padding:3px 6px; }
+  header button { background:#31333c; color:var(--fg); border:1px solid var(--line);
+                  border-radius:4px; padding:3px 12px; cursor:pointer; }
+  header button:hover { background:#3a3d47; }
+  header button.stop { color:#ff7b72; }
+  #status { margin-left:auto; color:var(--dim); font-size:12px; }
+  #root { flex:1; overflow:auto; padding:16px; }
+  #termbox { border-top:1px solid var(--line); background:#141519; }
+  #termbox summary { padding:4px 12px; cursor:pointer; color:var(--dim);
+                     font-size:12px; user-select:none; }
+  #term { margin:0; padding:0 12px 8px; font:12px/1.5 monospace; color:#9ecb9e;
+          max-height:140px; overflow:auto; white-space:pre-wrap; }
+</style>
+</head>
+<body>
+<header>
+  <b>Picat UI</b>
+  <span class="badge" id="badge" title="the build this page was made from">__PICAT_BUILD_ID__</span>
+  <select id="examples"></select>
+  <button id="restart">&#8635; Restart</button>
+  <button id="stop" class="stop">&#9632; Stop</button>
+  <span id="status">starting&hellip;</span>
+</header>
+<div id="root"></div>
+<div id="termbox"><details><summary>output</summary><pre id="term"></pre></details></div>
+<script src="picat.js"></script>
+<script>
+'use strict';
+var M = null, booted = false, running = false, restartRequested = false;
+var $ = function (id) { return document.getElementById(id); };
+/* stEl, not status: a top-level `var status` collides with the
+   window.status string property and the assignment fails */
+var term = $('term'), stEl = $('status'), root = $('root');
+
+function appendOut(s) { term.textContent += s; }
+function setStatus(s) { stEl.textContent = s; }
+function flushRunOutput() {
+  var st;
+  try {
+    if ((st = M.FS.getStream(1)) && st.tty) st.tty.ops.fsync(st.tty);
+    if ((st = M.FS.getStream(2)) && st.tty) st.tty.ops.fsync(st.tty);
+  } catch (e) { /* best effort only */ }
+}
+
+/* ---- the DOM shim ------------------------------------------------------
+   /dom_frame -> #root, DOM events -> /dom_events.  The program renders
+   the page as ONE el-term; this loop repaints from the file (60 ms poll;
+   a program that renders again between polls is still repainted).  The
+   input focus is restored by id across re-renders, the caret kept at the
+   value's end, so typing in a field the program mirrors into its state
+   survives the repaint.  One delegated listener forwards clicks/inputs
+   on marked elements (data-dom-ev) into /dom_events as one JSON line
+   with a growing n; the program baselines its first read. */
+var lastFrame = null;
+setInterval(function () {
+  if (!booted) return;
+  var f;
+  try { f = M.FS.readFile('/dom_frame', { encoding: 'utf8' }); }
+  catch (e) { return; }
+  if (f == null || f === lastFrame) return;
+  lastFrame = f;
+  var ae = document.activeElement, aid = ae && ae.id;
+  root.innerHTML = f;
+  if (aid) {
+    var n = document.getElementById(aid);
+    if (n && n !== document.activeElement) {
+      n.focus();
+      try { n.setSelectionRange(n.value.length, n.value.length); } catch (e2) {}
+    }
+  }
+}, 60);
+
+var seq = 0;
+function domWriteEvent(type, id, value) {
+  if (!booted) return;
+  seq++;
+  M.FS.writeFile('/dom_events',
+    JSON.stringify({ n: seq, type: type, id: id || '',
+                     value: value == null ? '' : value }));
+}
+root.addEventListener('click', function (e) {
+  var t = e.target.closest('[data-dom-ev]');
+  if (!t) return;
+  e.preventDefault();
+  domWriteEvent(t.getAttribute('data-dom-ev'),
+                t.getAttribute('data-dom-id') || t.id || '', '');
+});
+root.addEventListener('input', function (e) {
+  var t = e.target.closest('[data-dom-ev]');
+  if (!t) return;
+  domWriteEvent('input',
+                t.getAttribute('data-dom-id') || t.id || '', t.value);
+});
+
+/* ---- boot and run ------------------------------------------------------
+   A fresh interpreter per run: drop the old module (its memory is
+   reclaimed), create a new one, boot with /lib2 on the path, run the
+   selected example.  A dom_run program never returns: the ccall is
+   awaited and resolves when the Stop button ends it at the yield point
+   (rc 130) -- until then the page stays responsive (the yield gives the
+   browser its frames). */
+function createModule() {
+  return PicatWasm({
+    print:    function (s) { appendOut(s); },
+    printErr: function (s) { appendOut(s); }
+  }).then(function (mod) {
+    M = mod; booted = false; return mod;
+  });
+}
+
+function populateExamples() {
+  var files = M.FS.readdir('/examples')
+                 .filter(function (f) { return /^x_dom_.*\.pi$/.test(f); })
+                 .sort();
+  var sel = $('examples');
+  sel.innerHTML = '';
+  files.forEach(function (f) {
+    var o = document.createElement('option');
+    o.value = f; o.textContent = f;
+    sel.appendChild(o);
+  });
+}
+
+async function runProgram() {
+  var prog = $('examples').value;
+  var src;
+  try { src = M.FS.readFile('/examples/' + prog, { encoding: 'utf8' }); }
+  catch (e) { appendOut('\ncannot read ' + prog + '\n'); return; }
+  lastFrame = null;
+  /* picat requires the module name to match the file (/user_code.pi), so
+     a declared name is retargeted to user_code -- the same retarget the
+     editor page does.  A program with no module line is left alone (the
+     page never adds one: that breaks some libraries). */
+  var code = src.replace(/^\s*module\s+[A-Za-z_]\w*\s*\./m, 'module user_code.');
+  M.FS.writeFile('/user_code.pi', code);
+  flushRunOutput();
+  running = true; setStatus('running\u2026');
+  var rc = -1, failed = false;
+  try {
+    rc = await M.ccall('browser_rerun', 'number', ['string'], ['']);
+    flushRunOutput();
+  } catch (e) {
+    /* picat calls exit(1) on uncaught errors; the runtime survives */
+    failed = true; flushRunOutput();
+  }
+  running = false;
+  var msg = failed ? 'failed' :
+            (rc === 130 ? 'stopped' : 'ended (rc ' + rc + ')');
+  setStatus(msg);
+  if (restartRequested) { restartRequested = false; start(); }
+}
+
+async function start() {
+  /* the selection survives the rebuild: populateExamples() re-fills the
+     dropdown (which resets it to the first example), so a restart runs
+     the program the user had selected, not the first one */
+  var prog = $('examples').value;
+  setStatus('starting\u2026');
+  window.__picatStop = false;  /* clear a stop request left over, the
+                                  way the editor page does: without it
+                                  a restart after a stop stops the
+                                  fresh run at its first yield */
+  M = null;            /* drop the old module so its memory is reclaimed */
+  booted = false;
+  try {
+    await createModule();
+  } catch (e) {
+    appendOut('\ncannot start the interpreter: ' + e + '\n');
+    setStatus('failed'); running = false; restartRequested = false;
+    return;
+  }
+  M.ccall('browser_boot', 'null', ['string'], ['/lib2']);
+  booted = true;
+  flushRunOutput();
+  populateExamples();
+  if (prog) $('examples').value = prog;
+  runProgram();
+}
+
+$('restart').addEventListener('click', function () {
+  if (running) { requestStop(); restartRequested = true; }
+  else start();
+});
+function requestStop() { window.__picatStop = true; setStatus('stopping\u2026'); }
+$('stop').addEventListener('click', requestStop);
+
+start();
+</script>
+</body>
+</html>

@@ -155,3 +155,25 @@ plan were not fetched.
   doc/picat_guide.pdf (action rules §12, lambdas §10, modules §9),
   lib2/thread.pi (the single-threaded-VM statement), aspic/*.pi (the
   only "grammar" mentions -- transpiler comments).
+
+## the DOM as a Picat term (the dom_web round, 2026-12-19)
+
+- All in-repo, no new external sources.  The design reuses internal
+  patterns: lib2/webserver.pi (the markup engine -- el/attrs/esc/kids_str
+  and the $-term wrap-after-build), lib2/gfx_web.pi (the /gfx_frame //
+  /gfx_events file protocol, the priming, the 16 ms yield), webasm/
+  browser/index.html (the boot/browser_boot/browser_rerun/flushRunOutput
+  pattern, the stop flag, the module-line retarget), webasm/
+  browser_stub.c (the Asyncify yield points), lib2/jsonx.pi (json_parse
+  gives STRING object keys), lib/util.pi (join/2 -- not a builtin).
+- New Picat facts verified by probes (scratch/poll_probe*.pi,
+  scratch/str_probe.pi, scratch/put_probe*.pi): a module predicate named
+  `prime` collides with the VM's internal prime machinery
+  (bp_prime/next_prime) and breaks at call time with
+  error(type_error(number,{-1}),mod/2); $raw(...)'s argument expression
+  stays unevaluated ($-forms do not evaluate); no if-then-else inside a
+  then branch of ( -> ; ) under the wasm Picat; put/3 is imperative
+  (there is no functional put/2 -- `M2 = M.put(...)` fails); map keys
+  are type-sensitive (atom vs string); a top-level JS `var status`
+  collides with window.status; string([]) is true; to_string("") is
+  "[]".
