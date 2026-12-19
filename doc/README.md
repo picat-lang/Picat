@@ -33,6 +33,7 @@ The upstream Picat User Guide lives at
 | [pb.md](pb.md) | Pseudo-Boolean constraints in their native OPB form (`pb`) |
 | [check_mode.md](check_mode.md) | The compile-and-lint check mode `picat -c` |
 | [generic.md](generic.md) | The generic building blocks: the shared-library FFI (`so`), integer-fd sockets (`sock`), child processes (`proc`), clocks (`timex`), and the pure-Picat `bits`/`jsonx`/`csvx`/`logx`/`testx` |
+| [webserver.md](webserver.md) | A very simple web framework (`webserver` + `mustache`): routing by path terms and route facts, pure handlers, response terms, the three markup ways (functions / Mustache / DCG), the app scope, and the P1 sessions/hooks plan |
 | [gl3d.md](gl3d.md) | Live GLX animation: the fixed-function 3D window (`gl3d`) — meshes, instances, the orbit camera, the events, the titles |
 | [anim2d.md](anim2d.md) | The trivially-easy 2D animation window (`anim2d`): sprites (discs, squares, convex polygons), instances with rotation, the fps facility, the window registration |
 | [plot2d.md](plot2d.md) | The dynamic strip chart (`plot2d`): very fast advancing time series, two display modes, progressive decimation, the pinned/auto y scale |

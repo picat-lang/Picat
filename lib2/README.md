@@ -212,6 +212,39 @@ the webassembly build:
   through the unified [graphics.pi](graphics.pi) frontend (which the
   webasm build replaces with a pure-Picat backend, so the demo also
   runs in a browser tab).
+- [mustache.pi](mustache.pi) -- a logic-less template engine (the standard
+  Mustache subset), pure Picat with no C dependency, so it also runs in the
+  webassembly build: `template_str(Tpl, Data) = Html` renders a template string
+  against a data map and `template(Path, Data) = Html` reads a file and renders
+  it.  Tags: `{{v}}` (HTML-escaped), `{{{v}}}` / `{{&v}}` (raw), `{{#s}}..{{/s}}`
+  sections (a non-empty list loops with the implicit iterator `{{.}}`; a truthy
+  value renders once; false/missing/empty skips), `{{^s}}` inverted, `{{>p}}`
+   partials (a template STRING held in the data, context-inheriting, depth-capped
+   at 64), dotted names `{{a.b}}`, `{{!comment}}`.  A `raw(S)` value (markup
+   from webserver's el/3) is unwrapped before rendering.  Data keys may be atoms or
+   strings (jsonx yields strings); a missing key renders empty.  Deliberately
+  omitted: standalone-line whitespace stripping, set-delimiters, lambdas,
+  inheritance extensions.  It is the template layer of [webserver.pi](webserver.pi).
+- [webserver.pi](webserver.pi) -- a very simple web framework: a request
+  reader/parser, a route dispatcher, a response serializer, and markup helpers.
+  Routes are ordinary declared FACTS `route(Method, Pattern, Handler).`
+  (`Pattern` is `home` or a list of segments, an unbound variable a one-segment
+  wildcard) that the library reads with `call(route, M, P, H)`; handlers are
+  rules `Handler(Req, Path, Resp)` whose middle argument IS the request path
+  (restate the route pattern in the head and the variables bind) and which
+  bind a response term (`$html` / `$text` / `$json` / `$redirect` / `$status`,
+  or `throw($http_error(Code, Msg))`).
+  Routing is unification: the first matching route wins and a failing handler
+  backtracks to the next.  Markup helpers `el(Name, Kids)` / `el(Name, Attrs,
+  Kids)` (attribute PAIRS, strings AUTO-ESCAPED, returns `raw(...)` so
+  components nest), `raw/1` (prebuilt HTML, verbatim), `esc/1`; page layouts
+  via [mustache.pi](mustache.pi).  `web_serve(Port[, Opts])` binds
+  127.0.0.1 and serves on a TAIL-RECURSIVE accept loop, so app-scope state in
+  `Req.get(app)` persists across requests (Picat trails map mutations -- a
+  `repeat, ..., fail` loop would undo them).  It builds on [sock.pi](sock.pi)
+  and [jsonx.pi](jsonx.pi), so it is native-only.  Guide:
+  [doc/webserver.md](../doc/webserver.md); examples:
+  [exs/webserver/](../exs/webserver/).
 
 Each module starts with a header comment that shows its calls and a
 worked example, so `head -20 FILE` shows the calling conventions

@@ -1,0 +1,101 @@
+%% todo.pi -- in-memory CRUD over mustache templates + POST form/JSON.
+%%
+%% The richest example: a global app-scope map for state, a mustache layout
+%% (templates/page.html) with a partial (templates/nav.html), component-built
+%% cards (el/3 auto-escapes strings), a variable path segment bound in the
+%% handler head, an in-browser form + Add button, and POST accepted as either
+%% a form (title=...) or JSON ({"title":"..."}).
+%%
+%% IMPORTANT -- run FROM exs/webserver so the relative template paths resolve:
+%%
+%%     cd exs/webserver
+%%     PICATPATH=../../lib2:../../lib ../../emu/picat todo.pi
+%%     PICATPATH=../../lib2:../../lib ../../emu/picat todo.pi 8081   % custom port
+%%
+%% (test/webserver_integration.sh does the cd for you.)  Endpoints:
+%%
+%%     GET  /             the todo list (templates/page.html, with the form)
+%%     GET  /todo/1       one todo as JSON
+%%     POST /todo         create:  -d 'title=buy milk'   (form)
+%%                              or -H 'content-type: application/json' \
+%%                                 -d '{"title":"buy milk"}'
+%%                        -> 201 {"id":N}
+%%     POST /todo/add     the in-app form's target: create + 302 -> /
+%%
+%% State lives in the shared app map (Req.get(app)) -- the single-threaded VM
+%% means no locks.  A handler binds every computed term to a variable BEFORE
+%% building a response term ($json(J) stores J as-is; see the webserver header).
+module todo.
+
+import webserver.
+import mustache.
+
+route(get,  home,            list_todos).
+route(get,  ["todo", Id],    show_todo).
+route(post, ["todo"],        create_todo).    % API: form or JSON -> 201
+route(post, ["todo", "add"], add_todo_form).  % the in-app form -> 302 -> /
+
+% The handler's middle argument is the request path -- the route pattern
+% restated in the head binds the variables.
+list_todos(Req, [], Resp) =>
+    App   = Req.get(app),
+    Todos = App.get(todos, []),
+    Cards = [todo_card(T) : T in Todos],
+    Nav   = read_file_chars("templates/nav.html"),
+    Data  = new_map([title = "Todos", todos = Cards, nav = Nav]),
+    Html  = template("templates/page.html", Data),
+    Resp  = $html(Html).
+
+show_todo(Req, ["todo", Id], Resp) =>
+    App   = Req.get(app),
+    Todos = App.get(todos, []),
+    J     = todo_by(Id, Todos),
+    Resp  = $json(J).
+
+% shared by both create routes: append a todo to the app scope, bind its id
+add_todo_item(App, Title, N) =>
+    Todos = App.get(todos, []),
+    N = Todos.length + 1,
+    T = new_map([id = N, title = Title, done = false]),
+    App.put(todos, Todos ++ [T]).
+
+% the API route: answers 201 {"id":N} for both form and JSON bodies
+create_todo(Req, ["todo"], Resp) =>
+    App   = Req.get(app),
+    F     = Req.get(body),
+    Title = title_of(F),
+    add_todo_item(App, Title, N),
+    J     = new_map([id = N]),
+    Resp  = $status(201, $json(J)).
+
+% the in-app form's target: create the todo, then 302 back to the list
+% (POST-redirect-GET: a browser refresh cannot resubmit the form).  An empty
+% title is a no-op -- just go back.
+add_todo_form(Req, ["todo", "add"], Resp) =>
+    App   = Req.get(app),
+    Title = title_of(Req.get(body)),
+    (Title == "" -> true ; add_todo_item(App, Title, _)),
+    Resp  = $redirect("/").
+
+% a card is component markup (raw(...) from el/3), fed to the template as a
+% RAW hole {{{.}}} -- the strings are auto-escaped by el, no esc() calls
+todo_card(T) = R =>
+    IdStr = to_string(T.get(id)),
+    Title = to_string(T.get(title)),
+    R = el("li", [class = "todo", id = IdStr],
+           [ Title, el("em", [], [" #", IdStr]) ]).
+
+todo_by(Id, Todos) = J =>
+    Found = [T : T in Todos, to_string(T.get(id)) == Id],
+    if (Found = [T|_]) then
+        J = T
+    else
+        J = new_map([error = "not found", id = Id])
+    end.
+
+% the body is a form map or a JSON object -- both are string-keyed maps
+title_of(F) = T, map(F) => T = F.get("title", "").
+title_of(_F) = T        => T = "".
+
+main => web_serve(8080).
+main([P|_]) => web_serve(to_integer(P)).

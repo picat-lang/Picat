@@ -1,0 +1,77 @@
+%% queens.pi -- the N-queens solver as a web endpoint (exs/miniweb ported to
+%% the webserver framework).  Shows a CPU-bound handler: the CP search runs
+%% inside the request (the single-threaded VM means it blocks the loop -- fine
+%% for a demo; a par_run portfolio could parallelise the solve itself).
+%%
+%% Run from the repo root (no templates here):
+%%   PICATPATH=.:./lib2 emu/picat exs/webserver/queens.pi [Port]
+%%
+%% then:
+%%   curl 'http://127.0.0.1:8080/queens?n=8'            % HTML board
+%%   curl 'http://127.0.0.1:8080/queens?n=8&fmt=json'   % {"n":8,"solution":[...]}
+%%   curl 'http://127.0.0.1:8080/queens?n=3'            % no solution
+%%   curl -i 'http://127.0.0.1:8080/queens?n=300'       % 400
+module queens.
+
+import webserver.
+import cp.
+import util.
+
+route(get, ["queens"], solve_queens).
+
+solve_queens(Req, ["queens"], Resp) =>
+    Q = Req.get(query),
+    Ns = Q.get("n", "8"),
+    % cond/3, NOT `FmtJson = Q.get("fmt","") == "json"` -- the =/==/call mix
+    % is an ambiguous parse in Picat (binds the get result, then tests it);
+    % cond makes "is fmt=json?" unambiguous and yields true/false.
+    FmtJson = cond(Q.get("fmt", "") == "json", true, false),
+    catch(N = to_integer(Ns), _E, N = 0),
+    if (N >= 1, N =< 100) then
+        if (queens(N, Qs)) then
+            if (FmtJson) then
+                Sol = [V : V in Qs],
+                J = new_map([n = N, solution = Sol]),
+                Resp = $json(J)
+            else
+                Body = board_html(N, Qs),
+                Resp = $html(Body)
+            end
+        else
+            Msg  = to_fstring("no solution for N=%w", N),
+            Para = el("p", [Msg]),
+            Resp = $html(Para)
+        end
+    else
+        Para = el("p", ["n must be an integer 1..100"]),
+        Resp = $status(400, $html(Para))
+    end.
+
+% N queens on an NxN board; Qs[I] = the column of the queen in row I.
+% Fails when N has no solution (N = 2, 3).  once/1 commits to the first
+% solution and cuts the CP choicepoints -- without it the solver's remaining
+% solutions (6-queens has 4) collide with dispatch's route-enumeration
+% choicepoint and the handler mis-reports.
+queens(N, Qs) =>
+    Qs = new_array(N),
+    Qs :: 1..N,
+    foreach (I in 1..N-1, J in I+1..N)
+        Qs[I] #!= Qs[J],
+        abs(Qs[I]-Qs[J]) #!= J-I
+    end,
+    once(solve([ff], Qs)).
+
+board_html(N, Qs) = Body =>
+    Rows  = [row_from(N, Qs[I]) : I in 1..N],
+    Board = join(Rows, "\n"),
+    Sol   = [V : V in Qs],
+    Body  = "<html><head><title>N-queens</title></head><body>\n" ++
+            "<h1>N-queens, N=" ++ to_string(N) ++ "</h1>\n" ++
+            "<pre>\n" ++ Board ++ "\n</pre>\n" ++
+            "<p>solution: " ++ to_string(Sol) ++ "</p>\n</body></html>\n".
+
+row_from(N, Q) = R =>
+    R = join([cond(J == Q, "Q", ".") : J in 1..N], "").
+
+main => web_serve(8080).
+main([P|_]) => web_serve(to_integer(P)).

@@ -1,0 +1,75 @@
+%% inline.pi -- a mustache template held in a PICAT STRING (no template file).
+%%
+%% A Picat string literal CAN span lines: start the " on one line, end it on
+%% a later one, and the newlines and whitespace are kept VERBATIM.  The page
+%% template below is therefore ONE literal -- written flush-left, because an
+%% indented continuation line would put the indentation inside the HTML.
+%% mustache's template_str(Tpl, Data) renders it; todo.pi's template(Path,
+%% Data) is the file-based sibling -- same data map, same output kind, so a
+%% template can move between an inline string and a file without touching
+%% handler logic.
+%%
+%% Run from the repo root (the port is optional; pass a free one if 8080 is
+%% taken -- a busy port now prints a clear "cannot start ... port is probably
+%% already in use" message and exits 1):
+%%
+%%     PICATPATH=.:./lib2 emu/picat exs/webserver/inline.pi
+%%     PICATPATH=.:./lib2 emu/picat exs/webserver/inline.pi 8081
+%%
+%% then:
+%%     curl http://127.0.0.1:8080/             the rendered page
+%%     curl 'http://127.0.0.1:8080/?empty=1'   the empty state (inverted)
+%%
+%% Shows in one page:
+%%   {{title}}            an escaped variable
+%%   {{{banner}}}         a RAW hole fed by component markup (el/esc from
+%%                        webserver) -- functions and mustache interop
+%%   {{>nav}}             a partial held as an inline STRING in the data
+%%   {{#items}}...{{/}}   a list section with the implicit iterator {{.}}
+%%   {{^items}}...{{/}}   the inverted section (?empty=1 shows it)
+%%   {{meta.engine}}      a dotted name walking a nested map
+module inline.
+
+import webserver.
+import mustache.
+
+route(get, home, inline_page).
+
+inline_page(Req, [], Resp) =>
+    Q     = Req.get(query),
+    Empty = cond(Q.get("empty", "") == "1", true, false),
+    Items = cond(Empty, [],
+                 ["plain item", "a < b & \"quoted\"", "third item"]),
+    Nav    = "<nav><a href=\"/\">home</a> &middot; <a href=\"/?empty=1\">empty state</a></nav>",
+    Banner = el("p", [class = "lead"],
+                ["This whole page is rendered from a template that lives in a Picat string -- there is no template file."]),
+    % One multiline literal, flush-left: a string keeps its whitespace
+    % verbatim, so indented continuation lines would indent the HTML.
+    Tpl = "<!doctype html>
+<html>
+<head><meta charset=\"utf-8\"><title>{{title}}</title></head>
+<body>
+{{>nav}}
+<main>
+<h1>{{title}}</h1>
+{{{banner}}}
+<ul class=\"items\">
+{{#items}}<li>{{.}}</li>{{/items}}
+</ul>
+{{^items}}<p class=\"empty\">No items right now.</p>{{/items}}
+<footer>engine: {{meta.engine}} -- picat {{meta.version}}</footer>
+</main>
+</body>
+</html>
+",
+    Data = new_map([title = "inline mustache",
+                    nav    = Nav,
+                    banner = Banner,
+                    items  = Items,
+                    meta   = new_map([engine  = "mustache.pi",
+                                      version = "4.0b18"])]),
+    Html = template_str(Tpl, Data),
+    Resp = $html(Html).
+
+main => web_serve(8080).
+main([P|_]) => web_serve(to_integer(P)).

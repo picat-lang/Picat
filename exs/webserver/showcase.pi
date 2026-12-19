@@ -1,0 +1,94 @@
+%% showcase.pi -- the good-looking one: an animated N-queens showcase.
+%%
+%% A polished single-page app: a dark UI where the CP-solved N-queens board
+%% animates -- the queens drop onto a pure checkerboard (all at once),
+%% the board glows when solved, and it shakes when there is no solution.  The
+%% Picat side stays small and readable; the presentation (CSS + a little JS)
+%% lives in the mustache template templates/showcase.html, and the solver is
+%% a JSON API route the page's script calls.  This is the framework's shape
+%% end to end: route facts -> pure handlers -> response terms, one template,
+%% one API.
+%%
+%% IMPORTANT -- run FROM exs/webserver (the template path is relative), like
+%% todo:
+%%
+%%     cd exs/webserver
+%%     PICATPATH=../../lib2:../../lib ../../emu/picat showcase.pi
+%%     PICATPATH=../../lib2:../../lib ../../emu/picat showcase.pi 8081
+%%
+%% then open http://127.0.0.1:8080/ :
+%%   - drag the slider (1..12) or press Solve -- the queens animate in
+%%   - n=2,3: the board shakes (no solution exists)
+%%   - prev/next (or the arrow keys) flip through the solutions
+%%   - n<=10 returns ALL solutions (724 at the most, still milliseconds);
+%%     11/12 return the first only, so the sequential loop stays snappy
+%%   - the stats line reports the CP's own solve time (timex.mono_ms)
+%%
+%% API:  GET /api/solve?n=N  ->  {"n":N,"ms":T,"count":C,
+%%                                "solutions":[[column per row],...]}
+%%       N outside 1..12  ->  400 {"error":"..."}
+%%
+%% The page also accepts ?demo=[4,2,7,3,6,8,5,1]&animate=0 -- it renders that
+%% solution instantly with no fetch (the visual-check hook; see
+%% test/webserver_integration.sh).
+module showcase.
+
+import webserver.
+import mustache.
+import cp.
+import timex.
+import util.
+
+route(get, home,            page).
+route(get, ["api", "solve"], solve_api).
+
+page(Req, [], Resp) =>
+    Html = template("templates/showcase.html",
+                    new_map([title     = "N-Queens, animated",
+                             tagline   = "a Picat CP solver behind a mustache template",
+                             engine    = "lib2/webserver + lib2/mustache + the picat cp",
+                             default_n = 8,
+                             max_n     = 12])),
+    Resp = $html(Html).
+
+solve_api(Req, ["api", "solve"], Resp) =>
+    Q = Req.get(query),
+    catch(N = to_integer(Q.get("n", "8")), _E, N = 0),
+    (N >= 1, N =< 12 ->
+        mono_ms(T0),
+        Sols = solve_all(N),
+        mono_ms(T1),
+        J = new_map([n = N, ms = T1 - T0, count = Sols.length,
+                     solutions = Sols]),
+        Resp = $json(J)
+    ;
+        E = new_map([error = "n must be an integer 1..12"]),
+        Resp = $status(400, $json(E))
+    ).
+
+% N queens on an NxN board; Qs[I] = the column of the queen in row I.
+% Fails when N has no solution (N = 2, 3).
+queens(N, Qs) =>
+    Qs = new_array(N),
+    Qs :: 1..N,
+    foreach (I in 1..N-1, J in I+1..N)
+        Qs[I] #!= Qs[J],
+        abs(Qs[I]-Qs[J]) #!= J-I
+    end,
+    solve([ff], Qs).
+
+% All solutions for n<=10 (92 at n=8 -- A002562); for 11/12 only the first,
+% wrapped in once/1 so the solver's choicepoints cannot collide with the
+% router's (the queens.pi note).  The list must be bound INSIDE the goal:
+% a comprehension used AS the findall template is collected UNEVALUATED (a
+% $list_comp term), which later breaks json_emit -- this is the mixed.pi
+% shape, findall(L, (goal, L = [...])).
+solve_all(N) = Sols =>
+    if (N =< 10) then
+        Sols = findall(L, (queens(N, Qs), L = [Q : Q in Qs]))
+    else
+        (once(queens(N, Qs)) -> Sols = [[Q : Q in Qs]] ; Sols = [])
+    end.
+
+main => web_serve(8080).
+main([P|_]) => web_serve(to_integer(P)).

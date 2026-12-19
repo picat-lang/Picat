@@ -11,13 +11,14 @@ Modules and their sources: `parblock`, `parblock_pvm`,
 `parblock_pvm_dyn`, `par`, `thread`, `pp`, `pb`, `satext`, `udf`,
 `fp`, `so`, `sock`, `proc`, `timex`, `key`, `bits`, `jsonx`, `csvx`,
 `logx`, `testx`, `surface`, `surface_gl`, `gog`, `gl3d`, `anim2d`,
-`plot2d`, `matshow`, `graphics` in
+`plot2d`, `matshow`, `graphics`, `mustache`, `webserver` in
 [lib2/](../lib2/); `global_reif`, `global_reif_graph` in `lib2/` and `lib/`;
 the `bp.*` entries are C-level builtins of the interpreter (no source
 module — documented in the guides and the example-folder READMEs).
 
 | call | module | meaning | documented in |
 |---|---|---|---|
+| `$html(S)` / `$text(S)` / `$json(V)` / `$redirect(U)` / `$status(Code, Term)` | webserver | response terms a handler binds to Resp (200 html / text / JSON via jsonx / 302+Location / explicit status); `$html` accepts a string or `raw(...)` markup from `el/3`; errors are `throw($http_error(Code, Msg))` | [guide](webserver.md#responses-and-errors) · [source](../lib2/webserver.pi) |
 | `acquire_mutex(M)` | thread | lock a mutex | [guide](parblock.md#data-parallel-thread-layer-pp) · [source](../lib2/thread.pi#L39) |
 | `af_inet()` / `af_inet6()` | sock | the 0-arity address-domain constants (2 / 10) | [guide](generic.md#networking-sockpi) · [source](../lib2/sock.pi#L32) |
 | `align_pos(Pos, Align, Pos1)` | bits | the pure-arithmetic alignment helper | [guide](generic.md#the-pure-picat-modules) · [source](../lib2/bits.pi#L31) |
@@ -31,6 +32,7 @@ module — documented in the guides and the example-folder READMEs).
 | `anim_fps(Win) = Fps` / `anim_fps_report(Win[, Name])` | anim2d | a live reading of the CURRENT fps (the rate since the last call) / the exit report, one line: `"Name: N frames in X s (Y fps)"` | [guide](anim2d.md) · [source](../lib2/anim2d.pi) |
 | `anim_poll(Win)` / `anim_quit(Win)` / `anim_take_events(Win) = Es` | anim2d | drain the X events (esc/q/close set the quit flag, clicks become events, a resize updates the size; every key press is recorded under `last_key`) / the quit flag / the clicks since the last call | [guide](anim2d.md) · [source](../lib2/anim2d.pi) |
 | `anim_seed()` | anim2d | seed the RNG from the wall clock so every launch starts a different scene | [guide](anim2d.md) · [source](../lib2/anim2d.pi) |
+| `attrs(Pairs) = S` | webserver | a list of `Key=Value` pairs as ` k="v"` (keys as-is, values HTML-escaped) | [guide](webserver.md) · [source](../lib2/webserver.pi) |
 | `bp.c_satext_last_status(St)` | builtin | how the last `solve` resolved: 1 SAT / 2 UNSAT / 0 unknown-or-abandoned | [guide](satext.md#selecting-a-solver) · [examples](../exs/satext/) |
 | `bp.c_satext_set_solver(Spec)` | builtin | select the external SAT solver / portfolio from code | [guide](satext.md#selecting-a-solver) · [examples](../exs/satext/) |
 | `bp.pvm_claim(Max, V)` | builtin | atomically claim the next value of a session's `1..Max` work set | [builtin reference](../exs/parallel/README.md) |
@@ -62,6 +64,9 @@ module — documented in the guides and the example-folder READMEs).
 | `count_all_solve(Opts, Vars) = C` | `cp2` / `sat2` | `count_all(solve(Opts, Vars))` with the zero-slice trap handled in one place | [guide](udf.md) · [source](../lib2/cp2.pi) |
 | `detach0(F) = H` / `detach1(F, A) = H` | parblock | run a task detached; the handle collects its value once | [guide](parblock.md#the-sequential-core-import-parblock) · [source](../lib2/parblock.pi#L169) |
 | `effect0(F)` / `effect1(F, A)` | parblock | run AT MOST ONCE per key, even across backtracking | [guide](parblock.md#the-sequential-core-import-parblock) · [source](../lib2/parblock.pi#L153) |
+| `el(Name, Kids)` / `el(Name, Attrs, Kids)` | webserver | an HTML element `<Name attrs>Kids</Name>`; `Attrs` is a list of `Key=Value` pairs (values escaped); `Kids` is a string (AUTO-ESCAPED), `raw(S)` markup, or a list of those; returns `raw(...)` so components nest |
+| `raw(S)` | webserver | mark prebuilt HTML: `el/3` and `$html` insert it verbatim (no auto-escape) | [guide](webserver.md) · [source](../lib2/webserver.pi) |
+| `esc(S) = Safe` | webserver | HTML-escape `& < > " '` to entities (for hand-built raw markup; el/attrs escape automatically) | [guide](webserver.md) · [source](../lib2/webserver.pi) |
 | `filterf(P, L) = L2` | fp | filter for function values (P is applied as an expression) | [guide](fp.md#summary) · [source](../lib2/fp.pi#L118) |
 | `get_bits(Buf, Pos, NBits, V, Pos1)` | bits | read NBits at Pos (MSB-first, index from 0) | [guide](generic.md#the-pure-picat-modules) · [source](../lib2/bits.pi#L46) |
 | `get_byte(Buf, Pos, V)` | bits | read one byte | [guide](generic.md#the-pure-picat-modules) · [source](../lib2/bits.pi#L58) |
@@ -142,6 +147,7 @@ module — documented in the guides and the example-folder READMEs).
 | `race_res(NT, F, Xs) = S` | parblock_pvm | the first-wins portfolio; S = [won, W, Y] | [guide](parblock.md#the-pvm-backends-import-parblock_pvm) · [source](../lib2/parblock_pvm.pi#L169) |
 | `release_mutex(M)` | thread | unlock a mutex | [guide](parblock.md#data-parallel-thread-layer-pp) · [source](../lib2/thread.pi#L40) |
 | `result(T) = R` | thread | read a thread's result after join | [guide](parblock.md#data-parallel-thread-layer-pp) · [source](../lib2/thread.pi#L36) |
+| `route(Method, Pattern, Handler)` | webserver | a routing-table FACT the user declares (`Method` atom; `Pattern` = `home` or a segment list with variable wildcards; `Handler` names a predicate `Handler(Req, Path, Resp)` or is a `[Req, Path] -> Term` lambda); the library reads them with `call(route, M, P, H)` | [guide](webserver.md#routing) · [source](../lib2/webserver.pi) |
 | `selfapply(F, X[,Y[,Z]]) = ...` | fp | anonymous recursion: the lambda takes itself as its first parameter | [guide](fp.md#summary) · [fp README](../exs/fp/README.md) · [source](../lib2/fp.pi#L102) |
 | `show_matrix(M[, Opts])` | matshow | the one-call matrix shower: render any matrix (lists/arrays in any mix) as colored cells and return immediately; the next call overwrites; numeric cells on a proportional blue-white-red ramp, symbol cells on a palette cached across calls; the active anim window reused, else a 1024x1024 one | [guide](matshow.md) · [source](../lib2/matshow.pi) |
 | `sleep_ms(Ms)` / `usleep(Us)` | timex | the easy sleep (wall clock, ms / us) | [guide](generic.md#child-processes-procpi-clocks-timexpi) · [source](../lib2/timex.pi#L28) |
@@ -168,6 +174,7 @@ module — documented in the guides and the example-folder READMEs).
 | `surface_show(S[, Ms])` | surface_gl | the GLX render: the same matrix into an X window via glDrawPixels | [guide](gog.md) · [source](../lib2/surface_gl.pi#L30) |
 | `rgb(R, G, B) = C` / `r_of/g_of/b_of(C) = Ch` / `col_*()` / `ramp2/ramp3` / `palette(N)` | surface | the packed colors and ramps | [guide](gog.md) · [source](../lib2/surface.pi#L224) |
 | `start(T)` | thread | run a thread | [guide](parblock.md#data-parallel-thread-layer-pp) · [source](../lib2/thread.pi#L33) |
+| `template(Path, Data) = Html` / `template_str(Tpl, Data) = Html` | mustache | render a template FILE / STRING against a data map (the standard Mustache subset; `{{v}}` autoescaped, `{{{v}}}` raw) | [guide](webserver.md#mustache-subset-reference) · [source](../lib2/mustache.pi) |
 | `test_eq(Got, Want, Label)` | testx | assert equality, tally pass/fail | [guide](generic.md#the-pure-picat-modules) · [source](../lib2/testx.pi#L37) |
 | `test_ok(Cond, Label)` | testx | assert a condition, tally pass/fail | [guide](generic.md#the-pure-picat-modules) · [source](../lib2/testx.pi#L24) |
 | `test_start(Name)` | testx | start a test case | [guide](generic.md#the-pure-picat-modules) · [source](../lib2/testx.pi#L17) |
@@ -179,6 +186,7 @@ module — documented in the guides and the example-folder READMEs).
 | `wait_key[, Ms]` | matshow | block until any key is pressed (esc/q also close-flag the window; the key is consumed); the 1-arg form gives up after Ms ms (Ms < 0 = forever) | [guide](matshow.md) · [source](../lib2/matshow.pi) |
 | `mat_sleep(Ms)` | matshow | sleep up to Ms ms (Ms < 0 = until esc/q) WHILE servicing the window's event loop, so a resize is redrawn live; the way to keep the window up (a plain sleep_ms services no events) | [guide](matshow.md) · [source](../lib2/matshow.pi) |
 | `wall_ms() = T` | par | the wall clock (ms) | [guide](parblock.md#data-parallel-thread-layer-pp) · [source](../lib2/par.pi#L19) |
+| `web_serve(Port)` / `web_serve(Port, Opts)` | webserver | bind 127.0.0.1 and serve until killed; Opts: host(H), templates(Dir), session_cookie(Name), log(true/false) | [guide](webserver.md#quick-start) · [source](../lib2/webserver.pi) |
 | `write_dimacs(File, Clauses)` | satext | write a DIMACS CNF file | [guide](satext.md#selecting-a-solver) · [source](../lib2/satext.pi#L39) |
 
 ## The solver-facing modules (constraint stores, not call tables)

@@ -1,0 +1,39 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>{{title}}</title>
+<style>
+  body  { font-family: system-ui, sans-serif; background: #f5f6f8; color: #222; margin: 0; }
+  nav   { background: #2d3a4a; padding: 12px 24px; }
+  nav a { color: #fff; text-decoration: none; font-weight: 600; }
+  main  { max-width: 640px; margin: 32px auto; padding: 0 16px; }
+  h1    { font-size: 28px; margin-bottom: 8px; }
+  form.add { display: flex; gap: 8px; margin: 16px 0 24px; }
+  form.add input[type=text] { flex: 1; padding: 10px 12px; font-size: 15px;
+                              border: 1px solid #c8ccd2; border-radius: 6px; }
+  form.add button { padding: 10px 18px; font-size: 15px; border: 0; border-radius: 6px;
+                    background: #2d6cdf; color: #fff; cursor: pointer; }
+  form.add button:hover { background: #1f56b3; }
+  ul.todos { list-style: none; padding: 0; margin: 0; }
+  ul.todos li { background: #fff; border: 1px solid #e2e5ea; border-radius: 6px;
+                padding: 12px 14px; margin-bottom: 8px; font-size: 15px; }
+  ul.todos li em { color: #999; font-style: normal; margin-left: 8px; }
+  p.empty { color: #777; }
+</style>
+</head>
+<body>
+{{>nav}}
+<main>
+<h1>{{title}}</h1>
+<form class="add" action="/todo/add" method="post">
+  <input type="text" name="title" placeholder="What needs doing?" required autofocus>
+  <button type="submit">Add</button>
+</form>
+<ul class="todos">
+{{#todos}}{{{.}}}{{/todos}}
+</ul>
+{{^todos}}<p class="empty">No todos yet -- add the first one above.</p>{{/todos}}
+</main>
+</body>
+</html>

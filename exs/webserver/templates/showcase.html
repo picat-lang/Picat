@@ -1,0 +1,356 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{title}}</title>
+<style>
+/* ---------------------------------------------------------------- reset */
+* { box-sizing: border-box; }
+body {
+  margin: 0; min-height: 100vh; padding: 28px 0;
+  background: #0a0d14; color: #e9edf5;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+  display: flex; align-items: center; justify-content: center;
+  overflow-x: hidden;
+}
+
+/* ------------------------------------------------- ambient background */
+.blob {
+  position: fixed; border-radius: 50%; filter: blur(90px);
+  opacity: .45; pointer-events: none; z-index: 0;
+}
+.b1 {
+  width: 460px; height: 460px; left: -140px; top: -120px;
+  background: radial-gradient(circle, #4c3aff 0%, transparent 70%);
+  animation: drift1 22s ease-in-out infinite alternate;
+}
+.b2 {
+  width: 520px; height: 520px; right: -170px; bottom: -180px;
+  background: radial-gradient(circle, #0e7f96 0%, transparent 70%);
+  animation: drift2 27s ease-in-out infinite alternate;
+}
+@keyframes drift1 { to { transform: translate(130px, 90px) scale(1.15); } }
+@keyframes drift2 { to { transform: translate(-110px, -80px) scale(1.1); } }
+
+/* ---------------------------------------------------------------- card */
+.card {
+  position: relative; z-index: 1;
+  width: min(680px, 94vw);
+  background: linear-gradient(165deg, rgba(24, 30, 48, .94), rgba(14, 18, 29, .97));
+  border: 1px solid rgba(255, 255, 255, .08);
+  border-radius: 18px;
+  padding: 28px 30px 20px;
+  box-shadow: 0 24px 70px rgba(0, 0, 0, .55);
+  animation: rise .6s ease both;
+}
+@keyframes rise { from { opacity: 0; transform: translateY(18px); } }
+.card.shake { animation: shake .5s ease; }
+@keyframes shake {
+  10%, 90% { transform: translateX(-2px); }
+  20%, 80% { transform: translateX(4px); }
+  30%, 50%, 70% { transform: translateX(-7px); }
+  40%, 60% { transform: translateX(7px); }
+}
+
+h1 {
+  margin: 0; font-size: 30px; font-weight: 800; letter-spacing: .3px;
+  background: linear-gradient(90deg, #a78bfa, #22d3ee 55%, #a78bfa);
+  background-size: 220% 100%;
+  -webkit-background-clip: text; background-clip: text;
+  -webkit-text-fill-color: transparent; color: transparent;
+  animation: sheen 8s linear infinite;
+}
+@keyframes sheen { to { background-position: 220% 0; } }
+.tagline { margin: 6px 0 20px; color: #94a1b8; font-size: 14px; }
+
+/* ------------------------------------------------------------ controls */
+.controls { display: flex; align-items: center; gap: 14px; margin-bottom: 20px; }
+.controls label {
+  color: #94a1b8; font-size: 12px; text-transform: uppercase; letter-spacing: 1.5px;
+}
+input[type=range] { flex: 1; accent-color: #7c5cff; cursor: pointer; }
+#nval {
+  font-weight: 700; color: #cdd7ea; font-variant-numeric: tabular-nums;
+  min-width: 2ch; text-align: center;
+}
+button {
+  font: inherit; font-weight: 600; color: #fff; border: 0; cursor: pointer;
+  background: linear-gradient(135deg, #6d4aff, #22b8e6);
+  padding: 9px 20px; border-radius: 10px;
+  box-shadow: 0 6px 18px rgba(90, 80, 255, .35);
+  transition: transform .15s ease, filter .15s ease, box-shadow .15s ease;
+}
+button:hover:not(:disabled) { transform: translateY(-1px); filter: brightness(1.12); }
+button:active:not(:disabled) { transform: scale(.97); }
+button:disabled { opacity: .35; cursor: default; box-shadow: none; }
+button.ghost {
+  background: rgba(255, 255, 255, .05);
+  border: 1px solid rgba(255, 255, 255, .14);
+  box-shadow: none; padding: 6px 14px; font-size: 13px; color: #cdd7ea;
+}
+button.ghost:hover:not(:disabled) { background: rgba(255, 255, 255, .1); }
+
+/* --------------------------------------------------------------- board */
+.board {
+  display: grid; width: min(460px, 100%); aspect-ratio: 1 / 1;
+  margin: 0 auto; border-radius: 10px; overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, .09);
+  box-shadow: inset 0 0 46px rgba(0, 0, 0, .5);
+  position: relative;
+}
+.sq {
+  position: relative; display: flex; align-items: center; justify-content: center;
+  background: #232e47; transition: background .35s ease;
+}
+.sq.dark { background: #1a2233; }
+/* no "lit" tint: a complete solution's attack lines cover EVERY square, and
+   any wash over the board hides the checkerboard (measured: parity diff 0.0
+   when a tint replaced the base colors).  The queens mark their squares. */
+.queen {
+  line-height: 1; color: #fff; user-select: none;
+  text-shadow: 0 0 10px rgba(125, 211, 252, .95), 0 0 28px rgba(139, 92, 246, .6);
+  /* a short clean drop into its OWN square: the old -170% fall traveled
+     through the squares above (a "rain" of queens) and the old
+     cubic-bezier(.2,1.5,.4,1) overshot, dipping each queen BELOW its square
+     before settling ("entering from below"); .16,1,.3,1 never overshoots */
+  animation: drop .45s cubic-bezier(.16, 1, .3, 1) both;
+}
+@keyframes drop {
+  from { transform: translateY(-85%) scale(.75); opacity: 0; }
+  to   { transform: translateY(0) scale(1); opacity: 1; }
+}
+.board.solved { animation: glow .95s ease; }
+@keyframes glow {
+  40% { box-shadow: inset 0 0 46px rgba(0, 0, 0, .5), 0 0 38px rgba(56, 189, 248, .55); }
+}
+
+/* ------------------------------------------- message / pager / stats */
+.msg {
+  text-align: center; min-height: 20px; margin: 14px 0 0;
+  color: #ff8f9d; font-size: 14px; opacity: 0; transition: opacity .3s ease;
+}
+.msg.show { opacity: 1; }
+.pager {
+  display: flex; align-items: center; justify-content: center;
+  gap: 18px; margin-top: 16px;
+}
+#pos {
+  color: #94a1b8; font-size: 13px; font-variant-numeric: tabular-nums;
+  min-width: 12ch; text-align: center;
+}
+.stats {
+  text-align: center; color: #6ee7a0; font-size: 13px;
+  min-height: 18px; margin: 12px 0 0;
+}
+.stats.pop { animation: pop .35s ease; }
+@keyframes pop { from { transform: scale(.85); opacity: .3; } }
+footer { margin-top: 18px; text-align: center; color: #5d6a82; font-size: 12px; }
+
+/* ------------------------------------------------- reduced motion off */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}
+/* the test/screenshot hooks (?animate=0 / ?demo=...) also skip the entry
+   animations, so a headless capture shows the final frame, not t=0 */
+.fast *, .fast *::before, .fast *::after {
+  animation: none !important; transition: none !important;
+}
+</style>
+</head>
+<body>
+<div class="blob b1" aria-hidden="true"></div>
+<div class="blob b2" aria-hidden="true"></div>
+
+<main class="card" id="card">
+  <header>
+    <h1>{{title}}</h1>
+    <p class="tagline">{{tagline}}</p>
+  </header>
+
+  <section class="controls">
+    <label for="n">board</label>
+    <input type="range" id="n" min="1" max="{{max_n}}" value="{{default_n}}" step="1">
+    <output id="nval" for="n">{{default_n}}</output>
+    <button id="solve" type="button">Solve</button>
+  </section>
+
+  <div class="stage">
+    <div id="board" class="board" role="img" aria-label="chessboard with the solution"></div>
+    <p id="msg" class="msg" role="status"></p>
+  </div>
+
+  <section class="pager">
+    <button id="prev" class="ghost" type="button" disabled>&lsaquo; prev</button>
+    <span id="pos">--</span>
+    <button id="next" class="ghost" type="button" disabled>next &rsaquo;</button>
+  </section>
+
+  <p id="stats" class="stats" role="status"></p>
+  <footer>rendered by {{engine}}</footer>
+</main>
+
+<script>
+(() => {
+  "use strict";
+  const N0    = {{default_n}};
+  const MAXN  = {{max_n}};
+  const GLYPH = "\u265B";                        // the queen
+  const params = new URLSearchParams(location.search);
+  const FAST  = params.get("animate") === "0";   // no animation (tests/shots)
+  const DEMO  = params.get("demo");              // render this solution, no fetch
+  if (FAST || DEMO) document.documentElement.classList.add("fast");
+
+  const card     = document.getElementById("card");
+  const board    = document.getElementById("board");
+  const msg      = document.getElementById("msg");
+  const stats    = document.getElementById("stats");
+  const pos      = document.getElementById("pos");
+  const slider   = document.getElementById("n");
+  const nval     = document.getElementById("nval");
+  const solveBtn = document.getElementById("solve");
+  const prevBtn  = document.getElementById("prev");
+  const nextBtn  = document.getElementById("next");
+
+  let sols = [], idx = 0, busy = false, timers = [], pendingN = null;
+
+  slider.min = 1; slider.max = MAXN; slider.value = N0;
+  nval.textContent = N0;
+
+  const later = (fn, ms) => { if (ms > 0) timers.push(setTimeout(fn, ms)); else fn(); };
+  const clearTimers = () => { timers.forEach(clearTimeout); timers = []; };
+  const cell = (r, c, n) => board.children[r * n + c];
+
+  function buildBoard(n) {
+    clearTimers();
+    board.classList.remove("solved");
+    board.innerHTML = "";
+    board.style.gridTemplateColumns = "repeat(" + n + ", 1fr)";
+    for (let r = 0; r < n; r++)
+      for (let c = 0; c < n; c++) {
+        const sq = document.createElement("div");
+        sq.className = "sq" + ((r + c) % 2 ? " dark" : "");
+        board.appendChild(sq);
+      }
+  }
+
+  const queenSize = n => ((board.clientWidth || 440) / n) * 0.72;
+
+  function place(r, c, n) {
+    const q = document.createElement("span");
+    q.className = "queen";
+    q.textContent = GLYPH;
+    q.style.fontSize = queenSize(n) + "px";
+    cell(r, c, n).appendChild(q);
+  }
+
+  function solvedPulse() {
+    board.classList.remove("solved");
+    void board.offsetWidth;               // reflow so the glow always restarts
+    board.classList.add("solved");
+    later(() => board.classList.remove("solved"), 950);
+  }
+
+  // queens are placed ALL AT ONCE (each plays its short drop animation);
+  // the old one-by-one stagger was removed at the user's request -- it was
+  // "annoying" on load/solve and deformed the board while cycling
+  function render(sol) {
+    clearTimers();
+    board.classList.remove("solved");
+    const n = sol.length;
+    Array.from(board.children).forEach(sq => { sq.innerHTML = ""; });
+    sol.forEach((c, r) => { place(r, c, n); });
+    solvedPulse();
+  }
+
+  const showMsg = t => { msg.textContent = t; msg.classList.add("show"); };
+  const hideMsg = () => msg.classList.remove("show");
+  const shake = () => { card.classList.remove("shake"); void card.offsetWidth; card.classList.add("shake"); };
+  const setStats = t => {
+    stats.textContent = t;
+    stats.classList.remove("pop");
+    void stats.offsetWidth;
+    if (t) stats.classList.add("pop");
+  };
+  const updatePager = () => {
+    pos.textContent = sols.length ? (idx + 1) + " of " + sols.length : "--";
+    prevBtn.disabled = idx <= 0;
+    nextBtn.disabled = idx >= sols.length - 1;
+  };
+
+  async function solve(n) {
+    if (busy) { pendingN = n; return; }   // remember it; run it when free
+    busy = true;
+    await solveInner(n);
+    busy = false;
+    if (pendingN !== null) { const p = pendingN; pendingN = null; solve(p); }
+  }
+
+  async function solveInner(n) {
+    hideMsg(); setStats("");
+    buildBoard(n);
+    sols = []; idx = 0; updatePager();
+    let res, data;
+    try {
+      res = await fetch("/api/solve?n=" + n);
+      data = await res.json();
+    } catch (e) {
+      shake(); showMsg("could not reach the solver: " + e);
+      return;
+    }
+    if (!res.ok) {
+      shake();
+      showMsg(data && data.error ? data.error : ("the solver answered HTTP " + res.status));
+      return;
+    }
+    if (!data.solutions || data.solutions.length === 0) {
+      shake();
+      showMsg("no solution for n=" + n + " -- every square would be attacked");
+      setStats("search finished in " + data.ms + " ms");
+      return;
+    }
+    // the API's solutions are 1-BASED columns (Qs[I] in 1..N); convert to
+    // 0-based here so every internal index is consistent
+    sols = data.solutions.map((s) => s.map((c) => c - 1));
+    idx = 0; updatePager();
+    setStats(data.count + (data.count === 1 ? " solution" : " solutions") +
+             " \u00b7 solved in " + data.ms + " ms");
+    render(sols[idx]);
+  }
+
+  solveBtn.addEventListener("click", () => solve(parseInt(slider.value, 10)));
+  slider.addEventListener("input", () => { nval.textContent = slider.value; });
+  slider.addEventListener("change", () => solve(parseInt(slider.value, 10)));
+  prevBtn.addEventListener("click", () => {
+    if (idx > 0) { idx--; render(sols[idx]); updatePager(); }
+  });
+  nextBtn.addEventListener("click", () => {
+    if (idx < sols.length - 1) { idx++; render(sols[idx]); updatePager(); }
+  });
+  document.addEventListener("keydown", e => {
+    if (e.target === slider) return;
+    if (e.key === "ArrowLeft") prevBtn.click();
+    else if (e.key === "ArrowRight") nextBtn.click();
+  });
+  window.addEventListener("resize", () => { if (sols.length) render(sols[idx]); });
+
+  if (DEMO) {
+    let sol = null;
+    try { sol = JSON.parse(DEMO); } catch (e) { sol = null; }
+    if (Array.isArray(sol) && sol.length > 0) {
+      sol = sol.map((c) => c - 1);       // the hook takes 1-based, like the API
+      sols = [sol]; idx = 0;
+      buildBoard(sol.length);
+      render(sol);
+      updatePager();
+      setStats("demo solution");
+    } else {
+      solve(N0);
+    }
+  } else {
+    solve(N0);
+  }
+})();
+</script>
+</body>
+</html>

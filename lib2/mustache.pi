@@ -1,0 +1,353 @@
+/*
+ * Copyright (C) 2026, the Picat experimental contributors.
+ *
+ * mustache.pi -- a logic-less template engine (the standard Mustache
+ * subset), pure Picat (no sockets, no FFI -- portable to the wasm build).
+ *
+ *   template_str(Tpl, Data) = Html   render a template string against a map
+ *   template(Path, Data) = Html      read_file_chars(Path), then template_str
+ *
+ * Tags (Mustache spec v1.3.0, the project's "standard subset"):
+ *   {{name}}              variable, HTML-escaped (& < > " ' -> entities)
+ *   {{{name}}}            variable, raw
+ *   {{&name}}             variable, raw (alternate spelling)
+ *   A raw(S) VALUE (markup built by webserver's el/3) is unwrapped before
+ *   rendering, so component markup feeds both hole kinds cleanly.
+ *   {{#name}}..{{/name}}  section.  name -> non-empty list: the body renders
+ *                         once per item, each item pushed as the context
+ *                         ({{.}} is the implicit iterator; lookups fall back
+ *                         through the context stack).  name -> map or other
+ *                         truthy non-list: the body renders once with it as
+ *                         the context.  name -> false / missing / empty list:
+ *                         the body is skipped.
+ *   {{^name}}..{{/name}}  inverted section: renders when name is missing,
+ *                         false, or an empty list (current context).
+ *   {{>name}}             partial: `name` must be a STRING value in the data
+ *                         (a template); it is parsed and rendered in the
+ *                         current context, recursion depth-capped at 64.
+ *                         File partials: load one into the data map, e.g.
+ *                         Data.put(nav, read_file_chars("nav.html")).
+ *   {{!comment}}          ignored (may span lines)
+ *   {{a.b.c}}             dotted names: walk maps
+ *
+ * Data is a Picat map; keys may be atoms or strings (jsonx produces string
+ * keys).  A missing key renders as the empty string.  NOT implemented
+ * (deliberate): standalone-line whitespace stripping, set-delimiter tags,
+ * lambdas, and the inheritance extensions ({{$block}} / {{<parent}}).
+ *
+ * Example:
+ *   Tpl = "<h1>{{title}}</h1>{{#items}}<li>{{.}}</li>{{/items}}",
+ *   Data = new_map([title = "<b>Hi</b>", items = ["a", "b"]]),
+ *   Html = template_str(Tpl, Data),
+ *   % Html = "<h1>&lt;b&gt;Hi&lt;/b&gt;</h1><li>a</li><li>b</li>"
+ */
+module mustache.
+
+import util.
+
+% ---------------------------------------------------------------------------
+% public API
+% ---------------------------------------------------------------------------
+
+template_str(Tpl, Data) = Html =>
+    parse(Tpl, Items),
+    render_items(Items, [Data], 0, "", Html).
+
+template(Path, Data) = Html =>
+    Tpl = read_file_chars(Path),
+    Html = template_str(Tpl, Data).
+
+% ---------------------------------------------------------------------------
+% internals
+% ---------------------------------------------------------------------------
+
+private
+
+% ---- parser ----------------------------------------------------------------
+% An item is one of:
+%   txt(S)               literal text
+%   var(Name, Raw)       variable; Raw = true -> no HTML escaping
+%   sec(Name, Items)     section body
+%   inv(Name, Items)     inverted-section body
+%   part(Name)           partial (a template string held in the data)
+% Comments are dropped at parse time.  Parsing is index-based over the
+% string (a string is a list of single-char atoms; chr(N) builds a char),
+% the idiom jsonx.pi uses.
+
+parse(Tpl, Items) =>
+    parse_seq(Tpl, 1, Tpl.length, Items).
+
+parse_seq(Tpl, I, J, Items) =>
+    parse_loop(Tpl, I, J, [], [], Rev),
+    Items = reverse(Rev).
+
+% parse_loop(Tpl, I, J, TextRev, AccRev, OutRev): parse Tpl[I..J];
+% OutRev is the reversed item list (pending text flushed as a txt item).
+parse_loop(_Tpl, I, J, TextRev, AccRev, OutRev), I > J =>
+    flush_text(TextRev, AccRev, OutRev).
+parse_loop(Tpl, I, J, TextRev, AccRev, OutRev),
+        I + 1 =< J, Tpl[I] == chr(123), Tpl[I+1] == chr(123) =>
+    flush_text(TextRev, AccRev, AccRev0),
+    parse_tag(Tpl, I, J, AccRev0, I2, AccRev1),
+    parse_loop(Tpl, I2, J, [], AccRev1, OutRev).
+parse_loop(Tpl, I, J, TextRev, AccRev, OutRev) =>
+    parse_loop(Tpl, I + 1, J, [Tpl[I] | TextRev], AccRev, OutRev).
+
+flush_text([], Acc, Out) => Out = Acc.
+flush_text(TextRev, Acc, Out) =>
+    R = reverse(TextRev),                 % evaluate BEFORE building the term:
+    Out = [$txt(R) | Acc].                % a call inside a structure argument
+                                          % is stored unevaluated (probe-proven)
+
+% parse_tag: Tpl[I..I+1] is "{{"; consume the whole tag, push its item(s)
+% onto AccRev, and return I2 (the index just past the tag).
+parse_tag(Tpl, I, J, AccRev, I2, OutRev) =>
+    (I + 2 =< J, Tpl[I+2] == chr(123) ->             % triple: {{{name}}}
+        skip_triple(Tpl, I + 3, J, CEnd),
+        sub(Tpl, I + 3, CEnd - 4, Content),
+        Name = trim(Content),
+        OutRev = [$field(Name, true) | AccRev],
+        I2 = CEnd
+    ;                                               % double: {{sigil? name}}
+        (I + 2 =< J -> Sig = Tpl[I+2] ; Sig = chr(0)),
+        (membchk(Sig, [chr(35), chr(94), chr(62), chr(38), chr(33)])
+         -> CS = I + 3                               % a sigil: content after it
+         ;  CS = I + 2),                             % plain variable
+        skip_double(Tpl, CS, J, CEnd),
+        sub(Tpl, CS, CEnd - 3, Content),
+        Name = trim(Content),
+        tag_body(Tpl, Sig, Name, CEnd, J, AccRev, I2, OutRev)
+    ).
+
+% The double-tag dispatch.  Sections and inverted sections carry a body that
+% is parsed between the opener and the matching {{/name}} (find_closer).
+tag_body(Tpl, Sig, Name, CEnd, J, AccRev, I2, OutRev) =>
+    (Sig == chr(35) ->                               % {{#name}}  section
+        find_closer(Tpl, CEnd, J, Name, BStart, CloseEnd),
+        parse_seq(Tpl, CEnd, BStart - 1, Body),
+        OutRev = [$sec(Name, Body) | AccRev],
+        I2 = CloseEnd
+    ; Sig == chr(94) ->                              % {{^name}}  inverted
+        find_closer(Tpl, CEnd, J, Name, BStart, CloseEnd),
+        parse_seq(Tpl, CEnd, BStart - 1, Body),
+        OutRev = [$inv(Name, Body) | AccRev],
+        I2 = CloseEnd
+    ; Sig == chr(62) ->                              % {{>name}}  partial
+        OutRev = [$part(Name) | AccRev],
+        I2 = CEnd
+    ; Sig == chr(33) ->                              % {{!...}}   comment
+        OutRev = AccRev,
+        I2 = CEnd
+    ; Sig == chr(38) ->                              % {{&name}}  raw var
+        OutRev = [$field(Name, true) | AccRev],
+        I2 = CEnd
+    ;                                                % {{name}}   escaped var
+        OutRev = [$field(Name, false) | AccRev],
+        I2 = CEnd
+    ).
+
+% find_closer(Tpl, I, J, Name, BStart, CloseEnd): scan the tags of Tpl[I..J],
+% tracking {{#/^ nesting depth; return the first index (BStart) and the
+% index past "}}" (CloseEnd) of the depth-0 {{/Name}}.  Throws when the
+% section is unterminated or a closer name mismatches.
+find_closer(Tpl, I, J, Name, BStart, CloseEnd) =>
+    find_closer_loop(Tpl, I, J, Name, 0, BStart, CloseEnd).
+
+find_closer_loop(_Tpl, I, J, Name, _D, _B, _C), I > J =>
+    throw($mustache_error(unterminated_section(Name))).
+find_closer_loop(Tpl, I, J, Name, D, B, C),
+        Tpl[I] == chr(123), I + 1 =< J, Tpl[I+1] == chr(123) =>
+    (I + 2 =< J -> S2 = Tpl[I+2] ; S2 = chr(0)),
+    ((S2 == chr(35) ; S2 == chr(94)) ->              % an opener: depth++
+        skip_tag(Tpl, I, J, After),
+        find_closer_loop(Tpl, After, J, Name, D + 1, B, C)
+    ; S2 == chr(47) ->                               % a closer: {{/...}}
+        skip_double(Tpl, I + 3, J, CEnd),
+        sub(Tpl, I + 3, CEnd - 3, CN),
+        CloserName = trim(CN),
+        (D == 0, CloserName == Name ->
+            B = I, C = CEnd
+        ; D > 0 ->
+            find_closer_loop(Tpl, CEnd, J, Name, D - 1, B, C)
+        ;
+            throw($mustache_error(mismatched_section(Name, CloserName)))
+        )
+    ;                                                % any other tag: skip it
+        skip_tag(Tpl, I, J, After),
+        find_closer_loop(Tpl, After, J, Name, D, B, C)
+    ).
+find_closer_loop(Tpl, I, J, Name, D, B, C) =>
+    find_closer_loop(Tpl, I + 1, J, Name, D, B, C).
+
+% skip_tag: Tpl[I..] starts with "{{"; return the index just past the tag.
+skip_tag(Tpl, I, J, After) =>
+    (I + 2 =< J, Tpl[I+2] == chr(123) ->
+        skip_triple(Tpl, I + 3, J, After)
+    ;
+        skip_double(Tpl, I + 2, J, After)).
+
+% skip_double / skip_triple: find the first run of "}}" / "}}}" at or after
+% I (within J); End is the index just past the run.  Throws if none.
+skip_double(Tpl, I, J, End) =>
+    (I + 1 =< J, Tpl[I] == chr(125), Tpl[I+1] == chr(125) ->
+        End = I + 2
+    ; I > J ->
+        throw($mustache_error(unterminated_tag))
+    ;
+        skip_double(Tpl, I + 1, J, End)).
+
+skip_triple(Tpl, I, J, End) =>
+    (I + 2 =< J, Tpl[I] == chr(125), Tpl[I+1] == chr(125),
+     Tpl[I+2] == chr(125) ->
+        End = I + 3
+    ; I > J ->
+        throw($mustache_error(unterminated_tag))
+    ;
+        skip_triple(Tpl, I + 1, J, End)).
+
+% sub(Tpl, I, J, S): the substring Tpl[I..J] (inclusive) as a fresh string.
+sub(Tpl, I, J, S) =>
+    sub_loop(Tpl, I, J, [], Rev),
+    S = reverse(Rev).
+sub_loop(_Tpl, I, J, Acc, Rev), I > J =>
+    Rev = Acc.
+sub_loop(Tpl, I, J, Acc, Rev) =>
+    sub_loop(Tpl, I + 1, J, [Tpl[I] | Acc], Rev).
+
+% ---- renderer ----------------------------------------------------------------
+
+render_items([], _Stack, _Depth, Acc, Out) => Out = Acc.
+render_items([txt(S)|T], Stack, Depth, Acc, Out) =>
+    render_items(T, Stack, Depth, Acc ++ S, Out).
+render_items([field(N, Raw)|T], Stack, Depth, Acc, Out) =>
+    (lookup(N, Stack, V) ->
+        S0 = field_text(V),
+        S = cond(Raw, S0, escape(S0)),
+        render_items(T, Stack, Depth, Acc ++ S, Out)
+    ;
+        render_items(T, Stack, Depth, Acc, Out)).
+render_items([sec(N, Body)|T], Stack, Depth, Acc, Out) =>
+    (lookup(N, Stack, V) ->
+        render_section(V, Body, Stack, Depth, S),
+        render_items(T, Stack, Depth, Acc ++ S, Out)
+    ;
+        render_items(T, Stack, Depth, Acc, Out)).
+render_items([inv(N, Body)|T], Stack, Depth, Acc, Out) =>
+    (inv_renders(N, Stack) ->
+        render_items(Body, Stack, Depth, Acc, Acc2),
+        render_items(T, Stack, Depth, Acc2, Out)
+    ;
+        render_items(T, Stack, Depth, Acc, Out)).
+render_items([part(N)|T], Stack, Depth, Acc, Out) =>
+    (lookup(N, Stack, V) ->
+        (string(V), Depth < 64 ->
+            parse(V, PItems),
+            render_items(PItems, Stack, Depth + 1, "", S),
+            render_items(T, Stack, Depth, Acc ++ S, Out)
+        ;
+            throw($mustache_error(bad_partial(N))))
+    ;
+        throw($mustache_error(unknown_partial(N)))).
+
+% field_text(V): the text of a field value.  A raw(S) value (markup built
+% by webserver's el/3) is unwrapped first; the hole's sigil then decides
+% whether the text is escaped ({{v}}) or inserted verbatim ({{{v}}}).
+field_text(raw(S)) = R => R = S.
+field_text(V) = R => R = to_string(V).
+
+% A section over: a non-empty list -> one render per item (item pushed);
+% false / empty list -> nothing; any other truthy value (map, number,
+% string) -> one render with it pushed as the context.
+render_section(V, Body, Stack, Depth, S) =>
+    (list(V) ->
+        (V == [] -> S = ""
+        ;  render_section_list(V, Body, Stack, Depth, "", S))
+    ; V == false ->
+        S = ""
+    ;
+        render_items(Body, [V | Stack], Depth, "", S)).
+
+render_section_list([], _Body, _Stack, _Depth, Acc, Out) => Out = Acc.
+render_section_list([E|Es], Body, Stack, Depth, Acc, S) =>
+    render_items(Body, [E | Stack], Depth, Acc, Acc2),
+    render_section_list(Es, Body, Stack, Depth, Acc2, S).
+
+% An inverted section renders when the value is missing, false, or [].
+invertible(false) => true.
+invertible([]) => true.
+invertible(_V) => false.
+
+% inv_renders(N, Stack) succeeds when an inverted section over N should
+% render: the key is missing (lookup fails -> the else `true`), or present
+% and invertible (false / []).  A present-but-truthy value makes invertible
+% fail, so the ->/; fails and the section is skipped.  (NOT two => clauses:
+% a non-backtrackable rule commits on head match, so a failing body would
+% not fall through to the next clause.)
+inv_renders(N, Stack) =>
+    (lookup(N, Stack, V) -> invertible(V) ; true).
+
+% ---- lookup (dotted names, context stack, atom-or-string keys) ----------------
+
+lookup(Name, Stack, V) =>
+    (Name == "." ->
+        V = Stack[1]                                 % the implicit iterator
+    ;
+        Parts = split(Name, "."),
+        lookup_seq(Parts, Stack, V)).
+
+lookup_seq([], _Stack, _) => fail.
+lookup_seq([P], Stack, V) =>
+    lookup_key(P, Stack, V).
+lookup_seq([P1|Rest], Stack, V) =>
+    lookup_key(P1, Stack, V0),
+    map(V0),
+    lookup_map_seq(V0, Rest, V).
+
+% lookup_key(P, Stack, V): find key P (tried as an atom, then as a string)
+% in the first map level of Stack that has it; fail when no level has it.
+lookup_key(P, Stack, V) =>
+    A = to_atom(P),
+    lookup_key_loop(A, P, Stack, V).
+lookup_key_loop(_A, _P, [], _) => fail.
+lookup_key_loop(A, _P, [M|Ms], V), map(M), has_key(M, A) =>
+    V = M.get(A).
+lookup_key_loop(_A, P, [M|Ms], V), map(M), has_key(M, P) =>
+    V = M.get(P).
+lookup_key_loop(A, P, [M|Ms], V) =>
+    lookup_key_loop(A, P, Ms, V).
+
+% lookup_map_seq(M, Parts, V): walk the remaining dotted parts inside M.
+lookup_map_seq(M, [P], V) =>
+    lookup_in_map(M, P, V).
+lookup_map_seq(M, [P1|Rest], V) =>
+    lookup_in_map(M, P1, V0),
+    map(V0),
+    lookup_map_seq(V0, Rest, V).
+
+lookup_in_map(M, P, V) =>
+    A = to_atom(P),
+    (has_key(M, A) -> V = M.get(A)
+    ;  has_key(M, P) -> V = M.get(P)).
+
+% ---- escape / trim -------------------------------------------------------------
+
+% escape(S) = E: HTML-escape the five spec characters (& < > " ').
+escape(S) = E =>
+    escape_loop(S, 1, S.length, "", E).
+escape_loop(_S, I, J, Acc, E), I > J =>
+    E = Acc.
+escape_loop(S, I, J, Acc, E), S[I] == chr(38) =>     % &
+    escape_loop(S, I + 1, J, Acc ++ "&amp;", E).
+escape_loop(S, I, J, Acc, E), S[I] == chr(60) =>     % <
+    escape_loop(S, I + 1, J, Acc ++ "&lt;", E).
+escape_loop(S, I, J, Acc, E), S[I] == chr(62) =>     % >
+    escape_loop(S, I + 1, J, Acc ++ "&gt;", E).
+escape_loop(S, I, J, Acc, E), S[I] == chr(34) =>     % "
+    escape_loop(S, I + 1, J, Acc ++ "&quot;", E).
+escape_loop(S, I, J, Acc, E), S[I] == chr(39) =>     % '
+    escape_loop(S, I + 1, J, Acc ++ "&#39;", E).
+escape_loop(S, I, J, Acc, E) =>
+    escape_loop(S, I + 1, J, Acc ++ [S[I]], E).
+
+trim(S) = T =>
+    T = rstrip(lstrip(S)).

@@ -1,0 +1,188 @@
+# exs/webserver -- web-framework examples
+
+Five runnable apps for `lib2/webserver.pi` (the HTTP server / router) and
+`lib2/mustache.pi` (the template engine).  Each is a single `.pi` file you run
+with the Picat interpreter; `test/webserver_integration.sh` starts them, curls
+them and checks the responses.
+
+Run everything from the **repo root** unless noted.  `PICATPATH=.:./lib2`
+puts the library modules on the load path (`emu/picat` is the interpreter).
+
+## hello.pi -- the smallest app
+
+Route facts, markup built from the `el`/`attrs`/`esc` helpers, and a variable
+path segment.  No templates, no state.
+
+    PICATPATH=.:./lib2 emu/picat exs/webserver/hello.pi          # port 8080
+    PICATPATH=.:./lib2 emu/picat exs/webserver/hello.pi 8081     # custom port
+
+    curl http://127.0.0.1:8080/                 # the index page
+    curl http://127.0.0.1:8080/hello/World      # a variable segment -> "Hi, World!"
+    curl -i http://127.0.0.1:8080/nope          # 404
+    curl -i -X POST http://127.0.0.1:8080/      # 405 (home is GET-only)
+
+The routes are declared as facts; the library reads them with `call(route,...)`:
+
+    route(get, home,           home_page).      % `home` is the root "/"
+    route(get, ["hello", Who], greet).          % a variable segment matches one
+
+A handler is `Handler(Req, Path, Resp)`: the middle argument IS the request
+path as a segment list, so the route pattern restated in the head binds the
+variables.  `el/2,3` build HTML and AUTO-ESCAPE strings:
+
+    home_page(Req, [], Resp) =>
+        Page = el("h1", [], ["Hello, world"]),  % strings are auto-escaped
+        Resp = $html(Page).
+
+    greet(Req, ["hello", Who], Resp) =>         % the pattern in the head
+        Msg  = "Hi, " ++ Who ++ "!",            % bind BEFORE building a term
+        Body = el("h1", [], [Msg]),
+        Resp = $html(Body).
+
+## todo.pi -- CRUD, templates, POST form + JSON, in-app form, app state
+
+**Run from `exs/webserver/`** so the relative `templates/` path resolves
+(the port is optional; pass any free one if 8080 is taken):
+
+    cd exs/webserver
+    PICATPATH=../../lib2:../../lib ../../emu/picat todo.pi          # port 8080
+    PICATPATH=../../lib2:../../lib ../../emu/picat todo.pi 8081
+
+Then open <http://127.0.0.1:8080/> in a browser: the page carries an input
+and an **Add** button.  Submitting it POSTs the form to `/todo/add`, which
+creates the todo and 302-redirects back to `/` -- the refreshed list (the
+classic POST-redirect-GET, so a refresh cannot resubmit).
+
+The same endpoints by curl:
+
+    curl http://127.0.0.1:8080/                          # the list (empty at first)
+    curl -d 'title=buy milk' http://127.0.0.1:8080/todo   # POST a form  -> 201 {"id":1}
+    curl -H 'content-type: application/json' \
+         -d '{"title":"write docs"}' http://127.0.0.1:8080/todo   # POST JSON -> 201
+    curl -i -d 'title=from the button' \
+         http://127.0.0.1:8080/todo/add                   # the form flow -> 302 -> /
+    curl http://127.0.0.1:8080/                          # the list shows all three
+    curl http://127.0.0.1:8080/todo/1                    # one todo as JSON
+    curl http://127.0.0.1:8080/todo/99                   # {"error":"not found",...}
+
+This is the richest example:
+* the list is rendered by a **Mustache** layout, `templates/page.html`, with a
+  **partial** `templates/nav.html` (`{{>nav}}`);
+* each todo card is built with `el/3` (strings auto-escaped) and fed to the
+  template through a RAW hole `{{{.}}}` (the card is `raw(...)` markup, which
+  the engine unwraps);
+* state lives in the **app scope** -- the shared map `Req.get(app)` -- so the
+  single-threaded VM needs no locks;
+* `POST /todo` accepts either a form (`title=...`) or JSON (`{"title":...}`);
+  the body arrives pre-parsed as `Req.get(body)` (a string-keyed map);
+* the in-app **Add** button posts to `POST /todo/add`, whose handler shares
+  the creation logic (`add_todo_item/3`) and answers `$redirect("/")` --
+  one more route fact and one handler, no JavaScript.
+
+## inline.pi -- mustache from a Picat string (no template file)
+
+todo.pi renders from `templates/page.html`; this one holds the whole template
+in a Picat string and renders it with `template_str/2` -- no file at all.
+A Picat string literal can span lines -- start the quote on one line, end it
+on a later one -- and the newlines and whitespace are kept verbatim, so the
+template is ONE literal.  It is written flush-left because verbatim whitespace
+would otherwise put the source indentation inside the HTML:
+
+```picat
+Tpl = "<!doctype html>
+<html>
+...
+<footer>engine: {{meta.engine}} -- picat {{meta.version}}</footer>
+",
+```
+
+One page shows the full tag set: `{{title}}` (escaped), `{{{banner}}}` (raw
+hole fed by `el`/`esc` component markup -- functions and mustache interop
+through strings), `{{>nav}}` (partial held as an inline STRING in the data),
+`{{#items}}` (list loop with the implicit iterator `{{.}}`), `{{^items}}`
+(inverted section) and `{{meta.engine}}` (dotted name).
+
+```sh
+PICATPATH=.:./lib2 emu/picat exs/webserver/inline.pi          # port 8080
+PICATPATH=.:./lib2 emu/picat exs/webserver/inline.pi 8081
+
+curl http://127.0.0.1:8080/              # the rendered page
+curl 'http://127.0.0.1:8080/?empty=1'    # the inverted (empty) state
+```
+
+`template_str/2` and `template/2` take the same data map and produce the same
+kind of output, so a template can move between an inline string and a file
+without touching the handler logic.
+
+## queens.pi -- a CPU-bound solver endpoint
+
+`exs/miniweb` ported to the framework: the N-queens CP solver behind a route,
+answering HTML or JSON.
+
+    PICATPATH=.:./lib2 emu/picat exs/webserver/queens.pi          # port 8080
+
+    curl 'http://127.0.0.1:8080/queens?n=8'              # the board as HTML
+    curl 'http://127.0.0.1:8080/queens?n=8&fmt=json'     # {"n":8,"solution":[...]}
+    curl 'http://127.0.0.1:8080/queens?n=3'              # no solution for N=3
+    curl -i 'http://127.0.0.1:8080/queens?n=300'         # 400 (n must be 1..100)
+
+The solver runs inside the request.  Two notes it encodes:
+* `once(solve([ff], Qs))` -- commit to the first solution and cut the CP
+  choicepoints, so they cannot collide with the router's own;
+* `FmtJson = cond(Q.get("fmt","") == "json", true, false)` -- use `cond/3`,
+  not `FmtJson = Q.get("fmt","") == "json"` (the `=`/`==`/call mix is an
+  ambiguous parse in Picat).
+
+## showcase.pi -- the good-looking one (animated N-queens)
+
+The polished showcase: a dark, ambient UI where the CP-solved N-queens board
+animates -- the queens drop onto a pure checkerboard (all at once), the board
+glows when solved, and it shakes when there is no solution.  A slider picks n (1..12), prev/next (or the arrow keys)
+flip through the solutions, and the stats line reports the CP's own solve
+time.  The presentation (CSS + a little JS) lives entirely in the mustache
+template `templates/showcase.html`; the Picat side stays small and readable --
+one page route, one JSON API route, the CP model:
+
+    cd exs/webserver
+    PICATPATH=../../lib2:../../lib ../../emu/picat showcase.pi    # port 8080
+
+then open <http://127.0.0.1:8080/> (pass a free port if 8080 is taken).
+The API:
+
+    curl 'http://127.0.0.1:8080/api/solve?n=6'    # {"n":6,"ms":0,"count":4,
+                                                  #  "solutions":[[2,4,6,1,3,5],...]}
+    curl 'http://127.0.0.1:8080/api/solve?n=3'    # count 0 (the page shakes)
+    curl -i 'http://127.0.0.1:8080/api/solve?n=13'   # 400 {"error":...}
+
+n<=10 returns ALL solutions (92 at n=8 -- A002562; 724 at n=10, still ~7 ms);
+11/12 return the first only (once/1), so the sequential loop stays snappy.
+The page also accepts ?demo=[4,2,7,3,6,8,5,1]&animate=0 -- it renders that
+solution instantly with no fetch and skips the entry animations (the
+visual-check hook; headless-capture friendly).
+
+## Concepts these show (see doc/webserver.md for the full guide)
+
+* **Routes are facts** `route(Method, Pattern, Handler).`, read by the library
+  with `call(route,...)`.  `Pattern` is `home` (the root) or a list of segment
+  strings; an unbound variable segment is a wildcard.
+* **Handlers** are named predicates `handler(Req, Path, Resp)` whose middle
+  argument IS the request path -- restate the route pattern in the head and
+  the variables bind.  They build a response term: `$html(S)`, `$text(S)`,
+  `$json(V)`, `$redirect(URL)`, `$status(Code, Term)`, or
+  `throw($http_error(Code, Msg))`.
+* **Markup auto-escapes**: `el(Name, Kids)` / `el(Name, Attrs, Kids)` take
+  `Key=Value` attribute pairs, escape plain strings, and return `raw(...)`
+  markup so components nest; `raw(S)` carries prebuilt HTML verbatim.
+* **Bind before you build**: a function call or expression inside a
+  `$`-argument is stored unevaluated, so write `S = "hi " ++ X, Resp = $html(S)`,
+  never `Resp = $html("hi " ++ X)`.
+* **Templates live in strings or files** -- `template_str(Tpl, Data)` renders
+  an inline template (inline.pi); `template(Path, Data)` renders a file
+  (todo.pi).  Same data map, same output, so a template can move between them.
+* **Presentation in the template, logic in Picat** -- showcase.pi keeps its
+  CSS/JS in `templates/showcase.html` and exposes the solver as a JSON route;
+  the `.pi` stays ~90 readable lines.
+* **`index` is a reserved predicate name** in Picat (it parses as an array
+  index mode) -- hello's root handler is `home_page`, not `index`.
+* The accept loop is **tail-recursive**, not `repeat, ..., fail`: Picat trails
+  map mutations and a trailing `fail` would undo each request's app-scope state.

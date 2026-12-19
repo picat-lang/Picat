@@ -1,0 +1,485 @@
+/*
+ * webserver.pi -- a very simple web framework for Picat (P0).
+ *
+ * A small HTTP server: request reader/parser, a route dispatcher, a
+ * response serializer, and markup helpers.  Template engine: lib2/
+ * mustache.pi (import mustache. separately when you want templates).
+ * Design + rationale: workinprogress/webserver.md.
+ *
+ * ---- quick start (run from the app root so templates/ resolves) ----
+ *
+ *     module hello.
+ *     import webserver.
+ *
+ *     route(get, home,           home_page).   % the routing table: facts
+ *     route(get, ["hello", Who], greet).       % a variable segment = wildcard
+ *     route(post, ["echo"],      echo).
+ *
+ *     % A handler is Handler(Req, Path, Resp).  Path is the request path as
+ *     % a segment list ([] for "/") -- restate the route pattern in the head
+ *     % and the variables bind; there is no Req.get(path) destructuring.
+ *     home_page(Req, [], Resp) =>
+ *         Page = el("h1", [], ["Hello, world"]),  % strings AUTO-ESCAPED
+ *         Resp = $html(Page).                     % bind BEFORE $html
+ *     greet(Req, ["hello", Who], Resp) =>
+ *         Msg = "hi " ++ Who,
+ *         Body = el("p", [class = "lead"], [Msg]),
+ *         Resp = $html(Body).
+ *     echo(Req, ["echo"], Resp) =>
+ *         B = Req.get(body),
+ *         Resp = $json(B).
+ *
+ *     main => web_serve(8080).
+ *
+ *     PICATPATH=.:./lib2 emu/picat exs/webserver/hello.pi
+ *     curl http://127.0.0.1:8080/  curl http://127.0.0.1:8080/hello/world
+ *     curl -d 'x=1' http://127.0.0.1:8080/echo
+ *
+ * ---- routing ----
+ *   route(Method, Pattern, Handler).   % user facts; the library queries
+ *                                      % them with call(route, M, P, H)
+ *     Method   atom, lower-case: get, post, put, delete, ...
+ *     Pattern  `home` (the root "/") or a list of segments.  A string
+ *              segment is a literal; an unbound variable segment is a
+ *              wildcard matching one segment.
+ *     Handler  an atom naming a predicate Handler(Req, Path, Resp), or a
+ *              lambda [Req, Path] -> ResponseTerm.  Put the pattern in the
+ *              handler head -- the variables bind from the request path.
+ *   First matching route wins.  A handler that FAILS backtracks to the
+ *   next route.  Path matches a route but the method does not -> 405.
+ *   No route matches the path -> 404.  Uncaught exception -> 500.
+ *   (`index` is a reserved name -- it parses as an array index mode.)
+ *
+ * ---- response terms (build with $ in expression position) ----
+ *     $html(S)             200  text/html   (S = string or raw(...) markup)
+ *     $text(S)             200  text/plain
+ *     $json(V)             200  application/json   (via jsonx)
+ *     $redirect(URL)       302  + Location
+ *     $status(Code, Term)  Code + serialized Term
+ *     throw($http_error(Code, Msg))   from anywhere inside a handler.
+ *
+ *   IMPORTANT -- bind before you build: a function call or expression
+ *   inside a $-structure argument is stored UNEVALUATED (as a term).  So
+ *   write   S = el("h1", [], ["hi"]),  Resp = $html(S)      (correct)
+ *   NOT     Resp = $html(el("h1", [], ["hi"]))              (carries the term).
+ *   Same for $json:  V = compute(X),  Resp = $json(V).  The library's own
+ *   status_page/2 shows the pattern.
+ *
+ * ---- Req (a map) ----
+ *   method (atom), path (segment list; [] for "/" -- this is ALSO the
+ *   handler's middle argument), query (map str->str), headers (map,
+ *   lower-cased keys), body (parsed: form map / JSON value / raw string;
+ *   "" when absent), raw_body (string), and reserved session (an empty map
+ *   in P0) + app (the startup map).
+ *
+ * ---- markup helpers ----
+ *   el(Name, Kids)             <Name>Kids</Name>
+ *   el(Name, Attrs, Kids)      <Name attrs>Kids</Name>
+ *     Attrs = a list of Key=Value pairs (values escaped).  Kids = a string
+ *     (AUTO-ESCAPED), raw(S) prebuilt markup (inserted verbatim), or a list
+ *     of those.  el returns raw(...), so components nest.
+ *   raw(S)                     mark prebuilt HTML: el and $html insert it
+ *                              verbatim (no auto-escape)
+ *   esc(S) = Safe              HTML-escape & < > " ' -- for hand-built raw
+ *                              markup (el/attrs escape automatically)
+ *   For layouts/sections import mustache. and use template(Path, Data) /
+ *   template_str(Tpl, Data); a raw(...) value in a {{{...}}} hole is
+ *   unwrapped automatically.
+ *
+ * ---- notes / limits (P0) ----
+ *   Sequential accept loop: a blocking handler stalls the server (fine for
+ *   development and light load; see workinprogress/webserver.md for the P1
+ *   sock_select / keep-alive plan).  Native only.  No percent-decoding of
+ *   query/form values and no chunked transfer-encoding yet.  TLS goes in
+ *   front (a reverse proxy).  web_serve(Port, Opts) options: host(H),
+ *   templates(Dir), session_cookie(Name), log(true|false).
+ */
+
+module webserver.
+
+import sock.
+import jsonx.
+import util.
+
+% =====================================================================
+% Markup helpers: el/2,3 build elements; strings are AUTO-ESCAPED, raw(S)
+% markup is inserted verbatim, and el returns raw(...) so components nest.
+% =====================================================================
+
+% esc(S): HTML-escape the five special characters -> an escaped STRING (for
+% hand-built raw markup; el/3 and attrs/1 escape automatically).
+esc(S) = E =>
+    E = esc_concat(S).
+
+esc_concat([]) = "".
+esc_concat([C|T]) = R =>
+    R = esc_char(C) ++ esc_concat(T).
+
+esc_char(C) = R =>
+    R = cond(C == chr(38),  "&amp;",
+        cond(C == chr(60),  "&lt;",
+        cond(C == chr(62),  "&gt;",
+        cond(C == chr(34),  "&quot;",
+        cond(C == chr(39),  "&#39;", [C]))))).
+
+% raw(S): mark prebuilt HTML so el/3 and $html insert it verbatim (no
+% auto-escape).  el/3 returns raw(...), so components nest.
+raw(S) = $raw(S).
+
+% attrs(Pairs): a list of Key=Value pairs -> ' k="v" ...' (leading space;
+% values escaped).
+attrs(Pairs) = S =>
+    S = join([attr_str(K, V) : KV in Pairs,
+                               arg(1, KV, K), arg(2, KV, V)], "").
+
+attr_str(K, V) = S =>
+    S = " " ++ to_string(K) ++ "=\"" ++ esc(to_string(V)) ++ "\"".
+
+% el(Name, Kids): <Name>Kids</Name> (no attributes).
+el(Name, Kids) = R =>
+    R = el(Name, [], Kids).
+
+% el(Name, Attrs, Kids): <Name attrs>Kids</Name>.  Attrs is a list of
+% Key=Value pairs; Kids is a string (AUTO-ESCAPED), raw(S) markup (verbatim),
+% or a list of those.  Returns raw(...), so the element nests as a child
+% without being double-escaped.
+el(Name, Attrs, Kids) = R =>
+    Body = "<" ++ Name ++ attrs(Attrs) ++ ">" ++
+           kids_str(Kids) ++ "</" ++ Name ++ ">",
+    R = $raw(Body).
+
+% kids_str(Kids): render children.  A string is ESCAPED (auto-escape);
+% raw(S) markup passes through verbatim; a list renders each child by these
+% rules.  Anything else is a user error (a clear throw, answered as 500).
+kids_str(raw(S)) = R => R = S.
+kids_str(K) = R, string(K) => R = esc(K).
+kids_str(K) = R, list(K) => R = join([kids_str(C) : C in K], "").
+kids_str(K) = _R => throw($webserver_error(bad_child(K))).
+
+% =====================================================================
+% Response serializer: a response term -> bytes on the socket
+% =====================================================================
+
+serialize(html(B), Cfd) =>
+    send_resp(Cfd, "200 OK", "text/html", html_body(B)).
+serialize(text(S), Cfd), string(S) =>
+    send_resp(Cfd, "200 OK", "text/plain", S).
+serialize(json(V), Cfd) =>
+    send_resp(Cfd, "200 OK", "application/json", json_emit(V)).
+serialize(redirect(U), Cfd) =>
+    send_redirect(Cfd, U, 302).
+serialize(status(Code, Inner), Cfd) =>
+    serialize_status(Code, Inner, Cfd).
+
+serialize_status(Code, html(B), Cfd) =>
+    send_resp(Cfd, status_line(Code), "text/html", html_body(B)).
+serialize_status(Code, text(S), Cfd), string(S) =>
+    send_resp(Cfd, status_line(Code), "text/plain", S).
+serialize_status(Code, json(V), Cfd) =>
+    send_resp(Cfd, status_line(Code), "application/json", json_emit(V)).
+serialize_status(Code, redirect(U), Cfd) =>
+    send_redirect(Cfd, U, Code).
+serialize_status(Code, S, Cfd), string(S) =>
+    send_resp(Cfd, status_line(Code), "text/plain", S).
+
+% html_body(B): the body of $html -- a prebuilt string passes through, an
+% el/3 raw(...) markup is unwrapped.
+html_body(raw(S)) = R => R = S.
+html_body(S) = R, string(S) => R = S.
+
+status_line(Code) = S =>
+    S = to_fstring("%w %w", Code, reason(Code)).
+
+reason(200) = "OK".
+reason(201) = "Created".
+reason(204) = "No Content".
+reason(301) = "Moved Permanently".
+reason(302) = "Found".
+reason(303) = "See Other".
+reason(307) = "Temporary Redirect".
+reason(400) = "Bad Request".
+reason(401) = "Unauthorized".
+reason(403) = "Forbidden".
+reason(404) = "Not Found".
+reason(405) = "Method Not Allowed".
+reason(409) = "Conflict".
+reason(422) = "Unprocessable Entity".
+reason(500) = "Internal Server Error".
+reason(501) = "Not Implemented".
+reason(503) = "Service Unavailable".
+reason(_)   = "OK".
+
+send_resp(Cfd, Status, CType, Body) =>
+    Head = to_fstring("HTTP/1.1 %w\r\nContent-Type: %w\r\n" ++
+                      "Content-Length: %w\r\nConnection: close\r\n\r\n",
+                      Status, CType, Body.length),
+    sock_send(Cfd, to_codes(Head ++ Body), _Sent).
+
+send_redirect(Cfd, U, Code) =>
+    Head = to_fstring("HTTP/1.1 %w %w\r\nLocation: %w\r\n" ++
+                      "Content-Type: text/html\r\nContent-Length: 0\r\n" ++
+                      "Connection: close\r\n\r\n",
+                      Code, reason(Code), U),
+    sock_send(Cfd, to_codes(Head), _Sent).
+
+error_page(Code, Msg) = Html =>
+    Html = "<!doctype html><html><head><title>" ++
+           esc(to_fstring("%w %w", Code, reason(Code))) ++
+           "</title></head><body><h1>" ++ esc(to_fstring("%w", Code)) ++
+           " " ++ esc(reason(Code)) ++ "</h1><p>" ++ esc(Msg) ++
+           "</p></body></html>".
+
+% status_page(Code, Msg) = $status(Code, $html(page)) -- but the page is
+% bound to a variable FIRST: a function call (or expression) inside a
+% $-structure argument is stored UNEVALUATED as a term, so
+% $html(error_page(...)) would carry error_page(...), not the HTML string.
+status_page(Code, Msg) = R =>
+    Page = error_page(Code, Msg),
+    R = $status(Code, $html(Page)).
+
+% =====================================================================
+% Request reading + parsing
+% =====================================================================
+
+% Read until the header block ends, the peer closes, or the cap.  (P0:
+% the body of a small request arrives with the headers; chunked / split
+% transfer is a P1 item -- see workinprogress/webserver.md.)
+read_request(Cfd, Acc, Req), split(Acc, "\r\n\r\n").length >= 2 => Req = Acc.
+read_request(Cfd, Acc, Req), Acc.length > 65536 => Req = Acc.
+read_request(Cfd, Acc, Req) =>
+    sock_recv(Cfd, 8192, Chunk, N),
+    Acc2 = Acc ++ [chr(C) : C in Chunk],
+    if (N == 0) then
+        Req = Acc2
+    else
+        read_request(Cfd, Acc2, Req)
+    end.
+
+parse_request(Raw, Req) =>
+    sub_index(Raw, "\r\n\r\n", Idx),
+    (Idx == 0 ->
+        Head = Raw, BodyRaw = ""
+    ;
+        Head = slice(Raw, 1, Idx - 1),
+        BodyRaw = cond(Idx + 4 =< Raw.length, slice(Raw, Idx + 4, Raw.length), "")
+    ),
+    Lines = split(Head, "\r\n"),
+    [ReqLine|HeaderLines] = Lines,
+    [MethodStr, PathStr|_] = split(ReqLine, " "),
+    Method = to_atom(to_lowercase(MethodStr)),
+    PQ = split(PathStr, "?"),
+    PathPart = PQ[1],
+    QueryStr = cond(PQ.length >= 2, join(drop(PQ, 1), "?"), ""),
+    Segs = [S : S in split(PathPart, "/"), S !== ""],
+    QMap = query_map(QueryStr),
+    HMap = headers_map(HeaderLines),
+    CT = HMap.get("content-type", ""),
+    Body = parse_body(CT, BodyRaw),
+    Req = new_map([method = Method, path = Segs, query = QMap,
+                   headers = HMap, body = Body, raw_body = BodyRaw]).
+
+% sub_index(S, Sub, Idx): 1-based index of the first occurrence of the
+% substring Sub in S; 0 when absent.  (util.split is char-SET based, so a
+% multi-char delimiter like "\r\n\r\n" needs an explicit search.)
+sub_index(S, Sub, Idx) =>
+    Max = S.length - Sub.length + 1,
+    sub_index_loop(S, Sub, 1, Max, Idx).
+sub_index_loop(S, Sub, I, Max, Idx), I > Max =>
+    Idx = 0.
+sub_index_loop(S, Sub, I, Max, Idx) =>
+    Sub2 = slice(S, I, I + Sub.length - 1),
+    if (Sub2 == Sub) then
+        Idx = I
+    else
+        sub_index_loop(S, Sub, I + 1, Max, Idx)
+    end.
+
+% query / form string "k=v&k=v" -> map (values kept raw; no %-decoding in P0)
+query_map(QS) = M =>
+    M0 = new_map(),
+    foreach (P in split(QS, "&"))
+        P !== "",
+        KV = split(P, "="),
+        K = KV[1],
+        V = cond(KV.length >= 2, join(drop(KV, 1), "="), ""),
+        M0.put(K, V)
+    end,
+    M = M0.
+
+% header lines "Key: Value" -> map with lower-cased keys
+headers_map(Lines) = M =>
+    M0 = new_map(),
+    foreach (L in Lines)
+        L !== "",
+        Parts = split(L, ":"),
+        K = to_lowercase(strip(Parts[1])),
+        V = strip(join(drop(Parts, 1), ":")),
+        M0.put(K, V)
+    end,
+    M = M0.
+
+% body by Content-Type: JSON -> value, form -> map, else raw string
+parse_body(CT, RawBody) = Body =>
+    Base = base_type(CT),
+    if (Base == "application/json") then
+        if (RawBody == "") then
+            Body = ""
+        else
+            catch(Body = json_parse(RawBody), _E, Body = RawBody)
+        end
+    else if (Base == "application/x-www-form-urlencoded") then
+        Body = query_map(RawBody)
+    else
+        Body = RawBody
+    end.
+
+base_type(CT) = T =>
+    Parts = split(CT, ";"),
+    if (Parts == []) then
+        T = ""                       % CT was "" (no Content-Type): split gives []
+    else
+        T = strip(Parts[1])
+    end.
+
+% =====================================================================
+% Dispatch: route facts -> handler -> response term
+% =====================================================================
+
+dispatch(Req, Resp) =>
+    M = Req.get(method),
+    Path = Req.get(path),
+    hook_point(request_start, Req),
+    (once((call(route, RM, RPat, H),
+           RM == M,
+           match_path(Path, RPat),
+           call_handler(H, Req, Path, Resp)))
+     -> true
+     ;
+     miss(Path, M, Resp)).
+
+% No route succeeded: 404 if a route matched path+method (its handler
+% failed), 405 if the path exists for another method, else 404.
+miss(Path, M, Resp) =>
+    (call(route, RM, RPat, _), RM == M, match_path(Path, RPat)
+     -> Resp = status_page(404, "Not Found")
+    ; call(route, _RM, RPat, _), match_path(Path, RPat)
+     -> Resp = status_page(405, "Method Not Allowed")
+    ; Resp = status_page(404, "Not Found")).
+
+% match_path(Path, Pat): Path = segment list ([] for "/"); Pat = `home`
+% (root) or a list of segments -- a string is a literal, anything else an
+% unbound variable is a wildcard (the handler re-reads Req.get(path)).
+match_path(Path, home) => Path == [].
+match_path([], []) => true.
+match_path([S|Ss], [P|Ps]), string(P) => S == P, match_path(Ss, Ps).
+match_path([_|Ss], [_|Vs]) => match_path(Ss, Vs).
+
+% call_handler: an atom names a predicate H(Req, Path, Resp); a lambda is
+% the function form [Req, Path] -> ResponseTerm.  Path is the request path
+% as a segment list -- matching the route pattern in the handler head binds
+% the captured segments (no Req.get(path) destructuring).
+call_handler(H, Req, Path, Resp) =>
+    if (atom(H)) then
+        call(H, Req, Path, Resp)
+    else
+        Resp = H(Req, Path)
+    end.
+
+% P0: no-op hook point.  P1 fires user `hook(Event, Handler).` facts here
+% (the same cross-module call/3 mechanism as routes).
+hook_point(_Event, _X) => true.
+
+% =====================================================================
+% Server
+% =====================================================================
+
+web_serve(Port) =>
+    web_serve(Port, []).
+
+web_serve(Port, Opts) =>
+    Host = opt_value(Opts, host, "127.0.0.1"),
+    TplDir = opt_value(Opts, templates, "templates"),
+    CookieName = opt_value(Opts, session_cookie, "PICATSID"),
+    Log = opt_value(Opts, log, true),
+    App = new_map([host = Host, port = Port,
+                   templates_dir = TplDir, session_cookie = CookieName]),
+    hook_point(app_start, App),
+    serve(Port, Host, App, Log).
+
+% A failed startup (a port already in use is the common case) exits 1 with a
+% clear message: sock_bind FAILS (does not throw) when bind(2) fails, and an
+% uncaught throw exits 0 in this build, so the ->/; below decides and
+% handle_exception gives the rc=1 exit (the lib2/pb.pi pattern).
+serve(Port, Host, App, Log) =>
+    ( sock_socket(af_inet(), sock_stream(), Sfd),
+      sock_setopt_int(Sfd, sol_socket(), so_reuseaddr(), 1),
+      sock_bind(Sfd, ipv4(Host), Port),
+      sock_listen(Sfd, 16)
+    ->
+      println(to_fstring("webserver: listening on %w:%w (http://%w:%w/)",
+                         Host, Port, Host, Port)),
+      accept_loop(Sfd, App, Log)
+    ;
+      println(to_fstring("webserver: cannot start on %w:%w -- socket/bind/"
+                         ++ "listen failed; the port is probably already in "
+                         ++ "use (another server, or a previous run of this "
+                         ++ "one still going).  Pass a different port, e.g. "
+                         ++ "8081.", Host, Port)),
+      handle_exception($port_in_use, 'webserver.serve')
+    ).
+
+% The accept loop is TAIL-RECURSIVE, NOT `repeat, ..., fail`.  A Picat map
+% mutation is TRAILED -- undone when a `fail` backtracks past it (verified:
+% `(M.put(x,99), fail ; true)` leaves M.x=0).  repeat...fail would roll back
+% every connection's app-scope changes, so Req.app / sessions could never
+% persist across requests.  Tail recursion does not backtrack, and Picat
+% tail-call-optimises it (deep recursion verified to 2e6), so state survives
+% and the loop is stack-safe.
+accept_loop(Sfd, App, Log) =>
+    sock_accept(Sfd, Cfd),
+    catch(handle_conn(Cfd, App, Log), E,
+          println(to_fstring("webserver: connection error: %w", E))),
+    sock_close(Cfd),
+    accept_loop(Sfd, App, Log).
+
+% Trap FAILS as well as throws: catch/3 only catches exceptions, so a bare
+% fail inside process_conn (e.g. json_emit meeting a term it cannot
+% serialize) would propagate to accept_loop and kill the whole server.
+% ->/; traps both; the fail path answers 500 like the throw path.
+handle_conn(Cfd, App, Log) =>
+    ( process_conn(Cfd, App, Log)
+    -> true
+    ; catch(handle_conn_error(connection_failed, Cfd), _E, true)
+    ).
+
+process_conn(Cfd, App, Log) =>
+    read_request(Cfd, "", Raw),
+    parse_request(Raw, Req0),
+    Req0.put(app, App),
+    Req0.put(session, new_map()),
+    Req = Req0,
+    dispatch(Req, Resp),
+    serialize(Resp, Cfd),
+    log_access(Log, Req, Resp).
+
+handle_conn_error(http_error(Code, Msg), Cfd) =>
+    catch(serialize(status_page(Code, Msg), Cfd), _E, true).
+handle_conn_error(E, Cfd) =>
+    println(to_fstring("webserver: uncaught error: %w", E)),
+    catch(serialize(status_page(500, "Internal Server Error"), Cfd), _E, true).
+
+log_access(true, Req, _Resp) =>
+    M = to_string(Req.get(method)),
+    P = Req.get(path),
+    PS = cond(P == [], "/", "/" ++ join(P, "/")),
+    println(M ++ " " ++ PS).
+log_access(_, _Req, _Resp) => true.
+
+% opt_value(Opts, Key, Default): the value of a Key(V) term in Opts, else
+% Default.  Opts is a list like [host("0.0.0.0"), log(false)].
+opt_value(Opts, Key, Default) = V =>
+    V = opt_find(Opts, Key, Default).
+
+opt_find([], _Key, Default) = Default.
+opt_find([T|Ts], Key, Default) = V =>
+    (T =.. [Key, V0] -> V = V0 ; V = opt_find(Ts, Key, Default)).

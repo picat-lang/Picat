@@ -1,0 +1,156 @@
+%% webserver_check.pi -- UNIT check for lib2/webserver.pi (no sockets).
+%%
+%% Covers the pure core: the markup helpers (esc/attrs/el + raw and the
+%% $html unwrapping), the path router (match_path), the request parser
+%% (parse_request: GET, POST form, POST JSON), and dispatch/2 over route
+%% facts -- first-success routing, variable segments bound in the handler
+%% HEAD (Handler(Req, Path, Resp)), lambda handlers, the 404/405/
+%% failing-handler rules, and $http_error propagation.  The serializer +
+%% live socket are covered by the integration phase (see
+%% test/webserver_check.sh / exs/webserver).
+%%
+%% Run via test/webserver_check.sh.  Every check prints "ok: <name>"; the
+%% first failure prints got/exp and throws (so a red run stops at the cause).
+module webserver_check.
+
+import webserver.
+import jsonx.
+
+% ---- the routing table + handlers these checks dispatch to ----
+route(get,  home,         list_items).
+route(get,  ["item", Id], show_item).
+route(post, ["item"],     create_item).
+route(post, ["form"],     echo_form).
+route(get,  ["echo"],     echo_query).
+route(get,  ["fail"],     always_fail).
+route(get,  ["boom"],     throw_boom).
+% NOTE: an inline lambda handler (route(get, P, [Req, Path] -> ...)) does
+% NOT compile -- a lambda is an expression and a Horn-clause fact argument
+% must be a term ("wrong term" at '->').  P0 handlers are named predicates;
+% the lambda path in call_handler is still exercised directly below.
+
+% The handler's middle argument IS the request path as a segment list --
+% the route pattern restated in the head binds the variables.
+list_items(_Req, [], Resp) => Resp = $text("items").
+
+show_item(Req, ["item", Id], Resp) =>
+    S = "item-" ++ Id,
+    Resp = $text(S).
+
+create_item(Req, ["item"], Resp) =>
+    B = Req.get(body),
+    Resp = $status(201, $json(B)).
+
+echo_form(Req, ["form"], Resp) =>
+    B = Req.get(body),
+    Resp = $json(B).
+
+echo_query(Req, ["echo"], Resp) =>
+    QM = Req.get(query),
+    Q = QM.get("q", ""),
+    Resp = $text(Q).
+
+always_fail(Req, ["fail"], Resp) => fail.
+throw_boom(Req, ["boom"], Resp) => throw($http_error(418, "tea")).
+
+mkreq(M, P, Body) = R =>
+    R = new_map([method = M, path = P, query = new_map(),
+                 headers = new_map(), body = Body, raw_body = ""]).
+
+main =>
+    % --- markup helpers ---
+    (esc("<b>&\"'") == "&lt;b&gt;&amp;&quot;&#39;" -> ok("esc five chars") ; wfail("esc five chars")),
+    (esc("plain") == "plain" -> ok("esc plain passthrough") ; wfail("esc plain passthrough")),
+    (attrs([]) == "" -> ok("attrs empty list") ; wfail("attrs empty list")),
+    (attrs([class = "c"]) == " class=\"c\"" -> ok("attrs one pair") ; wfail("attrs one pair")),
+    (attrs([id = 42]) == " id=\"42\"" -> ok("attrs number value") ; wfail("attrs number value")),
+    (attrs([a = "<b>"]) == " a=\"&lt;b&gt;\"" -> ok("attrs escapes value") ; wfail("attrs escapes value")),
+    (el("div", ["hi"]) == $raw("<div>hi</div>") -> ok("el/2 list children") ; wfail("el/2 list children")),
+    (el("div", [], ["hi <b>"]) == $raw("<div>hi &lt;b&gt;</div>") -> ok("el/3 auto-escapes strings") ; wfail("el/3 auto-escapes strings")),
+    (el("a", [href = "/x"], ["link"]) == $raw("<a href=\"/x\">link</a>") -> ok("el/3 attrs as pairs") ; wfail("el/3 attrs as pairs")),
+    (el("p", [id = "x"], "t") == $raw("<p id=\"x\">t</p>") -> ok("el string child + attrs") ; wfail("el string child + attrs")),
+    (el("div", [], [raw("<b>b</b>"), "!"]) == $raw("<div><b>b</b>!</div>") -> ok("el raw child passes through") ; wfail("el raw child passes through")),
+    (el("p", [], [el("b", [], ["x"])]) == $raw("<p><b>x</b></p>") -> ok("el nests via raw") ; wfail("el nests via raw")),
+    (html_body(raw("<i>x</i>")) == "<i>x</i>" -> ok("html_body unwraps raw") ; wfail("html_body unwraps raw")),
+    (html_body("<i>x</i>") == "<i>x</i>" -> ok("html_body string passthrough") ; wfail("html_body string passthrough")),
+    % --- match_path (the unification router) ---
+    (match_path([], home) -> ok("match home = root") ; wfail("match home = root")),
+    (match_path([], []) -> ok("match empty") ; wfail("match empty")),
+    (match_path(["item", "42"], ["item", _]) -> ok("match variable segment") ; wfail("match variable segment")),
+    (match_path(["a", "b"], ["a", "b"]) -> ok("match literals") ; wfail("match literals")),
+    (\+ match_path(["item"], home) -> ok("no: path vs home") ; wfail("no: path vs home")),
+    (\+ match_path(["x"], ["y"]) -> ok("no: literal mismatch") ; wfail("no: literal mismatch")),
+    (\+ match_path([], ["item"]) -> ok("no: empty vs literal") ; wfail("no: empty vs literal")),
+    (\+ match_path(["a", "b"], ["a"]) -> ok("no: path too long") ; wfail("no: path too long")),
+    % --- parse_request: GET with query + headers ---
+    parse_request("GET /item/42?x=1&y=2 HTTP/1.1\r\nHost: h\r\nAccept: text/html\r\n\r\n", R1),
+    wcheck(R1.get(method), get, "parse GET method atom"),
+    wcheck(R1.get(path), ["item", "42"], "parse GET path segments"),
+    wcheck(R1.get(query).get("x"), "1", "parse GET query x"),
+    wcheck(R1.get(query).get("y"), "2", "parse GET query y"),
+    wcheck(R1.get(headers).get("host"), "h", "parse header host lowercased"),
+    wcheck(R1.get(headers).get("accept"), "text/html", "parse header value"),
+    wcheck(R1.get(body), "", "parse GET empty body"),
+    % --- parse_request: POST form ---
+    parse_request("POST /form HTTP/1.1\r\nContent-Type: application/x-www-form-urlencoded\r\n\r\na=1&b=2", R2),
+    wcheck(R2.get(method), post, "parse POST method"),
+    wcheck(R2.get(body).get("a"), "1", "parse form body a"),
+    wcheck(R2.get(body).get("b"), "2", "parse form body b"),
+    % --- parse_request: POST JSON (jsonx -> string keys) ---
+    parse_request("POST /item HTTP/1.1\r\nContent-Type: application/json\r\n\r\n{\"n\":3,\"t\":\"x\"}", R3),
+    wcheck(R3.get(method), post, "parse POST json method"),
+    wcheck(R3.get(body).get("n", "M"), 3, "parse json body number (string key)"),
+    wcheck(R3.get(body).get("t", "M"), "x", "parse json body string (string key)"),
+    % --- dispatch: first-success routing; the path binds in the head ---
+    dispatch(mkreq(get, [], ""), DA),
+    wcheck(DA, $text("items"), "dispatch get home -> list_items"),
+    dispatch(mkreq(get, ["item", "42"], ""), DB),
+    wcheck(DB, $text("item-42"), "dispatch variable segment -> bound in the head"),
+    BM = new_map([title = "x"]),
+    dispatch(mkreq(post, ["item"], BM), DC),
+    wcheck(DC, $status(201, $json(BM)), "dispatch post json -> 201 json"),
+    FM = new_map([a = "1"]),
+    dispatch(mkreq(post, ["form"], FM), DF),
+    wcheck(DF, $json(FM), "dispatch post form -> echo json body"),
+    ReqQ = mkreq(get, ["echo"], ""),
+    QM = new_map(),
+    QM.put("q", "hello"),
+    ReqQ.put(query, QM),
+    dispatch(ReqQ, DQ),
+    wcheck(DQ, $text("hello"), "dispatch query -> handler reads query"),
+    % --- dispatch: call_handler with a lambda value directly ---
+    % (the lambda MUST be parenthesised: `Lam = [Req, Path] -> ...` mis-parses
+    %  as the conditional `(Lam = [Req, Path]) -> ...`, putting $text in goal
+    %  position)
+    (Lam = ([Req, _Path] -> $text("direct")),
+     call_handler(Lam, mkreq(get, [], ""), [], DR),
+     DR == $text("direct") -> ok("call_handler lambda value") ; wfail("call_handler lambda value")),
+    % --- dispatch: error rules ---
+    dispatch(mkreq(get, ["nonexistent"], ""), R404),
+    wcheck(R404, status_page(404, "Not Found"), "dispatch unknown path -> 404"),
+    dispatch(mkreq(get, ["fail"], ""), RF),
+    wcheck(RF, status_page(404, "Not Found"), "dispatch failing handler -> 404"),
+    dispatch(mkreq(post, [], ""), R405),
+    wcheck(R405, status_page(405, "Method Not Allowed"), "dispatch wrong method -> 405"),
+    % $http_error thrown by a handler propagates out of dispatch
+    catch((dispatch(mkreq(get, ["boom"], ""), _RB), throw($no_error)), E, true),
+    (E == $http_error(418, "tea") -> ok("dispatch propagates $http_error")
+    ;  println("FAIL: dispatch propagates $http_error"),
+        throw($webserver_check_failed("http_error"))),
+    println("ALL PASS").
+
+ok(N) => println("ok: " ++ N).
+
+wfail(N) =>
+    println("FAIL: " ++ N),
+    throw($webserver_check_failed(N)).
+
+wcheck(Actual, Expected, Name) =>
+    (Actual == Expected -> ok(Name)
+    ;  println("FAIL: " ++ Name),
+        println("  got: " ++ show(Actual)),
+        println("  exp: " ++ show(Expected)),
+        throw($webserver_check_failed(Name))).
+
+show(X) = S, string(X) => S = X.
+show(X) = S => S = to_fstring("%w", X).

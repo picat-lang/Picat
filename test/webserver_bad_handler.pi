@@ -1,0 +1,18 @@
+%% webserver_bad_handler.pi -- fixture for test/webserver_integration.sh.
+%%
+%% A handler whose response term json_emit cannot serialize.  json_emit FAILS
+%% on it (a bare fail, not a throw), and the fail happens inside serialize --
+%% AFTER dispatch succeeded.  The server must answer 500 and STAY UP:
+%% handle_conn traps fails as well as throws (catch/3 alone would let the
+%% fail propagate to accept_loop and kill the process).
+module webserver_bad_handler.
+
+import webserver.
+
+route(get, home, bad).
+
+bad(Req, [], Resp) =>
+    Resp = $json($weird(1)).
+
+main => web_serve(8090).
+main([P|_]) => web_serve(to_integer(P)).

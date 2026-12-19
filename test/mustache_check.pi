@@ -1,0 +1,107 @@
+%% mustache_check.pi -- self-checking test for the mustache module
+%% (lib2/mustache.pi): the standard Mustache subset -- escaped/raw variables,
+%% HTML escaping, sections (list / map / truthy / false / missing / empty),
+%% inverted sections, dotted names, the context stack, nested sections,
+%% partials (incl. the recursion cap), comments, string keys (jsonx interop),
+%% the file API template/2, and the error terms.
+%%
+%% Run via test/mustache_check.sh, which also writes the template file used
+%% by the template/2 case (scratch/mustache_file_test.tpl).
+import mustache.
+
+main =>
+    % --- plain text & variables ---
+    mcheck("hello world", new_map(), "hello world", "plain text, no tags"),
+    mcheck("Hi {{name}}", new_map([name = "Bob"]), "Hi Bob", "escaped variable"),
+    mcheck("[{{nope}}]", new_map(), "[]", "missing variable -> empty"),
+    mcheck("{{ name }}", new_map([name = "Bob"]), "Bob", "whitespace inside tag trimmed"),
+    mcheck("{{n}}", new_map([n = 42]), "42", "number variable"),
+    % --- HTML escaping (the five spec characters) ---
+    mcheck("{{x}}", new_map([x = "<b>"]), "&lt;b&gt;", "escape < and >"),
+    mcheck("{{x}}", new_map([x = "a&b"]), "a&amp;b", "escape &"),
+    mcheck("{{x}}", new_map([x = "'"]), "&#39;", "escape single quote"),
+    mcheck("{{x}}", new_map([x = "\""]), "&quot;", "escape double quote"),
+    % --- raw variables ---
+    mcheck("{{{x}}}", new_map([x = "<b>"]), "<b>", "raw variable {{{x}}}"),
+    mcheck("{{&x}}", new_map([x = "<b>"]), "<b>", "raw variable {{&x}}"),
+    % --- raw(S) values (markup from webserver's el/3) are unwrapped ---
+    mcheck("{{{x}}}", new_map([x = $raw("<b>")]), "<b>", "raw hole unwraps a raw(S) value"),
+    mcheck("{{x}}", new_map([x = $raw("<b>")]), "&lt;b&gt;", "escaped hole escapes the raw(S) content"),
+    mcheck("{{#items}}[{{{.}}}]{{/items}}", new_map([items = [$raw("<i>a</i>"), "b"]]),
+           "[<i>a</i>][b]", "raw(S) items in a section"),
+    % --- sections ---
+    mcheck("{{#items}}[{{.}}]{{/items}}", new_map([items = ["a", "b"]]),
+           "[a][b]", "section over list of strings (implicit iterator)"),
+    mcheck("{{#rows}}<r>{{name}}</r>{{/rows}}",
+           new_map([rows = [new_map([name = "x"]), new_map([name = "y"])]]),
+           "<r>x</r><r>y</r>", "section over list of maps"),
+    mcheck("{{#user}}<u>{{name}}</u>{{/user}}",
+           new_map([user = new_map([name = "bob"])]), "<u>bob</u>",
+           "section over a map (single render)"),
+    mcheck("{{#flag}}yes{{/flag}}", new_map([flag = true]), "yes",
+           "section over truthy scalar"),
+    mcheck("{{#flag}}yes{{/flag}}", new_map([flag = false]), "",
+           "section over false -> skip"),
+    mcheck("{{#nope}}yes{{/nope}}", new_map(), "", "section over missing -> skip"),
+    mcheck("{{#items}}[{{.}}]{{/items}}", new_map([items = []]), "",
+           "section over empty list -> skip"),
+    % --- inverted sections ---
+    mcheck("{{^nope}}none{{/nope}}", new_map(), "none", "inverted: missing -> render"),
+    mcheck("{{^flag}}none{{/flag}}", new_map([flag = false]), "none",
+           "inverted: false -> render"),
+    mcheck("{{^items}}none{{/items}}", new_map([items = []]), "none",
+           "inverted: empty list -> render"),
+    mcheck("{{^items}}none{{/items}}", new_map([items = ["a"]]), "",
+           "inverted: non-empty list -> skip"),
+    % --- dotted names & the context stack ---
+    mcheck("{{a.b}}", new_map([a = new_map([b = "deep"])]), "deep", "dotted name"),
+    mcheck("{{#rows}}<i>{{x}}</i>{{/rows}}",
+           new_map([x = "fallback", rows = [new_map(), new_map([x = "row"])]]),
+           "<i>fallback</i><i>row</i>", "context stack falls back to parent"),
+    mcheck("{{#groups}}{{name}}:{{#users}}[{{.}}]{{/users}},{{/groups}}",
+           new_map([groups = [new_map([name = "g1", users = ["u1", "u2"]])]]),
+           "g1:[u1][u2],", "nested sections"),
+    % --- partials (a template string held in the data) ---
+    mcheck("[{{>nav}}]", new_map([nav = "<b>N</b>"]), "[<b>N</b>]",
+           "partial from a string in the data"),
+    mcheck("{{>greet}}", new_map([who = "Bob", greet = "Hi {{who}}"]), "Hi Bob",
+           "partial inherits the context"),
+    % --- comments ---
+    mcheck("a{{! ignore me }}b", new_map(), "ab", "comment"),
+    mcheck("a{{! multi\nline }}b", new_map(), "ab", "multi-line comment"),
+    % --- string keys (jsonx produces string keys) ---
+    D = new_map(),
+    D.put("title", "T"),
+    mcheck("{{title}}", D, "T", "string key (jsonx interop)"),
+    % --- template/2 reads a file (written by the check script) ---
+    mcheck2(template("scratch/mustache_file_test.tpl", new_map([title = "T"])),
+            "<h1>T</h1>\n", "template/2 file"),
+    % --- error terms ---
+    merr("{{name", new_map(), $mustache_error(unterminated_tag), "unterminated tag"),
+    merr("{{#a}}x", new_map(), $mustache_error(unterminated_section("a")),
+         "unterminated section"),
+    merr("{{#a}}x{{/b}}", new_map(), $mustache_error(mismatched_section("a", "b")),
+         "mismatched section closer"),
+    merr("{{>nope}}", new_map(), $mustache_error(unknown_partial("nope")),
+         "unknown partial"),
+    merr("{{>p}}", new_map([p = 42]), $mustache_error(bad_partial("p")),
+         "bad partial (non-string)"),
+    merr("{{>r}}", new_map([r = "{{>r}}"]), $mustache_error(bad_partial("r")),
+         "partial recursion depth cap"),
+    println("ALL PASS").
+
+mcheck(Tpl, Data, Expected, Name) =>
+    mcheck2(template_str(Tpl, Data), Expected, Name).
+
+mcheck2(Actual, Expected, Name) =>
+    (Actual == Expected -> println("ok: " ++ Name)
+    ;  println("FAIL: " ++ Name),
+       println("  got: " ++ Actual),
+       println("  exp: " ++ Expected),
+       throw($mustache_check_failed(Name))).
+
+% the render must throw ExpectedErr; $no_error means it did not throw.
+merr(Tpl, Data, ExpectedErr, Name) =>
+    catch((_R = template_str(Tpl, Data), throw($no_error)), E, true),
+    (E == ExpectedErr -> println("ok: " ++ Name)
+    ;  println("FAIL: " ++ Name), throw($mustache_check_failed(Name))).

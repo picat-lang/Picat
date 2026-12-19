@@ -97,3 +97,61 @@ project). Nothing here is vendored code; the project builds on the Picat
   line numbers (emu/dis.c:107 -- num_line is about bytecode
   addresses), so the lightweight route would be program
   instrumentation reusing the aspic two-phase rewriting pattern.
+
+## Web framework research (webserver plan, 2026-12-14)
+
+References fetched for the webserver framework design (plan:
+workinprogress/webserver.md §13).  No code was vendored -- design input
+only.  Framework characterizations marked "established knowledge" in the
+plan were not fetched.
+
+- Hunchentoot (Common Lisp web server) docs:
+  https://edicl.github.io/hunchentoot/ -- acceptor/taskmaster model,
+  *dispatch-table* ordered dispatch (first wins), define-easy-handler
+  parameter-type binding, conditions + restarts, detach-socket.
+- Lack/Clack (Common Lisp web component spec):
+  https://github.com/fukamachi/lack -- app = env -> [status headers body],
+  middleware = app -> app, builder macro, delayed/streaming responses,
+  ningle ("super micro framework").
+- Rack (Ruby web component spec): https://github.com/rack/rack -- the
+  env -> [status, headers, body] spec, the middleware list, MockRequest,
+  Cascade, URLMap.
+- SWI-Prolog HTTP package: https://www.swi-prolog.org/pldoc/package/http --
+  http_handler FACT registration with path TERMS (root(user/User)),
+  call/3 closures, http_link_to_id reflexive URLs, html_write DCG rules,
+  SSE, websocket+hub, http_spawn workers, http_open-as-a-stream client.
+- Yesod book: https://www.yesodweb.com/book/ -- type-safe URLs, routing
+  and handlers, Shakespearean templates, widgets, subsites.
+- Servant: https://github.com/haskell-servant/servant -- type-level DSL,
+  docs-as-types, combinators.
+- Koa: https://koajs.com/ -- onion middleware, the ctx object, ctx.throw,
+  accepts negotiation, app.callback() (app != server).
+- Hono: https://hono.dev/ -- tiny web-standards framework, typed RPC,
+  runs on any JS runtime.
+- Phoenix: https://github.com/phoenixframework/phoenix -- endpoint/router/
+  channels/LiveView (README fetched; details from established knowledge).
+- Mustache spec v1.3.0: https://mustache.github.io/mustache.5.html --
+  the logic-less template syntax that lib2/mustache.pi's standard subset
+  implements (variables/raw/sections/inverted/partials/dotted names/
+  comments; the optional lambdas+inheritance extensions are excluded).
+- Ciao Prolog: https://ciao-lang.org/ + https://github.com/ciao-lang --
+  the wui bundle (https://github.com/ciao-lang/wui): README (ciao-serve,
+  active modules, AJAX), src/wui.pl, src/wui_html.pl (DCG HTML tokens,
+  type-class layouts via impl(layout,...), datafacts state, continuation/
+  residual routing via 'fiberSusp->query_str', Bootstrap/bootswatch +
+  CodeMirror integration); ciaowasm (Prolog in the browser).
+- Picat official docs (user-supplied correction):
+  https://picat-lang.org/picat-html/predfunc.html#dx1-70008 -- Picat
+  supports Horn clauses (Head:-Body.) and DCG rules (Head-->Body.),
+  "converted into pattern-matching rules".
+- In-repo facts verified for the design: lib2/sock.pi (socket API),
+  lib2/jsonx.pi (json_parse/json_emit), lib2/gog.pi ("Grammar-of-
+  Graphics" charting spec -- NOT a DCG library), exs/miniweb/miniweb.pi +
+  README (the HTTP seed), test/miniweb_check.sh (the harness pattern),
+  emu/err_hook.c:1092,1131,1164 (DCG rule-head parsing), emu/picat_bc.h:
+  2671,7344,12045 (phrase/2,3,6 built-ins), emu/generic.c (-DGENERIC
+  native-only sockets), emu/cpreds.c:1240 (dead socket_server_* code),
+  lib/basic.pi + lib/util.pi (map/call/apply/once/split/membchk APIs),
+  doc/picat_guide.pdf (action rules §12, lambdas §10, modules §9),
+  lib2/thread.pi (the single-threaded-VM statement), aspic/*.pi (the
+  only "grammar" mentions -- transpiler comments).
