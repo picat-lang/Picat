@@ -1,0 +1,126 @@
+%% music_studio.pi -- Constrained Music Studio: the constrained-music
+%% composition core, served by THIS framework -- the whole thing is ONE
+%% Picat program, no Python anywhere.
+%%
+%% The upstream project (github.com/avrilfanomar/constrained-music,
+%% PolyForm Noncommercial 1.0.0, vendored UNCHANGED in cmusic/) composes
+%% melodic music with constraint programming: a Valence-Arousal mood
+%% model plans an emotional transition in segments (mood.pi +
+%% transition.pi), each segment's melody is a CP solve under the genre
+%% profile's hard + soft constraints (melody.pi, soft_constraints.pi,
+%% genre_profiles.pi), then expression, humanization, accompaniment and
+%% sustain-pedal events round the piece out (humanize.pi,
+%% accompaniment.pi, midi_export.pi).  The upstream serves that through
+%% a FastAPI PYTHON server (web/server.py) that SHELLS OUT to the picat
+%% CLI, converts the session JSON to MIDI in Python and renders audio
+%% with FluidSynth.  THIS app replaces that server: the composition
+%% runs IN-PROCESS in the same interpreter that serves the page (the
+%% webserver's single-threaded accept loop -- the request blocks the
+%% server for the duration of the solve, which is the price of one
+%% process), no subprocess and no Python.  The browser plays the notes
+%% with the Web Audio API, so the audio rendering disappears with the
+%% Python; the session JSON keeps the upstream shape.
+%%
+%% IMPORTANT -- run FROM exs/webserver (the template path is relative,
+%% and the vendored modules join PICATPATH):
+%%
+%%     cd exs/webserver
+%%     PICATPATH=../../lib2:../../lib:cmusic ../../emu/picat music_studio.pi
+%%     PICATPATH=../../lib2:../../lib:cmusic ../../emu/picat music_studio.pi 8081
+%%
+%% then open http://127.0.0.1:8080/ :
+%%   - the two slider rows set the start and the end mood
+%%     (Valence -1 sad .. +1 happy, Arousal -1 calm .. +1 energetic)
+%%   - a genre profile (15 of them, from the vendored genre_profiles),
+%%     a duration and a randomness level
+%%   - Generate -- the CP composes IN-PROCESS (~30 s per 10 s of music:
+%%     the solve is the cost; the page shows a spinner and the fetch
+%%     just waits)
+%%   - the piano roll draws the notes (melody amber, accompaniment
+%%     teal), Play renders them with the Web Audio API (a small two-
+%%     oscillator synth; the tempo map is followed)
+%%
+%% API:  POST /api/generate
+%%         {"from_valence":V,"from_arousal":A,"to_valence":V,
+%%          "to_arousal":A,"duration":S,"randomness":R,
+%%          "genre":"classical_period"}
+%%       -> 200 the session JSON (metadata / tempo_changes /
+%%          pedal_events / notes -- the same shape the upstream's
+%%          exporters consume); an unknown genre or a duration outside
+%%          10..600 -> 400; a failing solve -> 500.  The generation
+%%          prints its progress to the server console.
+%%
+%% What the upstream had that this does NOT (all of it Python):
+%% MIDI/WAV/MP3/MusicXML/LilyPond export, the on-disk piece library,
+%% the /api/variation and /api/config endpoints (the config the page
+%% needs is embedded server-side into the template).  /api/generate
+%% keeps the upstream request's essential fields only.
+
+module music_studio.
+
+% jsonx is imported EXPLICITLY (not via webserver): Picat imports are
+% not transitive, and the vendored companion does not import jsonx, so
+% the session parse here needs its own import.
+
+import webserver.
+import mustache.
+import jsonx.
+import mood.
+import genre_profiles.
+import companion.
+import util.
+
+route(get, home, page).
+route(post, ["api", "generate"], generate_api).
+
+page(Req, []) =
+    html(template("templates/music_studio.html",
+                  new_map([title   = "Constrained Music Studio",
+                           tagline = "constraint-composed music, served by a Picat web server",
+                           engine  = "the vendored constrained-music core + lib2/webserver",
+                           genres  = genre_rows()]))).
+
+% the genre ids for the template's select, sorted, as STRINGS (the
+% vendored facts carry atoms; mustache renders strings).
+genre_rows() = Rows =>
+    Rows = sort(findall(S, (genre_profile(N, _, _, _, _), S = to_string(N)))).
+
+generate_api(Req, ["api", "generate"]) = R =>
+    Q = Req.get(body),
+    FromV = num_field(Q, "from_valence", -0.7),
+    FromA = num_field(Q, "from_arousal", -0.3),
+    ToV   = num_field(Q, "to_valence", 0.5),
+    ToA   = num_field(Q, "to_arousal", 0.8),
+    Duration = to_integer(round(num_field(Q, "duration", 30))),
+    Randomness = num_field(Q, "randomness", 0.3),
+    Genre = to_atom(Q.get("genre", "classical_period")),
+    (genre_profiles.genre_exists(Genre), Duration >= 10, Duration =< 600 ->
+         % the vendored pipeline writes its session JSON to a file (the
+         % upstream's own exporter, untouched); read it back and hand
+         % the parsed value to the json response constructor
+         SessionPath = "/tmp/picat_music_session.json",
+         catch(
+             ( companion.run_companion_with_genre(new_mood(FromV, FromA),
+                                                  new_mood(ToV, ToA),
+                                                  Duration, SessionPath,
+                                                  Randomness, Genre,
+                                                  [rhythm = on]),
+               Ls = read_file_lines(SessionPath),
+               V = json_parse(join(Ls, " ")),
+               R = json(V) ),
+             E,
+             R = status(500, json(new_map([error = show_term(E)])))
+         )
+     ;
+         R = status(400, json(new_map([error = "bad request: unknown genre, or duration outside 10..600"])))
+    ).
+
+% a request field with the upstream GenerateRequest's default; jsonx
+% gives numbers as numbers, so the value passes through.
+num_field(Q, K, D) = V =>
+    catch(V = Q.get(K, D), _E, V = D).
+
+show_term(E) = S => S = to_fstring("%w", E).
+
+main => web_serve(8080).
+main([P|_]) => web_serve(to_integer(P)).

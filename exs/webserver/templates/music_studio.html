@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{title}}</title>
+<!--
+  music_studio.html -- the Constrained Music Studio page, served by
+  exs/webserver/music_studio.pi through lib2/mustache (the title, the
+  tagline, the engine line and the genre select are filled server-side;
+  mustache parses inside HTML comments too, so no mustache tags appear
+  in this comment).  The composition runs in-process in the Picat
+  interpreter behind POST /api/generate; this page sets the moods,
+  draws the returned notes on a piano-roll canvas and plays them with
+  the Web Audio API -- the browser is the synth, there are no audio
+  files and no Python.
+-->
+<style>
+  :root { --bg:#17181c; --fg:#d7dae0; --dim:#8a8f98; --line:#2c2e36;
+          --card:#1e1f24; --accent:#e8b04b; --teal:#4bc3a8; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:14px/1.5 system-ui,sans-serif; background:var(--bg);
+         color:var(--fg); max-width:56rem; margin:0 auto; padding:1rem 1.25rem 3rem; }
+  h1 { font-size:1.35rem; margin:.4rem 0 .2rem; }
+  .tagline { color:var(--dim); font-size:.85rem; margin-bottom:1.2rem; }
+  section { background:var(--card); border:1px solid var(--line);
+            border-radius:10px; padding:1rem 1.25rem; margin-top:1rem; }
+  h2 { font-size:.95rem; margin:0 0 .7rem; color:var(--dim); font-weight:600; }
+  .mood { display:grid; grid-template-columns:7rem 1fr 1fr; gap:.5rem .8rem;
+          align-items:center; margin-bottom:.4rem; }
+  .mood label { color:var(--dim); font-size:.8rem; }
+  .row { display:flex; gap:1.2rem; flex-wrap:wrap; align-items:end; margin-top:.6rem; }
+  .row .field { display:flex; flex-direction:column; gap:.25rem; }
+  .row .field span { color:var(--dim); font-size:.8rem; }
+  select, input[type=number] { background:#141519; color:var(--fg);
+    border:1px solid var(--line); border-radius:5px; padding:4px 8px; font:inherit; }
+  input[type=range] { width:100%; }
+  button { font:inherit; padding:5px 18px; border:1px solid var(--line);
+           border-radius:6px; background:#31333c; color:var(--fg); cursor:pointer; }
+  button:hover { background:#3a3d47; }
+  button.primary { background:var(--accent); border-color:var(--accent);
+                   color:#17181c; font-weight:600; }
+  button.primary:disabled { opacity:.5; cursor:default; }
+  button:disabled { opacity:.5; cursor:default; }
+  #status { color:var(--dim); font-size:.85rem; margin-left:.6rem; }
+  #meta { color:var(--dim); font-size:.8rem; margin-top:.5rem; }
+  canvas { width:100%; background:#121317; border-radius:6px; display:block; }
+  .muted { color:var(--dim); font-size:.8rem; }
+</style>
+</head>
+<body>
+<h1>{{title}}</h1>
+<div class="tagline">{{tagline}} &middot; {{engine}}</div>
+
+<section>
+  <h2>1. The emotional journey (Valence&ndash;Arousal)</h2>
+  <div class="mood">
+    <label>start valence</label><input type="range" id="fv" min="-100" max="100" value="-70">
+    <output id="fvv">-0.70</output>
+    <label>start arousal</label><input type="range" id="fa" min="-100" max="100" value="-30">
+    <output id="fav">-0.30</output>
+  </div>
+  <div class="mood">
+    <label>end valence</label><input type="range" id="tv" min="-100" max="100" value="50">
+    <output id="tvv">0.50</output>
+    <label>end arousal</label><input type="range" id="ta" min="-100" max="100" value="80">
+    <output id="tav">0.80</output>
+  </div>
+</section>
+
+<section>
+  <h2>2. Style</h2>
+  <div class="row">
+    <div class="field"><span>genre profile</span>
+      <select id="genre">{{#genres}}<option value="{{.}}">{{.}}</option>{{/genres}}</select>
+    </div>
+    <div class="field"><span>duration (seconds, 10&ndash;600)</span>
+      <input type="number" id="duration" min="10" max="600" step="5" value="20">
+    </div>
+    <div class="field"><span>randomness (0&ndash;1)</span>
+      <input type="number" id="randomness" min="0" max="1" step="0.05" value="0.3">
+    </div>
+    <div class="field"><span>&nbsp;</span>
+      <button class="primary" id="generate">Generate</button>
+    </div>
+    <div class="field"><span>&nbsp;</span>
+      <button id="play" disabled>&#9654; Play</button>
+    </div>
+    <span id="status"></span>
+  </div>
+  <div id="meta"></div>
+</section>
+
+<section>
+  <h2>3. The score</h2>
+  <canvas id="roll" width="960" height="260"></canvas>
+  <p class="muted">melody <span style="color:var(--accent)">&#9632;</span>
+     accompaniment <span style="color:var(--teal)">&#9632;</span> &middot;
+     the solve runs in the server's interpreter, so a request blocks it
+     for its duration (~30 s per 10 s of music).</p>
+</section>
+
+<script>
+'use strict';
+var $ = function (id) { return document.getElementById(id); };
+var session = null;
+
+/* the slider readouts: the valence/arousal is slider/100 */
+[['fv','fvv'],['fa','fav'],['tv','tvv'],['ta','tav']].forEach(function (p) {
+  $(p[0]).addEventListener('input', function () {
+    $(p[1]).textContent = ($(p[0]).value / 100).toFixed(2);
+  });
+});
+
+/* ---- generate: POST /api/generate, then draw + enable play ---- */
+$('generate').addEventListener('click', function () {
+  var body = JSON.stringify({
+    from_valence: $('fv').value / 100, from_arousal: $('fa').value / 100,
+    to_valence: $('tv').value / 100,   to_arousal: $('ta').value / 100,
+    duration: parseInt($('duration').value, 10),
+    randomness: parseFloat($('randomness').value),
+    genre: $('genre').value
+  });
+  $('generate').disabled = true;
+  $('play').disabled = true;
+  $('status').textContent = 'composing\u2026 (the CP solve is the cost)';
+  fetch('/api/generate', { method: 'POST',
+    headers: { 'Content-Type': 'application/json' }, body: body })
+    .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
+    .then(function (res) {
+      $('generate').disabled = false;
+      if (!res.ok || !res.j.notes) {
+        $('status').textContent = 'failed: ' + (res.j.error || res.j.statusText || 'error');
+        return;
+      }
+      session = res.j;
+      $('status').textContent = 'done: ' + res.j.notes.length + ' notes';
+      $('meta').textContent = res.j.metadata.key_name + ' (' + res.j.metadata.mode +
+        '), ' + res.j.metadata.base_tempo + ' BPM, genre ' + res.j.metadata.genre;
+      drawRoll();
+      $('play').disabled = false;
+    })
+    .catch(function (e) {
+      $('generate').disabled = false;
+      $('status').textContent = 'failed: ' + e;
+    });
+});
+
+/* ---- the piano roll ---- */
+function noteBeats(n) { return (n.bar - 1) * 4 + (n.beat - 1) + (n.sub || 0); }
+function pieceBeats() {
+  var b = 0;
+  session.notes.forEach(function (n) { b = Math.max(b, noteBeats(n) + n.dur_num / n.dur_den); });
+  return b;
+}
+function pitchRange() {
+  var lo = 127, hi = 0;
+  session.notes.forEach(function (n) { lo = Math.min(lo, n.pitch); hi = Math.max(hi, n.pitch); });
+  return [lo - 2, hi + 2];
+}
+function drawRoll() {
+  var c = $('roll'), ctx = c.getContext('2d');
+  var W = c.width, H = c.height;
+  ctx.clearRect(0, 0, W, H);
+  var beats = pieceBeats(), range = pitchRange(), span = range[1] - range[0];
+  session.notes.forEach(function (n) {
+    var x = noteBeats(n) / beats * (W - 8) + 4;
+    var y = H - (n.pitch - range[0]) / span * (H - 16) - 8;
+    var w = Math.max(3, (n.dur_num / n.dur_den) / beats * (W - 8));
+    ctx.fillStyle = (n.voice === 3) ? getComputedStyle(document.documentElement)
+      .getPropertyValue('--accent') : getComputedStyle(document.documentElement)
+      .getPropertyValue('--teal');
+    ctx.globalAlpha = 0.55 + 0.45 * (n.velocity / 127);
+    ctx.fillRect(x, y - 3, w, 6);
+  });
+  ctx.globalAlpha = 1;
+}
+
+/* ---- playback: the Web Audio API, following the tempo map ---- */
+function beatTime(b) {
+  var tcs = session.tempo_changes, t = 0, prev = 0, bpm = tcs[0] ? tcs[0].bpm : 120;
+  for (var i = 0; i < tcs.length; i++) {
+    var tb = (tcs[i].bar - 1) * 4;
+    if (tb >= b) break;
+    t += (tb - prev) * 60 / bpm;
+    prev = tb; bpm = tcs[i].bpm;
+  }
+  return t + (b - prev) * 60 / bpm;
+}
+$('play').addEventListener('click', function () {
+  if (!session) return;
+  var ctx = new (window.AudioContext || window.webkitAudioContext)();
+  var master = ctx.createGain(); master.gain.value = 0.5; master.connect(ctx.destination);
+  var t0 = ctx.currentTime + 0.1;
+  session.notes.forEach(function (n) {
+    var start = t0 + beatTime(noteBeats(n)), dur = (n.dur_num / n.dur_den) * 60 /
+      (session.tempo_changes[0] ? session.tempo_changes[0].bpm : 120);
+    var o1 = ctx.createOscillator(), o2 = ctx.createOscillator(), g = ctx.createGain();
+    o1.type = 'triangle'; o2.type = 'triangle';
+    var f = 440 * Math.pow(2, (n.pitch - 69) / 12);
+    o1.frequency.value = f; o2.frequency.value = f * 1.003;
+    var peak = 0.25 * (n.voice === 3 ? 1 : 0.6) * (n.velocity / 100);
+    g.gain.setValueAtTime(0.0001, start);
+    g.gain.exponentialRampToValueAtTime(Math.max(0.001, peak), start + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.0001, start + Math.max(0.1, dur));
+    o1.connect(g); o2.connect(g); g.connect(master);
+    o1.start(start); o2.start(start);
+    o1.stop(start + dur + 0.05); o2.stop(start + dur + 0.05);
+  });
+  $('status').textContent = 'playing\u2026';
+  var len = beatTime(pieceBeats());
+  setTimeout(function () { ctx.close(); $('status').textContent = 'done'; },
+             (len + 0.5) * 1000);
+});
+</script>
+</body>
+</html>

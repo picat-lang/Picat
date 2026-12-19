@@ -1,0 +1,466 @@
+% rhythmic.pi - Rhythmic and temporal constraints
+% Constraints for rhythm patterns, metric structure, and temporal relationships
+
+module rhythmic.
+
+import cp.
+import music_constraints.
+
+% ==============================================================================
+% DURATION REPRESENTATION
+% ==============================================================================
+% Durations represented as integers (in ticks/subdivisions)
+% Common mapping: 16 = whole note, 8 = half, 4 = quarter, 2 = eighth, 1 = sixteenth
+
+% Duration values (in sixteenth-note units)
+duration_value(whole, 16).
+duration_value(half, 8).
+duration_value(dotted_half, 12).
+duration_value(quarter, 4).
+duration_value(dotted_quarter, 6).
+duration_value(eighth, 2).
+duration_value(dotted_eighth, 3).
+duration_value(sixteenth, 1).
+
+% ==============================================================================
+% METRIC CONSTRAINTS
+% ==============================================================================
+
+% Ensure durations sum to correct bar length
+bar_fills_correctly(Durations, BarLength) =>
+    sum(Durations) #= BarLength.
+
+% Multiple bars must each fill correctly
+all_bars_fill_correctly(DurationsByBar, BarLength) =>
+    foreach(BarDurations in DurationsByBar)
+        bar_fills_correctly(BarDurations, BarLength)
+    end.
+
+% Durations must be from allowed set
+valid_durations(Durations, AllowedDurations) =>
+    foreach(D in Durations)
+        member(D, AllowedDurations)
+    end.
+
+% ==============================================================================
+% BEAT ALIGNMENT CONSTRAINTS
+% ==============================================================================
+
+% Accent pattern: longer notes on strong beats
+accent_on_strong_beats(Durations, Positions, StrongBeatPositions) =>
+    Len = length(Durations),
+    foreach(I in 1..Len)
+        if member(Positions[I], StrongBeatPositions) then
+            if I >= 2 then
+                Durations[I] #>= Durations[I-1]
+            end,
+            if I =< Len - 1 then
+                Durations[I] #>= Durations[I+1]
+            end
+        end
+    end.
+
+% ==============================================================================
+% RHYTHMIC PATTERN CONSTRAINTS
+% ==============================================================================
+
+% Enforce rhythmic pattern repetition
+rhythmic_pattern(Durations, Pattern) =>
+    PatternLen = length(Pattern),
+    Len = length(Durations),
+    foreach(I in 1..Len)
+        PatternIdx = ((I - 1) mod PatternLen) + 1,
+        Durations[I] #= Pattern[PatternIdx]
+    end.
+
+% Avoid exact rhythmic repetition for too long
+no_rhythmic_monotony(Durations, MaxRepeat) =>
+    Len = length(Durations),
+    foreach(I in 1..Len-MaxRepeat)
+        Bools = new_list(MaxRepeat),
+        Bools :: 0..1,
+        foreach(J in 1..MaxRepeat)
+            Bools[J] #<=> (Durations[I] #= Durations[I+J])
+        end,
+        sum(Bools) #=< MaxRepeat - 1
+    end.
+
+% ==============================================================================
+% DURATION VARIETY CONSTRAINTS
+% ==============================================================================
+
+% Minimum number of different duration values
+min_duration_variety(Durations, MinVariety) =>
+    nvalue(N, Durations),
+    N #>= MinVariety.
+
+% Maximum duration in pattern
+max_single_duration(Durations, MaxDur) =>
+    foreach(D in Durations)
+        D #=< MaxDur
+    end.
+
+% Minimum duration in pattern
+min_single_duration(Durations, MinDur) =>
+    foreach(D in Durations)
+        D #>= MinDur
+    end.
+
+% ==============================================================================
+% RHYTHMIC MOTION CONSTRAINTS
+% ==============================================================================
+
+% Rhythmic acceleration (durations get shorter)
+rhythmic_acceleration(Durations) =>
+    Len = length(Durations),
+    foreach(I in 1..Len-1)
+        Durations[I] #>= Durations[I+1]
+    end.
+
+% Rhythmic deceleration (durations get longer)
+rhythmic_deceleration(Durations) =>
+    Len = length(Durations),
+    foreach(I in 1..Len-1)
+        Durations[I] #=< Durations[I+1]
+    end.
+
+% Long-short pattern (common in many styles)
+long_short_pattern(Durations) =>
+    Len = length(Durations),
+    foreach(I in 1..Len-1)
+        if I mod 2 == 1, I + 1 =< Len then
+            Durations[I] #>= Durations[I+1]
+        end
+    end.
+
+% ==============================================================================
+% PHRASE RHYTHM CONSTRAINTS
+% ==============================================================================
+
+% Phrase should end with longer note (rhythmic cadence)
+rhythmic_cadence(Durations) =>
+    Len = length(Durations),
+    % Last note should be at least as long as average
+    AvgDur = sum(Durations) // Len,
+    Durations[Len] #>= AvgDur.
+
+% Phrase should start with clear downbeat
+strong_phrase_start(Durations) =>
+    Len = length(Durations),
+    MinDur = min(Durations),
+    Durations[1] #>= MinDur.
+
+% ==============================================================================
+% STYLE-SPECIFIC RHYTHMIC CONSTRAINTS
+% ==============================================================================
+
+% Classical: regular, predictable rhythms
+classical_rhythm(Durations) =>
+    valid_durations(Durations, [2, 4, 8]),
+    rhythmic_cadence(Durations),
+    min_duration_variety(Durations, 2).
+
+% Baroque: continuous motion
+baroque_rhythm(Durations) =>
+    max_single_duration(Durations, 4),
+    min_single_duration(Durations, 1),
+    no_rhythmic_monotony(Durations, 4).
+
+% Folk: simple, repetitive rhythms
+folk_rhythm(Durations) =>
+    valid_durations(Durations, [2, 4]),
+    rhythmic_cadence(Durations).
+
+% Minimalist: repetitive
+minimalist_rhythm(Durations) =>
+    max_single_duration(Durations, 4),
+    min_single_duration(Durations, 2),
+    rhythmic_cadence(Durations).
+
+% Children's music: very simple
+children_rhythm(Durations) =>
+    valid_durations(Durations, [4]),
+    rhythmic_cadence(Durations).
+
+% ==============================================================================
+% COMMON RHYTHMIC PATTERNS
+% ==============================================================================
+
+swing_pattern() = [3, 1, 3, 1].
+straight_eighths() = [2, 2, 2, 2, 2, 2, 2, 2].
+dotted_rhythm_pattern() = [6, 2, 6, 2].
+march_pattern() = [4, 4, 4, 4].
+waltz_pattern() = [4, 2, 2].
+tresillo_pattern() = [3, 3, 2].
+
+% ==============================================================================
+% SWING RHYTHM (JAZZ)
+% ==============================================================================
+% Swing converts straight eighth notes into a "long-short" pattern
+% SwingRatio controls the ratio: 0.5 = straight, 0.67 = triplet swing, 0.75 = hard swing
+
+% Apply swing feel to a list of notes (modifies timing)
+% Notes: list of note(Pitch, Duration, time_pos(Bar, Beat, Sub), Voice, Vel)
+% SwingRatio: 0.67 for standard triplet swing
+apply_swing(Notes, SwingRatio) = SwungNotes =>
+    SwungNotes = [apply_swing_to_note(N, SwingRatio) : N in Notes].
+
+% Apply swing to a single note based on its subdivision position
+apply_swing_to_note(Note, SwingRatio) = SwungNote =>
+    Note = $note(Pitch, Duration, $time_pos(Bar, Beat, Sub), Voice, Vel),
+    % Swing affects off-beat eighth notes (subdivision 2 in a 4-subdivision beat)
+    if Sub == 2 then
+        % Delay the off-beat note
+        SwingDelay = round((SwingRatio - 0.5) * 4),  % Convert ratio to subdivision units
+        NewSub = min(3, Sub + SwingDelay),
+        SwungNote = $note(Pitch, Duration, $time_pos(Bar, Beat, NewSub), Voice, Vel)
+    else
+        SwungNote = Note
+    end.
+
+% Check if notes have swing feel (for analysis)
+has_swing_feel(Notes) =>
+    % Check for long-short patterns in consecutive eighth notes
+    Durations = [D : $note(_, D, _, _, _) in Notes],
+    count_swing_pairs(Durations) > length(Durations) // 8.
+
+% Count long-short pairs typical of swing
+count_swing_pairs(Durations) = Count =>
+    Len = length(Durations),
+    Count = sum([cond(I < Len, Durations[I] > Durations[I+1], 0) : I in 1..2..Len-1]).
+
+% Swing eighth note durations (for direct rhythmic generation)
+% Returns durations for swing eighths within a beat (4 units = quarter note)
+swing_eighth_durations(SwingRatio) = [Long, Short] =>
+    Total = 4,  % Quarter note = 4 units
+    Long = round(Total * SwingRatio),
+    Short = Total - Long.
+
+% Standard swing ratios
+light_swing_ratio() = 0.58.    % Subtle swing
+triplet_swing_ratio() = 0.67.  % Standard jazz swing (triplet feel)
+hard_swing_ratio() = 0.75.     % Heavy swing
+
+% Generate swing-style rhythm for a bar (4/4)
+swing_bar_rhythm(SwingRatio) = Durations =>
+    [Long, Short] = swing_eighth_durations(SwingRatio),
+    Durations = [Long, Short, Long, Short, Long, Short, Long, Short].
+
+% ==============================================================================
+% UTILITY FUNCTIONS
+% ==============================================================================
+
+% Calculate total duration
+total_duration(Durations) = Sum =>
+    Sum = sum(Durations).
+
+% Get bar length for time signature
+bar_length_for_meter(meter(Beats, Unit)) = Length =>
+    WholeNoteLength = 16,
+    BeatLength = WholeNoteLength // Unit,
+    Length = Beats * BeatLength.
+
+% Generate positions from durations
+positions_from_durations(Durations) = Positions =>
+    Len = length(Durations),
+    Positions = new_list(Len),
+    Positions[1] = 0,
+    foreach(I in 2..Len)
+        Positions[I] = Positions[I-1] + Durations[I-1]
+    end.
+
+% Get strong beats for common time signatures
+strong_beats(meter(4, 4)) = [0, 8].
+strong_beats(meter(3, 4)) = [0].
+strong_beats(meter(2, 4)) = [0].
+strong_beats(meter(6, 8)) = [0, 6].
+strong_beats(meter(2, 2)) = [0].
+strong_beats(_) = [0].
+
+% ==============================================================================
+% ANACRUSIS (PICKUP) CONSTRAINTS
+% ==============================================================================
+% Rule: Piece may start before beat 1; final bar compensates duration
+
+% Check if first bar is a pickup (anacrusis)
+% PickupDuration is the duration of the pickup bar (less than full bar)
+is_anacrusis(FirstBarDuration, FullBarLength) =>
+    FirstBarDuration < FullBarLength,
+    FirstBarDuration > 0.
+
+% Anacrusis constraint: first bar + last bar = full bar
+% This ensures proper metric compensation
+anacrusis_compensated(FirstBarDuration, LastBarDuration, FullBarLength) =>
+    FirstBarDuration + LastBarDuration #= FullBarLength.
+
+% Full anacrusis constraint for a piece
+% Durations: list of all note durations
+% BarLength: full bar length in ticks
+% HasAnacrusis: boolean flag indicating if piece has pickup
+anacrusis_constraint(DurationsByBar, BarLength, HasAnacrusis) =>
+    NumBars = length(DurationsByBar),
+    FirstBarDur = sum(DurationsByBar[1]),
+    LastBarDur = sum(DurationsByBar[NumBars]),
+    if HasAnacrusis == true then
+        % First bar is partial
+        is_anacrusis(FirstBarDur, BarLength),
+        % Last bar compensates
+        anacrusis_compensated(FirstBarDur, LastBarDur, BarLength),
+        % Middle bars are full
+        foreach(I in 2..NumBars-1)
+            sum(DurationsByBar[I]) #= BarLength
+        end
+    else
+        % All bars are full
+        all_bars_fill_correctly(DurationsByBar, BarLength)
+    end.
+
+% Create pickup pattern: common pickup durations
+pickup_single_beat(BarLength, BeatValue) = PickupDur =>
+    PickupDur = BeatValue.  % One beat pickup
+
+pickup_half_bar(BarLength) = PickupDur =>
+    PickupDur = BarLength // 2.
+
+pickup_quarter_bar(BarLength) = PickupDur =>
+    PickupDur = BarLength // 4.
+
+% ==============================================================================
+% SYNCOPATION CONSTRAINTS
+% ==============================================================================
+% Rule: Emphasis on weak beats is marked, not default
+% Syncopation = accent on weak beat or off-beat
+
+% Check if a note position is syncopated (on weak beat)
+% Position: note start position in ticks within bar
+% StrongBeats: list of strong beat positions
+is_syncopated_position(Position, StrongBeats, BarLength) =>
+    not member(Position, StrongBeats),
+    Position mod (BarLength // 4) !== 0.  % Not on any beat
+
+% Count syncopated notes in a bar
+% Positions: list of note start positions
+% Durations: list of note durations
+% StrongBeats: positions of strong beats
+count_syncopations(Positions, Durations, StrongBeats, BarLength, Count) =>
+    Len = length(Positions),
+    Count = sum([syncopation_score(Positions[I], Durations[I], StrongBeats, BarLength)
+                 : I in 1..Len]).
+
+% Syncopation score: longer notes on weak beats = stronger syncopation
+syncopation_score(Position, Duration, StrongBeats, BarLength) = Score =>
+    if is_syncopated_note(Position, Duration, StrongBeats, BarLength) then
+        % Weight by duration (longer = more syncopated feel)
+        Score = 1
+    else
+        Score = 0
+    end.
+
+% Check if note is syncopated (starts on weak beat but is long)
+is_syncopated_note(Position, Duration, StrongBeats, BarLength) =>
+    % Note doesn't start on strong beat
+    not member(Position, StrongBeats),
+    % But is relatively long (at least a beat)
+    Duration >= BarLength // 4.
+
+% Limit syncopation percentage
+% MaxPercent: maximum percentage of notes that can be syncopated (0-100)
+limit_syncopation(Positions, Durations, StrongBeats, BarLength, MaxPercent) =>
+    Len = length(Positions),
+    count_syncopations(Positions, Durations, StrongBeats, BarLength, Count),
+    MaxSyncopated = (Len * MaxPercent) // 100,
+    Count #=< MaxSyncopated.
+
+% No unintended syncopation (strict - for classical styles)
+% Allows at most 20% syncopation
+no_unintended_syncopation(Positions, Durations, Meter) =>
+    BarLength = bar_length_for_meter(Meter),
+    StrongBeats = strong_beats(Meter),
+    limit_syncopation(Positions, Durations, StrongBeats, BarLength, 20).
+
+% Allow unlimited syncopation (for jazz/blues)
+allow_syncopation(_, _, _) => true.
+
+% ==============================================================================
+% TUPLET ALIGNMENT CONSTRAINTS
+% ==============================================================================
+% Rule: Tuplets subdivide evenly against the meter
+
+% Tuplet must start on a beat boundary
+tuplet_starts_on_beat(TupletStartPos, BarLength, BeatLength) =>
+    TupletStartPos mod BeatLength #= 0.
+
+% Tuplet duration must fit evenly into beat structure
+tuplet_fits_beat_structure(TupletDuration, BeatLength) =>
+    TupletDuration mod BeatLength == 0 ; BeatLength mod TupletDuration == 0.
+
+% Constrain tuplet placement within a bar
+% TupletPositions: list of start positions for tuplets
+% TupletDurations: list of durations for each tuplet
+tuplet_alignment_constraint(TupletPositions, TupletDurations, Meter) =>
+    BarLength = bar_length_for_meter(Meter),
+    BeatLength = BarLength // beats_per_meter(Meter),
+    Len = length(TupletPositions),
+    foreach(I in 1..Len)
+        % Tuplet should start on or near beat
+        tuplet_starts_on_beat(TupletPositions[I], BarLength, BeatLength)
+    end.
+
+% Get number of beats from meter
+beats_per_meter(meter(Beats, _)) = Beats.
+
+% Validate tuplet doesn't cross bar line inappropriately
+tuplet_within_bar(TupletStartPos, TupletDuration, BarLength) =>
+    BarNum = TupletStartPos // BarLength,
+    EndPos = TupletStartPos + TupletDuration,
+    EndBarNum = (EndPos - 1) // BarLength,
+    BarNum == EndBarNum.  % Must end in same bar
+
+% ==============================================================================
+% TEMPO STABILITY CONSTRAINTS
+% ==============================================================================
+% Rule: Tempo changes are indicated explicitly (rit., accel.)
+
+% Tempo must be constant unless marked
+% TempoMarkers: list of (Position, BPM, Type) tuples
+% Type: constant, ritardando, accelerando, rubato
+tempo_stability_constraint(TempoMarkers) =>
+    Len = length(TempoMarkers),
+    if Len > 1 then
+        foreach(I in 1..Len-1)
+            (_, BPM1, Type1) = TempoMarkers[I],
+            (_, BPM2, _) = TempoMarkers[I+1],
+            % If type is constant, BPM must not change
+            if Type1 == constant then
+                BPM1 == BPM2
+            end
+        end
+    end.
+
+% Check if tempo change is gradual (not abrupt)
+gradual_tempo_change(FromBPM, ToBPM, NumBars) =>
+    % Change should be at most 10% per bar
+    MaxChangePerBar = max(FromBPM, ToBPM) // 10,
+    TotalChange = abs(ToBPM - FromBPM),
+    TotalChange =< MaxChangePerBar * NumBars.
+
+% Validate tempo change type matches direction
+tempo_change_valid(FromBPM, ToBPM, Type) =>
+    if Type == ritardando then
+        ToBPM < FromBPM
+    elseif Type == accelerando then
+        ToBPM > FromBPM
+    elseif Type == constant then
+        ToBPM == FromBPM
+    else
+        true  % rubato allows any variation
+    end.
+
+% Generate tempo curve for gradual change
+% Returns list of BPMs for each bar
+tempo_curve(FromBPM, ToBPM, NumBars, constant) = [FromBPM : _ in 1..NumBars].
+tempo_curve(FromBPM, ToBPM, NumBars, Type) = Curve =>
+    (Type == ritardando ; Type == accelerando),
+    Step = (ToBPM - FromBPM) / NumBars,
+    Curve = [round(FromBPM + Step * (I - 1)) : I in 1..NumBars].
+tempo_curve(FromBPM, _, NumBars, rubato) = [FromBPM : _ in 1..NumBars].

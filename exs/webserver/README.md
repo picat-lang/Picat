@@ -191,6 +191,57 @@ The page also accepts ?demo=[4,2,7,3,6,8,5,1]&animate=0 -- it renders that
 solution instantly with no fetch and skips the entry animations (the
 visual-check hook; headless-capture friendly).
 
+## music_studio.pi -- Constrained Music Studio (the vendored composition core)
+
+A whole third-party application remade **integral Picat**: the
+constrained-music composition project (github.com/avrilfanomar/
+constrained-music, PolyForm Noncommercial 1.0.0) composes melodic music
+with constraint programming -- a Valence-Arousal mood model plans an
+emotional transition in segments, each segment's melody is a CP solve
+under a genre profile's hard + soft constraints, then expression,
+humanization, accompaniment and sustain-pedal events round the piece
+out.  The upstream serves that through a FastAPI **Python** server that
+shells out to the picat CLI; this app replaces the server: the ~47
+Picat modules of the composition core are vendored UNCHANGED in
+`cmusic/` (with the upstream LICENSE), and `music_studio.pi` runs the
+pipeline **in-process** in the same interpreter that serves the page --
+one Picat program, no subprocess, no Python.
+
+Run (the vendored modules join PICATPATH, the template path is
+relative):
+
+```bash
+cd exs/webserver
+PICATPATH=../../lib2:../../lib:cmusic ../../emu/picat music_studio.pi
+# then open http://127.0.0.1:8080/
+```
+
+The page (templates/music_studio.html) sets the start/end moods on two
+Valence-Arousal slider pairs, picks one of the 15 vendored genre
+profiles, a duration and a randomness level, and Generate runs the CP
+(~30 s per 10 s of music -- the solve is the cost; the request blocks
+the single-threaded server for its duration).  The piano roll draws the
+returned notes and Play renders them with the Web Audio API -- the
+browser is the synth.
+
+API: `POST /api/generate` with
+`{"from_valence":V,"from_arousal":A,"to_valence":V,"to_arousal":A,
+"duration":S,"randomness":R,"genre":"classical_period"}` returns the
+session JSON (metadata / tempo_changes / pedal_events / notes -- the
+same shape the upstream's exporters consume); an unknown genre or a
+duration outside 10..600 answers 400, a failing solve 500.
+
+What the upstream had that this does not (all of it Python): MIDI/WAV/
+MP3/MusicXML/LilyPond export, the on-disk piece library, the
+/api/variation and /api/config endpoints (the config the page needs is
+embedded server-side into the template).
+
+Checks: `bash test/music_studio_check.sh` (real HTTP: the page, the
+genres embedded server-side, 400s, one full generation asserted with
+python) and `python3 test/music_studio_visual_check.py` (headless
+chromium: the page, the generate click, the meta line, the piano roll
+drawn -- pixel-measured -- and no JS errors).
+
 ## Concepts these show (see doc/webserver.md for the full guide)
 
 * **Routes are facts** `route(Method, Pattern, Handler).`, read by the library

@@ -457,6 +457,14 @@ Handlers being pure over terms gives two clean test phases (both shipped):
 `test/mustache_check.sh` tests the template engine standalone (pure
 functions: fixture templates + data maps → expected output).
 
+`test/music_studio_check.sh` and `test/music_studio_visual_check.py`
+exercise the music_studio example end to end (real HTTP: the page, the
+embedded genre config, the 400s and one full in-process generation
+asserted with python; then headless chromium: the generate click, the
+piano roll drawn and pixel-measured, no JS errors).  The generation is
+a CP solve (~30 s per 10 s of music), so the checks are separate from
+`webserver_integration.sh`'s millisecond cases.
+
 ---
 
 ## Design notes and related work

@@ -196,3 +196,41 @@ plan were not fetched.
   instance with its OWN MEMFS, so per-mount /dom_frame, /dom_events and
   /dom_state files cannot collide, and fopen on MEMFS is a memory
   lookup cheap enough for a twice-per-yield stop-file check.
+
+## the integral constrained-music studio (the music_studio round, 2026-12-19)
+
+- Found via web search after the user pointed at the Picat Users Google
+  Group (the group itself needs sign-in; DuckDuckGo/Bing found it):
+  github.com/avrilfanomar/constrained-music -- "A constraint-based
+  music generation system written in Picat.  Uses constraint
+  programming to synthesize melodic music that respects musical theory
+  rules while maintaining emotional expressiveness."  Its web tier is
+  a FastAPI PYTHON server (web/server.py) that SHELLS OUT to the picat
+  CLI and converts the session JSON to MIDI in Python.
+- VENDORED unchanged into exs/webserver/cmusic/ (47 non-test .pi
+  modules, ~21.8k lines, + the upstream LICENSE): all 68 upstream
+  modules compile clean under this fork (picat -c, 0 failures).  The
+  PolyForm Noncommercial License 1.0.0 permits noncommercial
+  modification and redistribution; the vendored copy keeps the LICENSE
+  and the modules are untouched.
+- The integral app (exs/webserver/music_studio.pi) replaces the Python
+  server: the pipeline (companion.run_companion_with_genre) runs
+  IN-PROCESS in the webserver's interpreter; the session JSON is the
+  upstream exporter's own file output, read back and re-emitted with
+  jsonx (json_parse tolerates the pretty-printed multi-line file when
+  the lines are joined with spaces).  The dropped Python pieces (MIDI/
+  WAV/MusicXML export, the piece library, /api/variation) are
+  documented limitations; the browser plays the notes via the Web
+  Audio API.
+- Facts verified on the way: the vendored core's generation costs ~27 s
+  of wall time per 10 s of music (intrinsic CP cost, genre or legacy
+  path alike); a 10 s piece yields ~60-70 notes; `to_atom/1` exists
+  (companion's own CLI parsing uses it); Picat imports are NOT
+  transitive (music_studio imports webserver but still needs its own
+  `import jsonx.` for json_parse -- companion does not import jsonx);
+  lib2/mustache parses inside HTML comments too, so a template comment
+  must not mention section tags like {{#genres}}; Picat resolves
+  imported module sources through -path dirs joined with ':' in the
+  PICATPATH env var (the vendored cmusic/ dir joins the showcase run
+  line); test/compile_check.sh now extracts a PICATPATH example's own
+  documented run line instead of assuming lib2 only.
