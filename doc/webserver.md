@@ -89,7 +89,8 @@ route(get,  ["solve", "queens"], solve_queens).
 ```
 
 * **Method** — a lower-case atom: `get`, `post`, `put`, `delete`, ...
-* **Pattern** — `home` (the root) or a **list of segments**.  A string segment
+* **Pattern** — `home` (the root), a **list of segments**, or **`_`** — the
+  **catchall**, which matches any path (including the root).  A string segment
   is a literal; an unbound variable segment is a wildcard that matches exactly
   one segment.  The captured value arrives as a plain string — there is no
   magic coercion, and the handler converts with `to_integer` when it needs a
@@ -117,10 +118,18 @@ error mapping:
 | situation | status |
 |---|---|
 | no route matches the path | `404` |
-| a route matches the path but the handler fails | `404` |
+| a route matches the path but the handler fails | `404` (and **logged**: "a route matched but every handler failed") |
 | the path matches but no route has that method | `405` |
 | an uncaught exception **or a bare fail** (e.g. the serializer meeting a term `json_emit` cannot emit) | `500` (and logged; the server stays up) |
 | `throw($http_error(Code, Msg))` | `Code` |
+
+> **Catchall routes.**  Declare `route(M, _, Handler).` **last** in the table:
+> it matches any path, so it catches unknown paths **and** requests whose
+> specific handler failed (dispatch backtracks into it).  The handler names the
+> path, so a failing handler cannot hide behind a plain 404 —
+> `exs/webserver/catchall.pi` is the worked example (a failing handler without
+> a catchall is still visible in the server log through the fall-through
+> message above).
 
 > **`index` is a reserved predicate name** in Picat — `index(...)` parses as an
 > array *index mode*, so a handler cannot be named `index`.  hello's root
@@ -134,7 +143,9 @@ A handler is a **function** `Handler(Req, Path) = ResponseTerm`.  It reads the
 `Req` map, pattern-matches the `Path` argument, and returns a response term.
 (The 3-argument predicate form `Handler(Req, Path, Resp)` also works — the
 library tries the predicate first, then the function, so both coexist; the
-function form is the recommended one.)  Handlers are **pure over terms** — they
+function form is the recommended one.)  A handler whose body fails — or a
+function call with no matching clause — **backtracks to the next route**, like
+a failing predicate.  Handlers are **pure over terms** — they
 take a request map and return a response, with no socket in sight — which is
 what makes them unit-testable without starting a server (see
 [Testing](#testing)).
@@ -271,9 +282,18 @@ The helpers (`lib2/webserver.pi`):
 |---|---|
 | `el(Name, Kids)` | `<Name>Kids</Name>` — no attributes |
 | `el(Name, Attrs, Kids)` | `<Name attrs>Kids</Name>`; `Attrs` is a list of `Key=Value` pairs (**values escaped**); `Kids` is text **pieces** — a string (**auto-escaped**), a number or atom (converted to text at the leaf), `raw(S)` markup, or a LIST or ARRAY of those; the library joins the pieces, so `el("h1", ["Hi, ", Who, "!"])` needs no `++`; returns `raw(...)` so components nest |
+| `h1(Kids)` / `h1(Attrs, Kids)`, and the same two forms for `title` `body` `nav` `span` `h2` `h3` `p` `em` `strong` `pre` `code` `ul` `ol` `li` `tr` `td` `th` `form` `label` `button` | **element helpers** — `el` with the tag filled in, so a page reads as markup: `body([h1("Hello"), p([class = "lead"], "…")])` |
+| `a(Href, Kids)` / `a(Attrs, Kids)` | the link helper fills the `href` |
 | `raw(S)` | marks prebuilt HTML — `el` and `$html` insert it **verbatim** (no auto-escape) |
 | `esc(S)` | `S` with `& < > " '` escaped to entities — for hand-built `raw` markup (el/attrs escape automatically) |
 | `attrs(Pairs)` | a list of `Key=Value` pairs as ` k="v"` |
+
+Three names have **no helper** — Picat claims them: `head` (a builtin
+function `head/1` shadows the import), `div` (the infix arithmetic operator
+breaks both parsing and dynamic dispatch), `table` (a reserved
+mode-declaration keyword — a syntax error).  Use `el("head", …)`,
+`el("div", …)`, `el("table", …)`.  Void elements (`br`, `hr`, `img`, …) have
+no helper either — `el` always emits a closing tag; use `raw("<br>")`.
 
 ### 2. Mustache (layout and sections)
 

@@ -74,13 +74,14 @@ add_todo_form(Req, ["todo", "add"]) = R =>
     (Title == "" -> true ; add_todo_item(App, Title, _)),
     R = redirect("/").
 
-% a card is component markup (raw(...) from el/3), fed to the template as a
-% RAW hole {{{.}}} -- the strings are auto-escaped by el, no esc() calls
+% a card is component markup (raw(...) from the li/em element helpers), fed
+% to the template as a RAW hole {{{.}}} -- the strings are auto-escaped, no
+% esc() calls
 todo_card(T) = R =>
     IdStr = to_string(T.get(id)),
     Title = to_string(T.get(title)),
-    R = el("li", [class = "todo", id = IdStr],
-           [ Title, el("em", [], [" #", IdStr]) ]).
+    R = li([class = "todo", id = IdStr],
+           [ Title, em([" #", IdStr]) ]).
 
 todo_by(Id, Todos) = J =>
     Found = [T : T in Todos, to_string(T.get(id)) == Id],

@@ -10,34 +10,60 @@ puts the library modules on the load path (`emu/picat` is the interpreter).
 
 ## hello.pi -- the smallest app
 
-Route facts, markup built from the `el`/`attrs`/`esc` helpers, and a variable
-path segment.  No templates, no state.
+Route facts, a GET form, and markup built from the element helpers.  No
+templates, no state.
 
     PICATPATH=.:./lib2 emu/picat exs/webserver/hello.pi          # port 8080
     PICATPATH=.:./lib2 emu/picat exs/webserver/hello.pi 8081     # custom port
 
-    curl http://127.0.0.1:8080/                 # the index page
+    curl http://127.0.0.1:8080/                 # the index page (with the form)
     curl http://127.0.0.1:8080/hello/World      # a variable segment -> "Hi, World!"
+    curl 'http://127.0.0.1:8080/hello?who=Bsmr' # the form's submission -> "Hi, Bsmr"
     curl -i http://127.0.0.1:8080/nope          # 404
     curl -i -X POST http://127.0.0.1:8080/      # 405 (home is GET-only)
 
 The routes are declared as facts; the library reads them with `call(route,...)`:
 
     route(get, home,           home_page).      % `home` is the root "/"
+    route(get, ["hello"],      greet).          % the form's target: /hello?who=Name
     route(get, ["hello", Who], greet).          % a variable segment matches one
 
 A handler is a FUNCTION `Handler(Req, Path) = ResponseTerm`: the middle
 argument IS the request path as a segment list, so the route pattern restated
-in the head binds the variables.  `el/2,3` build HTML and AUTO-ESCAPE strings;
-the constructor calls (`html`, `json`, ...) evaluate their arguments:
+in the head binds the variables.  Element helpers (`body`, `h1`, `p`, `form`,
+...) build tags and AUTO-ESCAPE strings; the constructor calls (`html`,
+`json`, ...) evaluate their arguments; `el` handles VOID tags (`<input>`
+emits no closing tag):
 
     home_page(Req, []) =
-        html(el("body",
-                [ el("h1", ["Hello, world"]),
-                  el("p", [class = "lead"], ["A tiny Picat web app."]) ])).
+        html(body([h1("Hello, world"),
+                   p([class = "lead"], "A tiny Picat web app."),
+                   form([action = "/hello", method = "get"],
+                        [ el("input", [name = "who", placeholder = "your name"]),
+                          button("Greet")])])).
 
     greet(Req, ["hello", Who]) =                     % the pattern in the head
-        html(el("h1", ["Hi, ", Who, "!"])).          % pieces: the library joins them
+        html(h1(["Hi, ", Who, "!"])).                % pieces: the library joins them
+
+## catchall.pi -- the catchall route rule
+
+`route(get, _, Handler).` declared LAST matches ANY path, so it catches
+unknown paths AND requests whose specific handler failed (dispatch backtracks
+into it).  The example's `greet` only knows `World` -- any other name has no
+matching clause, the call fails, and the catchall page names the path:
+
+    PICATPATH=.:./lib2 emu/picat exs/webserver/catchall.pi       # port 8080
+
+    curl http://127.0.0.1:8080/hello/World    # greet knows World -> "Hi, World!"
+    curl http://127.0.0.1:8080/hello/Bsmr     # greet fails -> 404 "no route (or a handler failed) for /hello/Bsmr"
+    curl http://127.0.0.1:8080/nope           # an unknown path -> the same catchall page
+    curl -i -X POST http://127.0.0.1:8080/    # 405 (the GET-only catchall does not swallow it)
+
+    route(get, ["hello", Who], greet).   % only World matches -- others FAIL
+    route(get, _,              not_found).   % the catchall, declared LAST
+
+Without a catchall a failing handler is still visible: the server log prints
+"a route matched but every handler failed" when a request falls through.
 
 ## todo.pi -- CRUD, templates, POST form + JSON, in-app form, app state
 
@@ -68,7 +94,8 @@ The same endpoints by curl:
 This is the richest example:
 * the list is rendered by a **Mustache** layout, `templates/page.html`, with a
   **partial** `templates/nav.html` (`{{>nav}}`);
-* each todo card is built with `el/3` (strings auto-escaped) and fed to the
+* each todo card is built with the `li`/`em` element helpers (strings
+  auto-escaped) and fed to the
   template through a RAW hole `{{{.}}}` (the card is `raw(...)` markup, which
   the engine unwraps);
 * state lives in the **app scope** -- the shared map `Req.get(app)` -- so the
@@ -171,6 +198,10 @@ visual-check hook; headless-capture friendly).
   `json(V)`, `redirect(URL)`, `status(Code, Term)`, or
   `throw($http_error(Code, Msg))`.  (The 3-argument predicate form
   `handler(Req, Path, Resp)` also works.)
+* **The catchall** `route(M, _, Handler).` declared last matches any path --
+  unknown paths and requests whose handler failed land on it
+  (catchall.pi); a failing handler otherwise backtracks to the next route,
+  and the framework logs the fall-through.
 * **Markup auto-escapes**: `el(Name, Kids)` / `el(Name, Attrs, Kids)` take
   `Key=Value` attribute pairs, escape plain strings, and return `raw(...)`
   markup so components nest; `raw(S)` carries prebuilt HTML verbatim.

@@ -77,12 +77,25 @@ if wait_up "$HP"; then
     else
         fail "hello: greet ($GCODE $GREET)"
     fi
+    QGREET=$(curl -s -m 5 "http://127.0.0.1:$HP/hello?who=Bsmr")
+    QGCODE=$(curl -s -m 5 -o /dev/null -w "%{http_code}" "http://127.0.0.1:$HP/hello?who=Bsmr")
+    if [ "$QGCODE" = "200" ] && echo "$QGREET" | grep -q "Hi, Bsmr"; then
+        pass "hello: form submission /hello?who=Bsmr"
+    else
+        fail "hello: query greet ($QGCODE $QGREET)"
+    fi
+    if echo "$BODY" | grep -q 'action="/hello"' && echo "$BODY" | grep -q '<input name="who" placeholder'; then
+        pass "hello: home form (GET /hello, input, button)"
+    else
+        fail "hello: home form missing ($BODY)"
+    fi
+    NOPE=$(curl -s -m 5 "http://127.0.0.1:$HP/nope")
     C404=$(curl -s -m 5 -o /dev/null -w "%{http_code}" "http://127.0.0.1:$HP/nope")
     C405=$(curl -s -m 5 -o /dev/null -w "%{http_code}" -X POST "http://127.0.0.1:$HP/")
     if [ "$C404" = "404" ] && [ "$C405" = "405" ]; then
         pass "hello: 404 unknown path / 405 wrong method"
     else
-        fail "hello: status codes (404=$C404 405=$C405)"
+        fail "hello: status codes (404=$C404 405=$C405 $NOPE)"
     fi
 else
     fail "hello: server did not come up on $HP"
@@ -266,6 +279,35 @@ else
     tail -5 "$LOG/bad.log"
 fi
 kill $BSRV 2>/dev/null; wait $BSRV 2>/dev/null
+
+# ---- catchall.pi --------------------------------------------------------
+# route(get, _, not_found) declared LAST matches any path: unknown paths AND
+# requests whose handler failed (greet only knows World) land on the
+# catchall page, which names the path.
+CP=$((PORT_BASE + 600 + RANDOM % 100))
+PICATPATH="$SRC/lib2:$SRC/lib" "$PICAT" "$SRC/exs/webserver/catchall.pi" "$CP" \
+    > "$LOG/catchall.log" 2>&1 &
+CSRV=$!
+if wait_up "$CP"; then
+    CBODY=$(curl -s -m 30 "http://127.0.0.1:$CP/hello/Bsmr")
+    CCODE=$(curl -s -m 30 -o /dev/null -w "%{http_code}" "http://127.0.0.1:$CP/hello/Bsmr")
+    WCODE=$(curl -s -m 30 -o /dev/null -w "%{http_code}" "http://127.0.0.1:$CP/hello/World")
+    WBODY=$(curl -s -m 30 "http://127.0.0.1:$CP/hello/World")
+    NCODE=$(curl -s -m 30 -o /dev/null -w "%{http_code}" "http://127.0.0.1:$CP/nope")
+    PCODE=$(curl -s -m 30 -o /dev/null -w "%{http_code}" -X POST "http://127.0.0.1:$CP/")
+    if [ "$CCODE" = "404" ] && echo "$CBODY" | grep -q "no route (or a handler failed) for /hello/Bsmr" \
+       && [ "$WCODE" = "200" ] && echo "$WBODY" | grep -q "Hi, World!" \
+       && [ "$NCODE" = "404" ] \
+       && [ "$PCODE" = "405" ]; then
+        pass "catchall: failing handler + unknown path -> the catchall page, 405 kept"
+    else
+        fail "catchall (Bsmr=$CCODE World=$WCODE nope=$NCODE post=$PCODE)"
+    fi
+else
+    fail "catchall: server did not come up on $CP"
+    tail -5 "$LOG/catchall.log"
+fi
+kill $CSRV 2>/dev/null; wait $CSRV 2>/dev/null
 
 echo "== summary: PASS=$PASS FAIL=$FAIL =="
 if [ $FAIL -gt 0 ]; then

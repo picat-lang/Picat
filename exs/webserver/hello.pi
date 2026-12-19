@@ -1,25 +1,35 @@
-%% hello.pi -- the smallest webserver app: route facts + component markup.
+%% hello.pi -- the smallest webserver app: route facts, a form, markup.
 %%
 %%     PICATPATH=.:./lib2 emu/picat exs/webserver/hello.pi [Port]
-%%     curl http://127.0.0.1:8080/   curl http://127.0.0.1:8080/hello/World
+%%     curl http://127.0.0.1:8080/   curl 'http://127.0.0.1:8080/hello?who=Bsmr'
 %%
 %% Handlers are FUNCTIONS Handler(Req, Path) = ResponseTerm -- the route
-%% pattern restated in the head binds the segments; markup takes LISTS/ARRAYS
-%% of pieces (the library joins and escapes them, no ++ needed); the html/
-%% json/text constructors evaluate their arguments, the $-terms don't.
+%% pattern restated in the head binds the segments.  The home form GETs
+%% /hello?who=Name; greet also takes the path form /hello/Name.  Markup:
+%% element helpers (h1/p/body/...) build tags, AUTO-ESCAPE strings, and take
+%% LISTS of pieces (joined by the library, no ++); el handles VOID tags
+%% (input emits no closing tag); the html/json/text constructors evaluate
+%% their arguments, the $-terms don't.
 module hello.
 
 import webserver.
 
 route(get, home,           home_page).
-route(get, ["hello", Who], greet).
+route(get, ["hello"],      greet).      % the form's target: /hello?who=Name
+route(get, ["hello", Who], greet).      % the path form:      /hello/Name
 
 home_page(Req, []) =
-    html(el("body",
-            [ el("h1", ["Hello, world"]),
-              el("p", [class = "lead"], ["A tiny Picat web app."]) ])).
+    html(body([h1("Hello, world"),
+               p([class = "lead"], "A tiny Picat web app."),
+               form([action = "/hello", method = "get"],
+                    [ el("input", [name = "who", placeholder = "your name"]),
+                      button("Greet")])])).
 
-greet(Req, ["hello", Who]) = html(el("h1", ["Hi, ", Who, "!"])).
+greet(Req, ["hello", Who]) = html(h1(["Hi, ", Who, "!"])).
+
+greet(Req, ["hello"]) = R =>
+    Q = Req.get(query),
+    R = html(h1(["Hi, ", Q.get("who", "world")])).
 
 main => web_serve(8080).
 main([P|_]) => web_serve(to_integer(P)).

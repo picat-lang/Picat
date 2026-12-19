@@ -1,0 +1,47 @@
+%% catchall.pi -- the catchall route rule: route(M, _, Handler) declared
+%% LAST matches ANY path, so it catches unknown paths AND requests whose
+%% specific handler FAILED (dispatch backtracks into it).  The catchall page
+%% names the path, so a failing handler cannot hide behind a plain 404 --
+%% and without a catchall the framework logs the fall-through ("a route
+%% matched but every handler failed").
+%%
+%% Run from the repo root (no templates here):
+%%   PICATPATH=.:./lib2 emu/picat exs/webserver/catchall.pi [Port]
+%%
+%% then:
+%%   curl http://127.0.0.1:8080/              % the one working page
+%%   curl http://127.0.0.1:8080/hello/World   % greet knows World -> "Hi, World!"
+%%   curl http://127.0.0.1:8080/hello/Bsmr    % greet fails -> the catchall page
+%%   curl http://127.0.0.1:8080/nope          % an unknown path -> the catchall page
+%%   curl -i -X POST http://127.0.0.1:8080/   % 405 (the GET-only catchall does not swallow it)
+module catchall.
+
+import webserver.
+import util.
+
+route(get, home,           home_page).
+route(get, ["hello", Who], greet).   % only World matches -- others FAIL
+route(get, _,              not_found).   % the catchall, declared LAST
+
+home_page(Req, []) =
+    html(body([h1("The catchall"),
+               p([class = "lead"],
+                 ["Every unhandled request lands on the catchall: unknown paths, and requests whose handler failed."])])).
+
+% greet only knows World: any other name has no matching clause, the call
+% FAILS, and dispatch backtracks to the next matching route -- here the
+% catchall (the fallback idiom: ordered facts + a failing handler).
+greet(Req, ["hello", "World"]) = html(h1("Hi, World!")).
+
+% the catchall (route(get, _, ...)): any path the table has not handled --
+% an unknown path, or a specific route whose handler FAILED and backtracked
+% -- lands here, with the path named so a failing handler cannot hide
+% behind a plain 404.
+not_found(Req, Path) = R =>
+    PS = cond(Path == [], "/", "/" ++ join(Path, "/")),
+    R = status(404,
+               html(body([h1("404"),
+                          p(["no route (or a handler failed) for ", PS])]))).
+
+main => web_serve(8080).
+main([P|_]) => web_serve(to_integer(P)).

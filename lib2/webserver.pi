@@ -37,9 +37,13 @@
  *   route(Method, Pattern, Handler).   % user facts; the library queries
  *                                      % them with call(route, M, P, H)
  *     Method   atom, lower-case: get, post, put, delete, ...
- *     Pattern  `home` (the root "/") or a list of segments.  A string
- *              segment is a literal; an unbound variable segment is a
- *              wildcard matching one segment.
+ *     Pattern  `home` (the root "/"), a list of segments, or `_` -- the
+ *              CATCHALL matching any path.  A string segment is a literal;
+ *              an unbound variable segment is a wildcard matching one
+ *              segment.  Declare the catchall LAST: it catches unknown
+ *              paths AND requests whose specific handler failed (dispatch
+ *              backtracks into it), so the app renders its own "not found"
+ *              page (see exs/webserver/catchall.pi).
  *     Handler  an atom naming a FUNCTION Handler(Req, Path) = ResponseTerm
  *              or a predicate Handler(Req, Path, Resp) -- both work (the
  *              library tries the predicate first, then the function), or a
@@ -90,6 +94,14 @@
  *     verbatim), or a LIST or ARRAY of those -- the library joins the
  *     pieces, so user code writes el("h1", ["Hi, ", Who, "!"]) with no
  *     ++ concatenation.  el returns raw(...) so components nest.
+ *   Element helpers: title body nav span h1 h2 h3 p em strong pre code
+ *     ul ol li tr td th form label button -- each is el with the
+ *     tag filled in, as name(Kids) and name(Attrs, Kids); a(Href, Kids) /
+ *     a(Attrs, Kids) fill the href.  Paired elements only (el always emits
+ *     a closing tag) -- void elements (br, hr, img, ...) use raw("<br>").
+ *     No helpers for head/div/table: head is a Picat builtin (shadows the
+ *     import), div is the infix operator, table is a reserved word --
+ *     el("head", ...) / el("div", ...) / el("table", ...).
  *   raw(S)                     mark prebuilt HTML: el and $html insert it
  *                              verbatim (no auto-escape)
  *   esc(S) = Safe              HTML-escape & < > " ' (for hand-built raw
@@ -147,18 +159,45 @@ attrs(Pairs) = S =>
 attr_str(K, V) = S =>
     S = " " ++ to_string(K) ++ "=\"" ++ esc(to_string(V)) ++ "\"".
 
+% el(Name, Attrs) for a VOID tag: void elements have no kids, so the second
+% argument is the ATTRIBUTE list -- el("input", [name = "who"]) ->
+% <input name="who">.  For a paired tag el/2's second argument is the kids.
+el(Name, Attrs) = R, void_tag(Name) =>
+    Body = "<" ++ Name ++ attrs(Attrs) ++ ">",
+    R = $raw(Body).
+
 % el(Name, Kids): <Name>Kids</Name> (no attributes).
 el(Name, Kids) = R =>
     R = el(Name, [], Kids).
 
 % el(Name, Attrs, Kids): <Name attrs>Kids</Name>.  Attrs is a list of
 % Key=Value pairs; Kids is a string (AUTO-ESCAPED), raw(S) markup (verbatim),
-% or a list of those.  Returns raw(...), so the element nests as a child
-% without being double-escaped.
+% or a list of those.  VOID tags (input, br, img, ...) emit NO closing tag
+% (HTML5: <br></br> parses as TWO breaks); their Kids are ignored.  Returns
+% raw(...), so the element nests as a child without being double-escaped.
+el(Name, Attrs, Kids) = R, void_tag(Name) =>
+    Body = "<" ++ Name ++ attrs(Attrs) ++ ">",
+    R = $raw(Body).
 el(Name, Attrs, Kids) = R =>
     Body = "<" ++ Name ++ attrs(Attrs) ++ ">" ++
            kids_str(Kids) ++ "</" ++ Name ++ ">",
     R = $raw(Body).
+
+% the HTML5 void elements: no closing tag ever.
+void_tag("area").
+void_tag("base").
+void_tag("br").
+void_tag("col").
+void_tag("embed").
+void_tag("hr").
+void_tag("img").
+void_tag("input").
+void_tag("link").
+void_tag("meta").
+void_tag("param").
+void_tag("source").
+void_tag("track").
+void_tag("wbr").
 
 % kids_str(Kids): render children.  A string is ESCAPED (auto-escape); a
 % number or atom is converted to text AT THIS LEAF (as late as possible)
@@ -174,6 +213,78 @@ kids_str(K) = R, atom(K) => R = esc(to_string(K)).
 kids_str(K) = R, list(K) => R = join([kids_str(C) : C in K], "").
 kids_str(K) = R, array(K) => R = join([kids_str(C) : C in K], "").
 kids_str(K) = _R => throw($webserver_error(bad_child(K))).
+
+% ---- element helpers: thin wrappers over el/2,3 (each is el with the tag
+% name filled in), so a page reads as markup instead of tag strings.  Every
+% helper comes as name(Kids) and name(Attrs, Kids); Kids is anything el
+% takes (a bare string/number/atom/raw(...) or a LIST/ARRAY of pieces).
+% They cover PAIRED elements only -- el always emits a closing tag, so void
+% elements (br, hr, img, input, ...) have no helper; use raw("<br>").  There
+% is no html helper: html/1 is the response constructor.  (Probed: the
+% infix operator `div` and a function div/1,2 coexist.)
+
+title(Kids) = el("title", Kids).
+title(Attrs, Kids) = el("title", Attrs, Kids).
+body(Kids) = el("body", Kids).
+body(Attrs, Kids) = el("body", Attrs, Kids).
+nav(Kids) = el("nav", Kids).
+nav(Attrs, Kids) = el("nav", Attrs, Kids).
+span(Kids) = el("span", Kids).
+span(Attrs, Kids) = el("span", Attrs, Kids).
+h1(Kids) = el("h1", Kids).
+h1(Attrs, Kids) = el("h1", Attrs, Kids).
+h2(Kids) = el("h2", Kids).
+h2(Attrs, Kids) = el("h2", Attrs, Kids).
+h3(Kids) = el("h3", Kids).
+h3(Attrs, Kids) = el("h3", Attrs, Kids).
+p(Kids) = el("p", Kids).
+p(Attrs, Kids) = el("p", Attrs, Kids).
+em(Kids) = el("em", Kids).
+em(Attrs, Kids) = el("em", Attrs, Kids).
+strong(Kids) = el("strong", Kids).
+strong(Attrs, Kids) = el("strong", Attrs, Kids).
+pre(Kids) = el("pre", Kids).
+pre(Attrs, Kids) = el("pre", Attrs, Kids).
+code(Kids) = el("code", Kids).
+code(Attrs, Kids) = el("code", Attrs, Kids).
+ul(Kids) = el("ul", Kids).
+ul(Attrs, Kids) = el("ul", Attrs, Kids).
+ol(Kids) = el("ol", Kids).
+ol(Attrs, Kids) = el("ol", Attrs, Kids).
+li(Kids) = el("li", Kids).
+li(Attrs, Kids) = el("li", Attrs, Kids).
+tr(Kids) = el("tr", Kids).
+tr(Attrs, Kids) = el("tr", Attrs, Kids).
+td(Kids) = el("td", Kids).
+td(Attrs, Kids) = el("td", Attrs, Kids).
+th(Kids) = el("th", Kids).
+th(Attrs, Kids) = el("th", Attrs, Kids).
+form(Kids) = el("form", Kids).
+form(Attrs, Kids) = el("form", Attrs, Kids).
+label(Kids) = el("label", Kids).
+label(Attrs, Kids) = el("label", Attrs, Kids).
+button(Kids) = el("button", Kids).
+button(Attrs, Kids) = el("button", Attrs, Kids).
+% a/2: the common case a(Href, Kids) fills the href attribute; a(Attrs,
+% Kids) takes full attribute pairs (tried first).  The guard excludes
+% STRINGS: Picat strings are char lists, so list(Attrs) alone would match
+% a("/up", ...) and feed the string's characters to attrs/arg (probed).
+a(Attrs, Kids) = R, (Attrs == [] ; (list(Attrs), \+ string(Attrs))) =>
+    R = el("a", Attrs, Kids).
+a(Href, Kids) = R => R = el("a", [href = Href], Kids).
+
+% RESERVED / SHADOWED NAMES -- no helpers for:
+%   `table`  a Picat MODE-DECLARATION keyword: table(Kids) is a SYNTAX
+%            ERROR ("wrong table mode"; caught by the compile check).
+%   `head`   a Picat BUILTIN function (head(L) = the first element): the
+%            builtin SHADOWS the imported helper, so head("y") returned
+%            "y" instead of markup (probed).
+%   `div`    the INFIX ARITHMETIC OPERATOR: direct div(A, "x") calls raise
+%            type_error(evaluable, ...) and a dynamic H(A, "x") with
+%            H = div fails the same way (probed) -- the operator wins in
+%            both parsing and runtime dispatch.
+% Use el("head", ...), el("div", ...), el("table", ...).  (`index` is
+% reserved the same way -- see the routing note.)
 
 % =====================================================================
 % Response serializer: a response term -> bytes on the socket
@@ -405,17 +516,31 @@ dispatch(Req, Resp) =>
      miss(Path, M, Resp)).
 
 % No route succeeded: 404 if a route matched path+method (its handler
-% failed), 405 if the path exists for another method, else 404.
+% failed), 405 if the path exists for another method, else 404.  The
+% fall-through is LOGGED -- a failing handler must not hide behind a plain
+% 404 (a catchall route route(M, _, Handler) last in the table catches
+% these in the app instead).
 miss(Path, M, Resp) =>
     (call(route, RM, RPat, _), RM == M, match_path(Path, RPat)
-     -> Resp = status_page(404, "Not Found")
+     -> PS = cond(Path == [], "/", "/" ++ join(Path, "/")),
+        println(to_fstring("webserver: %w %w: a route matched but every "
+                           ++ "handler failed (404) -- a catchall "
+                           ++ "route(%w, _, Handler) last in the table "
+                           ++ "would catch this", M, PS, M)),
+        Resp = status_page(404, "Not Found")
     ; call(route, _RM, RPat, _), match_path(Path, RPat)
      -> Resp = status_page(405, "Method Not Allowed")
     ; Resp = status_page(404, "Not Found")).
 
 % match_path(Path, Pat): Path = segment list ([] for "/"); Pat = `home`
-% (root) or a list of segments -- a string is a literal, anything else an
-% unbound variable is a wildcard (the handler re-reads Req.get(path)).
+% (root), a list of segments, or an UNBOUND VARIABLE -- the catchall, which
+% matches ANY path (including the root).  A catchall route declared LAST
+% catches unknown paths AND requests whose specific handler failed (dispatch
+% backtracks into it), so the app can render its own "not found" page.
+% (Probed: without the var clause, match_path(Path, Unbound) FAILED for
+% every path -- Picat's clause indexing found no variable-pattern clause for
+% the second argument, so a bare `_` pattern matched nothing.)
+match_path(_Path, Pat), var(Pat) => true.
 match_path(Path, home) => Path == [].
 match_path([], []) => true.
 match_path([S|Ss], [P|Ps]), string(P) => S == P, match_path(Ss, Ps).
@@ -435,11 +560,13 @@ call_handler(H, Req, Path, Resp) =>
     Resp = H(Req, Path).
 
 % The atom named no 3-argument predicate: try the function form
-% H(Req, Path) = ResponseTerm.  A failing function propagates the FAILURE
-% (so the route loop backtracks, same as a failing predicate); any
-% exception re-throws.
+% H(Req, Path) = ResponseTerm.  A function whose BODY fails propagates the
+% FAILURE, and a call with NO matching clause throws unresolved_function_call
+% -- caught here and turned into a failure too, so BOTH behave like a
+% failing predicate handler and the route loop backtracks (the catchall /
+% fallback idiom).  Any other exception re-throws.
 fn_fallback(error(existence_error(procedure, _), _), H, Req, Path, Resp) =>
-    Resp = H(Req, Path).
+    catch(Resp = H(Req, Path), unresolved_function_call(_), fail).
 fn_fallback(E, _H, _Req, _Path, _Resp) =>
     throw(E).
 

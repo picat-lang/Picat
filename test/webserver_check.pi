@@ -26,6 +26,7 @@ route(get,  ["fail"],     always_fail).      % a failing PREDICATE handler
 route(get,  ["boom"],     throw_boom).       % a throwing PREDICATE handler
 route(get,  ["fnfail"],   fn_always_fail).   % a failing FUNCTION handler
 route(get,  ["fnboom"],   fn_throw_boom).    % a throwing FUNCTION handler
+route(get,  ["only", _A], only_world).       % a handler with a NARROW head
 % NOTE: an inline lambda handler (route(get, P, [Req, Path] -> ...)) does
 % NOT compile -- a lambda is an expression and a Horn-clause fact argument
 % must be a term ("wrong term" at '->').  Handlers are named functions (or
@@ -61,6 +62,11 @@ throw_boom(Req, ["boom"], Resp) => throw($http_error(418, "tea")).
 fn_always_fail(Req, ["fnfail"]) = _ => fail.
 fn_throw_boom(Req, ["fnboom"]) = _ => throw($http_error(418, "tea")).
 
+% a handler whose head is NARROWER than its route pattern: a call with no
+% matching clause throws unresolved_function_call -- the fallback turns it
+% into a FAILURE, so the route loop backtracks like a failing predicate.
+only_world(Req, ["only", "World"]) = text("matched").
+
 mkreq(M, P, Body) = R =>
     R = new_map([method = M, path = P, query = new_map(),
                  headers = new_map(), body = Body, raw_body = ""]).
@@ -85,11 +91,35 @@ main =>
     (text_body(["item-", 42]) == "item-42" -> ok("text_body joins pieces") ; wfail("text_body joins pieces")),
     (html_body(raw("<i>x</i>")) == "<i>x</i>" -> ok("html_body unwraps raw") ; wfail("html_body unwraps raw")),
     (html_body("<i>x</i>") == "<i>x</i>" -> ok("html_body string passthrough") ; wfail("html_body string passthrough")),
+    % --- element helpers: thin wrappers over el ---
+    (h1("hi") == $raw("<h1>hi</h1>") -> ok("helper h1(Kids)") ; wfail("helper h1(Kids)")),
+    (p([class = "lead"], "hey") == $raw("<p class=\"lead\">hey</p>") -> ok("helper p(Attrs, Kids)") ; wfail("helper p(Attrs, Kids)")),
+    (li([class = "t", id = "x"], ["a", em([" #x"])]) == $raw("<li class=\"t\" id=\"x\">a<em> #x</em></li>") -> ok("helper li pieces + em nests") ; wfail("helper li pieces + em nests")),
+    (a("/up", "up") == $raw("<a href=\"/up\">up</a>") -> ok("helper a(Href, Kids)") ; wfail("helper a(Href, Kids)")),
+    (a([class = "c"], "x") == $raw("<a class=\"c\">x</a>") -> ok("helper a(Attrs, Kids)") ; wfail("helper a(Attrs, Kids)")),
+    (Who = "World", h1(["Hi, ", Who, "!"]) == $raw("<h1>Hi, World!</h1>") -> ok("helper takes pieces") ; wfail("helper takes pieces")),
+    % every helper NAME must resolve to the helper -- a Picat builtin with
+    % the same name shadows the import (head/1 did, probed); this loop is
+    % the regression guard
+    Names = [title, body, nav, span, h1, h2, h3, p, em, strong, pre, code,
+             ul, ol, li, tr, td, th, form, label, button],
+    Cnt = new_map([bad = 0]),
+    foreach (F in Names)
+        R = apply(F, "x"),
+        R = $raw(S),
+        Exp = "<" ++ to_string(F) ++ ">x</" ++ to_string(F) ++ ">",
+        if (S != Exp) then Cnt.put(bad, Cnt.get(bad) + 1) end
+    end,
+    (Cnt.get(bad) == 0 -> ok("all helper names resolve (no builtin shadows)") ; wfail("all helper names resolve (no builtin shadows)")),
     % --- match_path (the unification router) ---
     (match_path([], home) -> ok("match home = root") ; wfail("match home = root")),
     (match_path([], []) -> ok("match empty") ; wfail("match empty")),
     (match_path(["item", "42"], ["item", _]) -> ok("match variable segment") ; wfail("match variable segment")),
     (match_path(["a", "b"], ["a", "b"]) -> ok("match literals") ; wfail("match literals")),
+    % the catchall pattern: an unbound route pattern matches ANY path
+    % (including the root) -- route(M, _, Handler) last in the table
+    (match_path([], _) -> ok("catchall pattern matches the root") ; wfail("catchall pattern matches the root")),
+    (match_path(["a", "b"], _) -> ok("catchall pattern matches any path") ; wfail("catchall pattern matches any path")),
     (\+ match_path(["item"], home) -> ok("no: path vs home") ; wfail("no: path vs home")),
     (\+ match_path(["x"], ["y"]) -> ok("no: literal mismatch") ; wfail("no: literal mismatch")),
     (\+ match_path([], ["item"]) -> ok("no: empty vs literal") ; wfail("no: empty vs literal")),
@@ -154,6 +184,12 @@ main =>
     % propagates its exception.
     dispatch(mkreq(get, ["fnfail"], ""), RFN),
     wcheck(RFN, status_page(404, "Not Found"), "dispatch failing FUNCTION handler -> 404"),
+    % a function call with NO matching clause throws unresolved_function_call
+    % -- caught and turned into a failure -> backtrack -> 404
+    dispatch(mkreq(get, ["only", "World"], ""), ROW),
+    wcheck(ROW, $text("matched"), "dispatch narrow-head handler matches"),
+    dispatch(mkreq(get, ["only", "Other"], ""), RON),
+    wcheck(RON, status_page(404, "Not Found"), "dispatch no-matching-clause FUNCTION handler -> 404"),
     catch((dispatch(mkreq(get, ["fnboom"], ""), _RFB), throw($no_error)), EB, true),
     (EB == $http_error(418, "tea") -> ok("dispatch propagates FUNCTION handler's $http_error")
     ;  println("FAIL: dispatch propagates FUNCTION handler's $http_error"),

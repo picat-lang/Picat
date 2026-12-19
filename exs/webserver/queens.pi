@@ -59,13 +59,12 @@ board_html(N, Qs) = R =>
     Rows = [row_from(N, Qs[I]) : I in 1..N],
     Sol  = [V : V in Qs],
     R = el("html",
-           [ el("head", [el("title", ["N-queens"])]),
-             el("body",
-                [ el("h1", ["N-queens, N=", N]),
-                  el("pre", ["\n", join(Rows, "\n"), "\n"]),
-                  el("p", ["solution: ", to_string(Sol)]) ]) ]).
-                  % to_string: a LIST kid is joined as PIECES with no
-                  % separator -- the printed form needs an explicit wrap
+           [ el("head", title("N-queens")),
+             body([ h1(["N-queens, N=", N]),
+                    pre(["\n", join(Rows, "\n"), "\n"]),
+                    p(["solution: ", to_string(Sol)]) ]) ]).
+                    % to_string: a LIST kid is joined as PIECES with no
+                    % separator -- the printed form needs an explicit wrap
 
 row_from(N, Q) = R =>
     R = join([cond(J == Q, "Q", ".") : J in 1..N], "").
