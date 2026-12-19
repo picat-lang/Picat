@@ -66,6 +66,11 @@
  *                            of pieces joined by the library)
  *     json(V) / $json(V)     200  application/json   (via jsonx)
  *     redirect(U) / $redirect(U)   302  + Location
+ *     file(Path, CType) / $file(...)   200  the file's BYTES with the
+ *         given content type (read_file_bytes; 404 when missing) --
+ *         how a page pulls in binary assets, e.g. the webasm build
+ *         for an in-browser Picat (queens_browser.pi).  The path is
+ *         the handler's own literal, never from the request.
  *     status(Code, T) / $status(Code, Term)   Code + serialized Term
  *     throw($http_error(Code, Msg))   from anywhere inside a handler.
  *
@@ -300,6 +305,15 @@ serialize(redirect(U), Cfd) =>
     send_redirect(Cfd, U, 302).
 serialize(status(Code, Inner), Cfd) =>
     serialize_status(Code, Inner, Cfd).
+serialize(file(Path, CType), Cfd) =>
+    catch(Bytes = read_file_bytes(Path), _E, true),
+    (var(Bytes) ->
+         % a missing (or unreadable) file: 404, not a crash
+         send_resp(Cfd, "404 Not Found", "text/plain",
+                   "no such file: " ++ Path)
+     ;
+         send_file(Cfd, CType, Bytes)
+    ).
 
 serialize_status(Code, html(B), Cfd) =>
     send_resp(Cfd, status_line(Code), "text/html", html_body(B)).
@@ -311,6 +325,18 @@ serialize_status(Code, redirect(U), Cfd) =>
     send_redirect(Cfd, U, Code).
 serialize_status(Code, S, Cfd), string(S) =>
     send_resp(Cfd, status_line(Code), "text/plain", S).
+
+% send_file: the header as a string ++ the byte list.  A file read with
+% read_file_bytes is a plain LIST of ints (0-255); to_codes would
+% STRINGIFY such a list, so the body must join the head directly -- a
+% string ++ an int list is already the codes list sock_send takes (a
+% Picat string IS a list of codes; the VM distinguishes the two, which
+% is exactly why to_codes must not see the binary body).
+send_file(Cfd, CType, Bytes) =>
+    Head = to_fstring("HTTP/1.1 200 OK\r\nContent-Type: %w\r\n" ++
+                      "Content-Length: %w\r\nConnection: close\r\n\r\n",
+                      CType, Bytes.length),
+    sock_send(Cfd, Head ++ Bytes, _Sent).
 
 % html_body(B): the body of $html -- a prebuilt string passes through
 % verbatim, an el/3 raw(...) markup is unwrapped, and a LIST or ARRAY of
@@ -394,6 +420,14 @@ text(B) = $text(B).
 json(V) = $json(V).
 redirect(U) = $redirect(U).
 status(Code, T) = $status(Code, T).
+
+% file(Path, CType): the file's BYTES as the response body (read with
+% read_file_bytes); a missing or unreadable file answers 404.  The path
+% is the HANDLER'S OWN -- a literal in the app, never taken from the
+% request (the same anti-traversal rule as the template path).  This is
+% how a page served by the webserver pulls in binary assets, e.g. the
+% webasm build for an in-browser Picat (queens_browser.pi).
+file(Path, CType) = $file(Path, CType).
 
 % =====================================================================
 % Request reading + parsing

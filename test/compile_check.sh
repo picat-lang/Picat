@@ -77,13 +77,14 @@ run_job() {  # tag dir name
     if [ "$d" = pb ] || [ "$d" = satext ]; then
         env_pre=(env -u PICATPATH PICATPATH="$(dirname "$bin")/../lib2" PBSOL="$pbsol")
     elif grep -q "PICATPATH" "$root/exs/$d/$name" 2>/dev/null; then
-        # the example's header documents a PICATPATH run line (run FROM
-        # exs/<d>/): use exactly that value, so multi-dir examples (the
-        # music studio: lib2 + lib + the vendored cmusic) compile the
-        # way their header says
+        # the example's header documents a PICATPATH run line: use that
+        # value compiled FROM exs/<d>/ (the music studio and the browser
+        # islands document runs from there), with the repo lib2 APPENDED
+        # as a fallback for headers that document repo-root runs (inline.pi
+        # writes PICATPATH=.:./lib2 for the root)
         local pp
         pp=$(grep -o 'PICATPATH=[^ ]*' "$root/exs/$d/$name" | head -1 | cut -d= -f2-)
-        env_pre=(env PICATPATH="$pp")
+        env_pre=(env PICATPATH="$pp:$(dirname "$bin")/../lib2")
         cwd="$root/exs/$d"
     fi
     ( cd "$cwd" && "${env_pre[@]}" timeout 120 "$bin" -c "$relname" ) \

@@ -234,3 +234,30 @@ plan were not fetched.
   PICATPATH env var (the vendored cmusic/ dir joins the showcase run
   line); test/compile_check.sh now extracts a PICATPATH example's own
   documented run line instead of assuming lib2 only.
+
+## the in-browser queens studio (the queens_browser round, 2026-12-19)
+
+- All in-repo, no new external sources.  The $file response (webserver.pi)
+  follows the framework's response-term shape; the island program
+  (queens_island.pi) mirrors exs/webserver/queens.pi's CP solve under
+  lib2/dom_web.pi's dom_run.
+- New Picat facts verified by probes (scratch/tc.pi, zeroarg.pi,
+  qbprobe*.pi): read_file_bytes/1 takes a PATH (a stream fails with
+  string_expected/to_atom); a Picat string IS a list of codes and
+  concatenates with a byte list, but the VM DISTINGUISHES strings from
+  plain int lists -- to_codes of a byte LIST stringifies it (the printed
+  term), so a binary body must be sent WITHOUT to_codes (send_file
+  passes Head ++ Bytes straight to sock_send); read_file_bytes of a
+  4.6 MB file and one sock_send of the head ++ bytes serve fine (curl
+  and the browser both get the full body);
+  zero-arg function facts are valid (`greeting = "hi".`) but a BARE
+  reference in an expression is the ATOM -- the call needs explicit
+  parens (`greeting()`); identifiers starting uppercase are VARIABLES
+  (QUEENS_PAGE was a variable, not a fact name); rc=1 printed by
+  headless/run_pi.js is the normal picat exit for these programs (the
+  verified examples print rc=1 too) -- the failure indicator is the
+  output, not the rc.
+- The library lesson (documented in queens_island.pi): picat-dom runs
+  the program's main, so an island program's main must call
+  dom_run(init(), view, handle) -- a main => true. loads and ends
+  silently, leaving the mount empty.

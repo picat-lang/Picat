@@ -1,0 +1,104 @@
+%% queens_browser.pi -- the browser runs the Picat: an N-queens studio
+%% where EVERYTHING interactive is a Picat program in the tab.
+%%
+%% The page this app serves is ordinary HTML with a div and three
+%% script references.  The interesting code is the browser side:
+%% queens_island.pi (served as text/plain by a $file route) is mounted
+%% by picat-dom.js, which boots the wasm Picat (picat.js/picat.wasm/
+%% picat.data, served from webasm/dist by $file routes) and runs the
+%% island -- lib2/dom_web.pi's el-terms render the number field, the
+%% Solve button and the board, and the handlers are Picat function
+%% clauses calling the CP (the wasm build carries the cp module; the
+%% wasm headless checks run cp_queens.pi).  The native web server
+%% NEVER computes anything: there are no API routes, no handler calls
+%% per request beyond serving static bytes.  This is the framework's
+%% shape for a whole application living in the browser, with the
+%% Picat web server as the file server.
+%%
+%% Run FROM exs/webserver (the dist paths are relative, and the run
+%% needs a webasm build -- bash tools/make_webasm.sh):
+%%
+%%     cd exs/webserver
+%%     PICATPATH=../../lib2:../../lib ../../emu/picat queens_browser.pi
+%%     PICATPATH=../../lib2:../../lib ../../emu/picat queens_browser.pi 8081
+%%
+%% then open http://127.0.0.1:8080/ :
+%%   - the island renders: a board-size field (4..12) and a Solve button
+%%   - Solve -- the wasm Picat's CP finds a solution IN THE TAB and the
+%%     board table draws (the .q cells are the queens; the status line
+%%     reports the solve time and the solution)
+%%   - a first load fetches picat.js/wasm/data (~4.6 MB each, then
+%%     cached); the solve itself is milliseconds
+%%
+%% API: none.  Routes: the page, queens_island.pi (text/plain), and
+%% picat.js / picat.wasm / picat.data / picat-dom.js from webasm/dist
+%% (the $file response; the paths are the handlers' own literals, so
+%% there is nothing to traverse).
+
+module queens_browser.
+
+import webserver.
+import util.
+
+route(get, ["picat.js"],      picat_js).
+route(get, ["picat.wasm"],    picat_wasm).
+route(get, ["picat.data"],    picat_data).
+route(get, ["picat-dom.js"],  picat_dom).
+route(get, ["queens_island.pi"], queens_island).
+route(get, home,              page).
+
+page(Req, []) = html(queens_page()).
+
+picat_js(Req, ["picat.js"]) =
+    file("../../webasm/dist/picat.js", "application/javascript").
+picat_wasm(Req, ["picat.wasm"]) =
+    file("../../webasm/dist/picat.wasm", "application/wasm").
+picat_data(Req, ["picat.data"]) =
+    file("../../webasm/dist/picat.data", "application/octet-stream").
+picat_dom(Req, ["picat-dom.js"]) =
+    file("../../webasm/dist/picat-dom.js", "application/javascript").
+queens_island(Req, ["queens_island.pi"]) =
+    file("queens_island.pi", "text/plain").
+
+% the page: ordinary HTML.  One div for the island, the library, and a
+% mount call -- everything else is the browser's Picat.
+queens_page =
+"<!doctype html>
+<html lang=\"en\">
+<head>
+<meta charset=\"utf-8\">
+<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">
+<title>Picat queens, all in the browser</title>
+<style>
+  body { font:15px/1.6 system-ui,sans-serif; margin:2rem auto; max-width:44rem;
+         padding:0 1rem; color:#222; }
+  h1 { font-size:1.35rem; }
+  .muted { color:#777; font-size:.85rem; }
+  button { font:inherit; padding:2px 16px; border:1px solid #bbb;
+           border-radius:5px; background:#fff; cursor:pointer; }
+  input { font:inherit; padding:3px 8px; border:1px solid #bbb; border-radius:5px;
+          width:5rem; }
+  table.board { border-collapse:collapse; margin-top:.8rem; }
+  table.board td { width:2.1rem; height:2.1rem; text-align:center;
+                   font-weight:600; border:1px solid #ddd; }
+  table.board td:nth-child(odd) { background:#fafafa; }
+  table.board td.q { color:#b03a2e; }
+</style>
+</head>
+<body>
+<h1>Picat queens, all in the browser</h1>
+<p class=\"muted\">This page is served by the native Picat web server
+(lib2/webserver).  The number field, the button and the solver are all
+handled by the WASM Picat in this tab: picat-dom.js boots
+picat.js/picat.wasm/picat.data and runs queens_island.pi as an island.
+The solve makes no API calls -- it happens here.</p>
+<div id=\"app\"></div>
+<script src=\"/picat-dom.js\"></script>
+<script>
+PicatDom.mount({ program: '/queens_island.pi', root: '#app' });
+</script>
+</body>
+</html>".
+
+main => web_serve(8080).
+main([P|_]) => web_serve(to_integer(P)).

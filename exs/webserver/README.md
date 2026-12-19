@@ -242,6 +242,38 @@ python) and `python3 test/music_studio_visual_check.py` (headless
 chromium: the page, the generate click, the meta line, the piano roll
 drawn -- pixel-measured -- and no JS errors).
 
+## queens_browser.pi -- the browser runs the Picat (in-browser N-queens)
+
+A whole application living in the browser tab, with the Picat web
+server as its file server.  The page is ordinary HTML with one div and
+three script references; the interactive code is
+[queens_island.pi](queens_island.pi), which picat-dom.js mounts as an
+island: the library boots the wasm Picat (picat.js/picat.wasm/
+picat.data, served from webasm/dist by `$file` routes) and runs the
+island -- lib2/dom_web.pi's el-terms render the board-size field, the
+Solve button and the board, and the handlers are Picat function
+clauses calling the CP **in the tab**.  The native web server never
+computes anything: there are no API routes at all.
+
+Run (needs a webasm build: `bash tools/make_webasm.sh`):
+
+```bash
+cd exs/webserver
+PICATPATH=../../lib2:../../lib ../../emu/picat queens_browser.pi
+# then open http://127.0.0.1:8080/
+```
+
+Routes: the page, queens_island.pi (text/plain), picat.js (application/
+javascript), picat.wasm (application/wasm), picat.data (application/
+octet-stream), picat-dom.js.  A first load fetches the wasm build
+(~4.6 MB each, then cached); the solve itself is milliseconds.
+
+Checks: `python3 test/queens_browser_check.py` (headless chromium: the
+static routes with their content types, the island mounts, Solve runs
+the CP in the tab with NO API calls -- the network log shows only
+static fetches -- and the solution read from the DOM is asserted to be
+a real non-attacking placement).
+
 ## Concepts these show (see doc/webserver.md for the full guide)
 
 * **Routes are facts** `route(Method, Pattern, Handler).`, read by the library

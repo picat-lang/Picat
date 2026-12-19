@@ -1,0 +1,100 @@
+%% queens_island.pi -- the N-queens island that runs IN THE BROWSER:
+%% the page served by queens_browser.pi mounts this program with
+%% PicatDom.mount({program: '/queens_island.pi', root: '#app'}), the
+%% library fetches it, boots the wasm Picat and runs it as an island
+%% (lib2/dom_web.pi's el-terms + dom_run).  EVERYTHING interactive
+%% happens here, in the browser's wasm interpreter: the number field,
+%% the Solve button and the CP solve -- no server API calls at all
+%% (the native Picat web server only serves this file and the wasm
+%% build).
+%%
+%% The state is a Picat map (n, board, status); the handlers are
+%% guarded function clauses; the CP solve is the same shape as
+%% exs/webserver/queens.pi's (once/1 commits to the first solution and
+%% cuts the choicepoints).  timex.mono_ms measures the solve -- the
+%% browser stubs carry the monotonic clock, so timex works unchanged.
+%%
+%% Compile check (the gate compiles it the way this header says):
+%%
+%%     cd exs/webserver
+%%     PICATPATH=../../lib2:../../lib ../../emu/picat -c queens_island.pi
+
+import dom_web.
+import cp.
+import timex.
+
+init() =
+    new_map([n = 8, board = "",
+             status = "pick a board size and press Solve"]).
+
+view(S) =
+    el("div", [class = "island"], [
+        el("p", [], [
+            el("label", [], ["board size (4..12) ",
+                el("input", [id = "n", type = "number", min = "4",
+                             max = "12", value = to_string(S.get(n)),
+                             on = input])]),
+            el("button", [id = "solve", on = click], ["Solve"])]),
+        el("p", [class = "muted"], [S.get(status)]),
+        S.get(board) ]).
+
+% the number field mirrors its value into the state on every input
+% event, so a re-render keeps it (map put/3 is a PREDICATE: it cannot
+% sit in an expression directly -- the computed-if idiom wraps it:
+% cond(<the put>, S, S) runs the put and returns the map).
+handle(S, Ev) = New, Ev.get("type") == "input", Ev.get("id") == "n" =>
+    New = cond(S.put(n, clamp_n(Ev.get("value"))), S, S).
+handle(S, Ev) = New, Ev.get("id") == "solve" =>
+    New = cond(solve_board(S), S, S).
+handle(S, _Ev) = S => true.
+
+% the field's value arrives as a STRING (the event's value field);
+% anything outside 4..12 (or unparseable) falls back to 8.
+clamp_n(V) = N =>
+    catch((N0 = to_integer(V),
+           N = cond(N0 >= 4, cond(N0 =< 12, N0, 12), 4)), _E, N = 8).
+
+% the CP solve, in the browser: once/1 commits to the first solution
+% and cuts the choicepoints.  The board markup goes into the state as
+% raw(...) (dom_web's el returns raw, so it nests unescaped).
+solve_board(S) =>
+    N = S.get(n),
+    mono_ms(T0),
+    (once(queens(N, Qs)) ->
+         mono_ms(T1),
+         Sol = [V : V in Qs],
+         S.put(board, board_html(N, Qs)),
+         S.put(status,
+               to_fstring("solved in %w ms: ", T1 - T0) ++ to_string(Sol))
+     ;
+         S.put(board, ""),
+         S.put(status, to_fstring("no solution for N=%w", N))
+    ).
+
+% N queens; Qs[I] = the column of the queen in row I.  Fails when N has
+% no solution (N = 2, 3 -- the field's minimum is 4).
+queens(N, Qs) =>
+    Qs = new_array(N),
+    Qs :: 1..N,
+    foreach (I in 1..N-1, J in I+1..N)
+        Qs[I] #!= Qs[J],
+        abs(Qs[I]-Qs[J]) #!= J-I
+    end,
+    once(solve([ff], Qs)).
+
+board_html(N, Qs) = R =>
+    Rows = [row_html(N, Qs, I) : I in 1..N],
+    R = el("table", [class = "board"], Rows).
+
+% the queen cells carry class="q" -- the DOM marker the page check
+% reads the solution positions from.
+row_html(N, Qs, I) = R =>
+    Cells = [cond(J == Qs[I],
+                  el("td", [class = "q"], ["Q"]),
+                  el("td", [], ["."]))
+             : J in 1..N],
+    R = el("tr", [], Cells).
+
+% the library runs the program's main (browser_rerun): the island loop
+% starts here and never returns (the page's stop ends it at a yield).
+main => dom_run(init(), view, handle).

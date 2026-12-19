@@ -242,6 +242,7 @@ serializer dispatches on:
 | `text(B)` / `$text(B)` | `200`, `text/plain` — `B` is a string or a LIST/ARRAY of pieces (joined by the library; numbers/atoms converted at the leaf) |
 | `json(V)` / `$json(V)` | `200`, `application/json` (serialized by `jsonx`) |
 | `redirect(U)` / `$redirect(U)` | `302` + `Location: U` |
+| `file(Path, CType)` / `$file(...)` | `200`, the file's **bytes** with `CType` (read with `read_file_bytes`; `404` when missing) — how a page pulls in binary assets, e.g. the webasm build for an in-browser Picat (`queens_browser.pi`). The path is the handler's own literal, never from the request (anti-traversal) |
 | `status(Code, T)` / `$status(Code, Term)` | `Code` + `Term` serialized by the rules above |
 
 To signal an error from anywhere in a handler, throw the term
