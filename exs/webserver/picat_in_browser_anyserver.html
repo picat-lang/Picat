@@ -1,0 +1,51 @@
+<!--
+  picat_in_browser_anyserver.html -- the fully static page of the
+  queens_browser demo: the whole application lives in the browser tab,
+  so ANY webserver can serve it.  Put this file, queens_island.pi and
+  the webasm build (picat.js, picat.wasm, picat.data, picat-dom.js --
+  from webasm/dist) in one directory and serve it, e.g.
+
+      python3 -m http.server 8090
+      # then open http://127.0.0.1:8090/picat_in_browser_anyserver.html
+
+  The number field, the button and the solver are handled by the WASM
+  Picat in the tab; there are no API calls.  exs/webserver/
+  queens_browser.pi serves this same file through its $file route --
+  this file is the single source of the page.
+-->
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Picat queens, all in the browser</title>
+<style>
+  body { font:15px/1.6 system-ui,sans-serif; margin:2rem auto; max-width:44rem;
+         padding:0 1rem; color:#222; }
+  h1 { font-size:1.35rem; }
+  .muted { color:#777; font-size:.85rem; }
+  button { font:inherit; padding:2px 16px; border:1px solid #bbb;
+           border-radius:5px; background:#fff; cursor:pointer; }
+  input { font:inherit; padding:3px 8px; border:1px solid #bbb; border-radius:5px;
+          width:5rem; }
+  table.board { border-collapse:collapse; margin-top:.8rem; }
+  table.board td { width:2.1rem; height:2.1rem; text-align:center;
+                   font-weight:600; border:1px solid #ddd; }
+  table.board td:nth-child(odd) { background:#fafafa; }
+  table.board td.q { color:#b03a2e; }
+</style>
+</head>
+<body>
+<h1>Picat queens, all in the browser</h1>
+<p class="muted">This page is served by the native Picat web server
+(lib2/webserver).  The number field, the button and the solver are all
+handled by the WASM Picat in this tab: picat-dom.js boots
+picat.js/picat.wasm/picat.data and runs queens_island.pi as an island.
+The solve makes no API calls -- it happens here.</p>
+<div id="app"></div>
+<script src="/picat-dom.js"></script>
+<script>
+PicatDom.mount({ program: '/queens_island.pi', root: '#app' });
+</script>
+</body>
+</html>

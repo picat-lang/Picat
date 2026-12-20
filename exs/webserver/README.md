@@ -245,8 +245,14 @@ drawn -- pixel-measured -- and no JS errors).
 ## queens_browser.pi -- the browser runs the Picat (in-browser N-queens)
 
 A whole application living in the browser tab, with the Picat web
-server as its file server.  The page is ordinary HTML with one div and
-three script references; the interactive code is
+server as its file server.  The page is the fully static file
+[picat_in_browser_anyserver.html](picat_in_browser_anyserver.html) --
+one div and three script references, which this app returns through
+its $file route; the SAME file can be served by any regular webserver
+(the comment at the top of the file shows how: put it, queens_island.pi
+and the webasm build in one directory, e.g. under python
+http.server), because the whole application lives in the tab.  The
+interactive code is
 [queens_island.pi](queens_island.pi), which picat-dom.js mounts as an
 island: the library boots the wasm Picat (picat.js/picat.wasm/
 picat.data, served from webasm/dist by `$file` routes) and runs the
