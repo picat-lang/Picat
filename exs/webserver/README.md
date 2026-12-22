@@ -280,6 +280,28 @@ the CP in the tab with NO API calls -- the network log shows only
 static fetches -- and the solution read from the DOM is asserted to be
 a real non-attacking placement).
 
+### The standalone anyserver demo
+
+The page is fully static, so it also runs with NO Picat web server at
+all -- a folder holding the page, the island program and the webasm
+build, served by any regular webserver, delivers the wasm Picat to the
+browser and the island solves queens in the tab.  Assemble it (the
+folder is a build artifact, gitignored like webasm/dist):
+
+```bash
+bash test/make_anyserver_demo.sh          # exs/webserver/anyserver_demo
+python3 -m http.server 8090 --directory exs/webserver/anyserver_demo
+# then open http://127.0.0.1:8090/        (index.html)
+```
+
+Check it end to end (the script assembles the folder, serves it with a
+plain `python3 -m http.server` and drives headless chromium through the
+same solve):
+
+```bash
+python3 test/anyserver_demo_check.py
+```
+
 ## Concepts these show (see doc/webserver.md for the full guide)
 
 * **Routes are facts** `route(Method, Pattern, Handler).`, read by the library

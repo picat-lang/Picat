@@ -19,6 +19,7 @@ emu/satshim
 
 # webasm build products
 webasm/dist/
+exs/webserver/anyserver_demo/
 webasm/build/
 
 # webasm headless harness run products
