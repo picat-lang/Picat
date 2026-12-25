@@ -3099,7 +3099,27 @@ int b_CLPFD_MULTIPLY_INT_ccc(BPLONG X, BPLONG Y, BPLONG Z)
 x_is_int:
     if (!IS_SUSP_VAR(X)) {
         BPLONG a = INTVAL(X);
-        if (a != 0 && a != 1 && a != -1 && IS_SUSP_VAR(Y) && IS_SUSP_VAR(Z)) {
+        if (a == 0) return BP_TRUE;
+/*
+        if (IS_SUSP_VAR(Y)){
+            dv_ptr_y = (BPLONG_PTR)UNTAGGED_TOPON_ADDR(Y);
+            minY = DV_first(dv_ptr_y);
+            maxY = DV_last(dv_ptr_y);
+            if (a > 0){
+                lowZ = a*minY;
+                upZ = a*maxY;
+            } else {
+                lowZ = a*maxY;
+                upZ = a*minY;
+            }
+            if (IS_SUSP_VAR(Z)){
+                dv_ptr_z = (BPLONG_PTR)UNTAGGED_TOPON_ADDR(Z);
+                if (domain_region_aux(dv_ptr_z, lowZ, upZ) == BP_FALSE) return BP_FALSE;
+                DEREF_NONVAR(Z);
+            }
+        }
+*/
+        if (a != 1 && a != -1 && IS_SUSP_VAR(Y) && IS_SUSP_VAR(Z)) {
             dv_ptr_y = (BPLONG_PTR)UNTAGGED_TOPON_ADDR(Y);
             dv_ptr_z = (BPLONG_PTR)UNTAGGED_TOPON_ADDR(Z);
             minZ = DV_first(dv_ptr_z); maxZ = DV_last(dv_ptr_z);
