@@ -105,7 +105,11 @@ num_char(C), ord(C) == 69 => true.   % 'E'
 
 parse_string(S, I, End, Value) =>
     take_string(S, I, [], Chars, End),
-    Value = to_string(Chars).
+    % a char list IS the string -- assigning it directly keeps the EMPTY
+    % string empty: to_string of the empty list would be the term "[]"
+    % (two chars), which leaked the literal [] into rendered values
+    % (e.g. an input's value attribute after an empty event value).
+    Value = Chars.
 
 take_string(S, I, Acc, Chars, End), I > S.length =>
     throw($json_parse_error(unterminated_string)).
@@ -243,6 +247,10 @@ emit_elem_list([V | Rest], Acc, Chars) =>
     emit_value(V, Acc, C1),
     emit_elem_list(Rest, C1 ++ ",", Chars).
 
+% the empty string emits bare: to_string of the empty string would be
+% the term "[]" (two chars), emitting "[]" instead of "".
+emit_string(S, Acc, Chars), S == "" =>
+    emit_chars(S, 1, Acc ++ "\"", Chars).
 emit_string(S, Acc, Chars) =>
     T = to_string(S),
     emit_chars(T, 1, Acc ++ "\"", Chars).

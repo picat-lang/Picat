@@ -434,7 +434,10 @@ exchange:
 * the attribute `on = click` / `on = input` marks an INTERACTIVE element
   (it renders as `data-dom-ev` + `data-dom-id`); one delegated listener
   forwards the matching clicks/inputs into `/dom_events` as one JSON line
-  with a growing `n`,
+  with a growing `n` (only the element's OWN event name dispatches: a
+  click into an input-marked field is just the caret moving and writes
+  nothing -- without that guard a mirroring program saw a fake input
+  event with an empty value and clobbered its draft),
 * the program polls `/dom_events` (a 16 ms `bp.c_sleep_us` yield between
   polls -- an Asyncify yield point, so the page stays responsive and the
   Stop button ends the run inside it) and hands the event to `handle` as

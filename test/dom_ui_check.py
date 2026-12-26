@@ -11,6 +11,7 @@ import http.server
 import socketserver
 import sys
 import threading
+import time
 from pathlib import Path
 
 from playwright.sync_api import sync_playwright
@@ -96,6 +97,28 @@ def main():
             timeout=10000)
         check("two items and the count line",
               "2 item(s)" in (page.inner_text("#root") or ""))
+
+        print("input paces (clicking into the field, empty add):")
+        page.fill("#what", "eggs")
+        page.click("#what")   # reposition the caret: must not dispatch
+        time.sleep(0.5)
+        check("clicking into the field keeps the typed text",
+              page.input_value("#what") == "eggs", page.input_value("#what"))
+        page.click("#what")
+        page.click("#add")    # click into the field then Add with text
+        page.wait_for_function(
+            "document.querySelectorAll('#root ul li').length === 3",
+            timeout=10000)
+        check("the click did not clobber the draft (no [] item)",
+              "eggs" in (page.inner_text("#root ul") or "")
+              and "[]" not in (page.inner_text("#root ul") or ""),
+              page.inner_text("#root ul"))
+        page.click("#add")    # empty draft: nothing appended
+        time.sleep(0.6)
+        check("an empty add adds nothing (no [] item)",
+              page.evaluate("document.querySelectorAll('#root ul li').length") == 3
+              and "[]" not in (page.inner_text("#root ul") or ""),
+              page.inner_text("#root ul"))
 
         print("stop:")
         page.click("#stop")

@@ -14,11 +14,11 @@
      renders and owns that div's content (el-terms + dom_run, the same
      shape webasm/dist/ui.html runs);
 
-  2. WIRED (data-mode="wire"): the page keeps its own markup; the input
-     and the button are marked data-picat-input / data-picat-click, the
-     Picat handlers mutate a state map, and the state comes back as one
-     JSON object that updates the data-picat-bind="greeting" element's
-     text (and is shown raw below).
+   2. WIRED (data-mode="wire"): the page keeps its own markup; the input
+      and the button are marked data-picat-input / data-picat-change /
+      data-picat-click, the Picat handlers mutate a state map, and the
+      state comes back as one JSON object that updates the
+      data-picat-bind="greeting" element's text (and is shown raw below).
 
   The stop/restart buttons drive ONLY the island's interpreter, through
   the library's per-instance stop file -- the wired app keeps running
@@ -60,7 +60,7 @@ wasm interpreter; their event handlers are Picat.</p>
 <section>
   <h2>2. Wired: the markup is the page's own, the handlers are Picat</h2>
   <p>
-    <input id="who" data-picat-input placeholder="type a name">
+    <input id="who" data-picat-input data-picat-change placeholder="type a name">
     <button id="shout" data-picat-click>shout</button>
   </p>
   <p>Hello, <b><span data-picat-bind="greeting">nobody yet</span></b></p>
@@ -90,13 +90,24 @@ main => dom_run(init(), view, handle).
 %% sit in an expression directly -- the computed-if idiom wraps it:
 %% cond(<the put>, S, S) runs the put for its side effect and returns
 %% the map, so the whole handler is one expression.
+%%
+%% The greeting updates on CHANGE (blur or Enter), not on every
+%% keystroke: per-keystroke updates rewrite "Hello, n!", "Hello, na!",
+%% ... which reads as broken.  Shout repeats the NAME in caps.
 import dom_web.
-init() = new_map([greeting = "nobody yet"]).
-handle(S, Ev) = New, Ev.get("type") == "input", Ev.get("id") == "who",
-                Ev.get("value") != "" =>
-    New = cond(S.put(greeting, "Hello, " ++ Ev.get("value") ++ "!"), S, S).
-handle(S, Ev) = New, Ev.get("id") == "shout" =>
-    New = cond(S.put(greeting, "SOMEONE!"), S, S).
+init() = new_map([name = "", greeting = "nobody yet"]).
+handle(S, Ev) = New, Ev.get("type") == "change", Ev.get("id") == "who" =>
+    V = Ev.get("value"),
+    ( V == "" ->
+          New = cond(S.put(name, ""),
+                 cond(S.put(greeting, "nobody yet"), S, S), S)
+    ; New = cond(S.put(name, V),
+             cond(S.put(greeting, "Hello, " ++ V ++ "!"), S, S), S) ).
+handle(S, Ev) = New, Ev.get("type") == "click", Ev.get("id") == "shout" =>
+    Name = S.get(name),
+    ( Name == "" ->
+          New = cond(S.put(greeting, "SOMEONE!"), S, S)
+    ; New = cond(S.put(greeting, "HELLO, " ++ Name ++ "!!!"), S, S) ).
 handle(S, _Ev) = S => true.
 main => dom_wire_run(init(), handle).
 </script>

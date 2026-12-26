@@ -266,16 +266,22 @@ function islandPaint(app) {
 }
 
 function wireIslandEvents(app, rootEl) {
+  /* only the marked event name dispatches: a click into an input-marked
+     field is just the caret moving -- without the guard it wrote a FAKE
+     input event with an empty value, which a mirroring program turned
+     into a clobbered draft */
   function click(e) {
     var t = e.target.closest('[data-dom-ev]');
-    if (!t || !rootEl.contains(t)) return;
+    if (!t || !rootEl.contains(t) ||
+        t.getAttribute('data-dom-ev') !== 'click') return;
     e.preventDefault();
-    writeEvent(app, t.getAttribute('data-dom-ev'),
+    writeEvent(app, 'click',
                t.getAttribute('data-dom-id') || t.id || '', '');
   }
   function input(e) {
     var t = e.target.closest('[data-dom-ev]');
-    if (!t || !rootEl.contains(t)) return;
+    if (!t || !rootEl.contains(t) ||
+        t.getAttribute('data-dom-ev') !== 'input') return;
     writeEvent(app, 'input', t.getAttribute('data-dom-id') || t.id || '',
                t.value);
   }

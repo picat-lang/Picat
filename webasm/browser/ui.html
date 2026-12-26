@@ -117,14 +117,18 @@ function domWriteEvent(type, id, value) {
 }
 root.addEventListener('click', function (e) {
   var t = e.target.closest('[data-dom-ev]');
-  if (!t) return;
+  if (!t || t.getAttribute('data-dom-ev') !== 'click') return;
+  /* only click-marked elements dispatch: a click into an input-marked
+     field is just the caret moving -- without this guard it wrote a
+     FAKE input event with an empty value, which a mirroring program
+     turned into a clobbered draft */
   e.preventDefault();
-  domWriteEvent(t.getAttribute('data-dom-ev'),
+  domWriteEvent('click',
                 t.getAttribute('data-dom-id') || t.id || '', '');
 });
 root.addEventListener('input', function (e) {
   var t = e.target.closest('[data-dom-ev]');
-  if (!t) return;
+  if (!t || t.getAttribute('data-dom-ev') !== 'input') return;
   domWriteEvent('input',
                 t.getAttribute('data-dom-id') || t.id || '', t.value);
 });

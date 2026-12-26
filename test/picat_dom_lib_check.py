@@ -70,6 +70,16 @@ def wait_wire_state(page, needle, tries=100):
     return False
 
 
+def wait_wire_state_briefly(page, needle, tries=6):
+    import time
+    for _ in range(tries):
+        j = page.evaluate("document.getElementById('state-json').textContent")
+        if j and needle in j:
+            return True
+        time.sleep(0.25)
+    return False
+
+
 def main():
     srv, port = serve()
     errors = []
@@ -101,17 +111,21 @@ def main():
             check("minus drives the guarded handler", True)
 
             print("wired (the page's own markup, Picat handlers):")
+            # the greeting updates on CHANGE (blur), not on every
+            # keystroke: per-keystroke updates read as broken repetition
             page.fill("#who", "Ada")
-            page.dispatch_event("input", "#who")
-            check("typing drives the Picat handler (the bind updates)",
+            check("typing alone does not commit the greeting yet",
+                  not wait_wire_state_briefly(page, "Hello, Ada!"))
+            page.dispatch_event("#who", "change")
+            check("the change (blur) commits the greeting",
                   wait_wire_state(page, "Hello, Ada!"))
             greeting = page.evaluate("document.querySelector('[data-picat-bind=greeting]').textContent")
             check("the bind element shows the state", "Hello, Ada!" in greeting, greeting)
 
             page.click("#shout")
             page.wait_for_function(
-                "document.querySelector('[data-picat-bind=greeting]').textContent.includes('SOMEONE!')")
-            check("the host button drives the wired handler", True)
+                "document.querySelector('[data-picat-bind=greeting]').textContent.includes('HELLO, Ada!!!')")
+            check("shout repeats the name in caps", True)
 
             print("per-instance stop (the island stops, the wired app keeps running):")
             page.click("#island-stop")
@@ -120,7 +134,7 @@ def main():
                 timeout=20000)
             check("the island stops at the yield point", True)
             page.fill("#who", "Grace")
-            page.dispatch_event("input", "#who")
+            page.dispatch_event("#who", "change")
             check("the wired app still runs (isolation)",
                   wait_wire_state(page, "Hello, Grace!"))
             check("the wired bind element shows the new state",
